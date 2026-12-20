@@ -130,7 +130,9 @@ def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> d
     tot_ce_oi = 0
     tot_pe_oi = 0
     for item in raw_items:
-        if selected_exp and item.get("expiryDate") != selected_exp:
+        # option-chain-v3 already filters server-side by expiry (expiryDate may be omitted or named expiryDates)
+        item_exp = item.get("expiryDate") or item.get("expiryDates")
+        if selected_exp and item_exp and item_exp != selected_exp:
             continue
         k = float(item.get("strikePrice") or 0)
         if k <= 0:
