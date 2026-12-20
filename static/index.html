@@ -34,6 +34,7 @@
         <button class="hdr-btn" id="updateDataBtn" title="Check Hugging Face or sync latest data from yfinance">Update</button>
         <button class="hdr-btn" id="statsToggleBtn" title="Toggle Analytics Panel">Stats</button>
         <button class="hdr-btn" id="fullscreenBtn" title="Toggle Fullscreen">⛶</button>
+        <button class="hdr-btn" id="settingsBtn" title="Settings &amp; Telegram Alert Config">⚙</button>
         <button class="hdr-btn" id="lockAppBtn" title="Lock app (require PIN)">Lock</button>
       </div>
     </header>
@@ -211,6 +212,10 @@
           <span>★ Watchlist</span>
           <button class="close-x" id="closeWatchlistBtn" title="Collapse">×</button>
         </div>
+        <div style="padding:6px 6px 2px;border-bottom:1px solid #151e2c;">
+          <input type="text" id="wlSearchInput" placeholder="Filter watchlist…" autocomplete="off"
+            style="width:100%;background:#111927;border:1px solid #24324a;border-radius:6px;color:#f1f5f9;font-size:11.5px;padding:5px 8px;outline:none;" />
+        </div>
         <div class="watchlist-body" id="watchlistBody">
           <p class="muted-label" style="padding:10px">Loading…</p>
         </div>
@@ -354,7 +359,42 @@
     </div>
   </div>
 
+  <!-- Settings & Telegram Alert Config Modal -->
+  <div class="sym-modal" id="settingsModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>⚙ Settings &amp; Telegram Alerts</strong>
+        <button class="close-x" id="closeSettingsBtn">×</button>
+      </div>
+      <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#e2e8f0;cursor:pointer;">
+          <input type="checkbox" id="tgEnabledChk" style="width:15px;height:15px;accent-color:#2563eb;" />
+          Enable Telegram Alerts (forwards triggered price alerts to Telegram)
+        </label>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <label class="muted-label">Telegram Bot Token <span id="tgTokenState" style="color:#4ade80;"></span></label>
+          <input type="password" id="tgTokenInput" placeholder="Paste BotFather token (leave blank to keep existing)" autocomplete="off"
+            style="background:#111927;border:1px solid #26344d;border-radius:7px;color:#f8fafc;padding:8px 10px;font-size:12.5px;outline:none;" />
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <label class="muted-label">Telegram Chat ID</label>
+          <input type="text" id="tgChatIdInput" placeholder="e.g. 123456789 or -1001234567890" autocomplete="off"
+            style="background:#111927;border:1px solid #26344d;border-radius:7px;color:#f8fafc;padding:8px 10px;font-size:12.5px;outline:none;" />
+        </div>
+        <div class="muted-label" style="line-height:1.45;background:#0a0f18;border:1px solid #151d2c;padding:8px 10px;border-radius:6px;">
+          <strong>Daily Auto-Sync:</strong> Active inside <code>server.py</code> (Mon–Fri at <strong>15:45 IST</strong> via yfinance).<br/>
+          <strong>Security:</strong> Telegram credentials are stored locally in gitignored <code>data/settings.json</code>.
+        </div>
+        <div id="tgStatusMsg" style="font-size:12px;min-height:16px;color:#93c5fd;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid #1b2538;background:#0a0f18;">
+        <button class="tb-btn" id="tgTestBtn">Send Test Alert</button>
+        <button class="tb-btn active" id="tgSaveBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js?v=14"></script>
-  <script src="pro_features.js?v=1"></script>
+  <script src="pro_features.js?v=2"></script>
 </body>
 </html>

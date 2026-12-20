@@ -31,7 +31,47 @@ _CATALOG_CACHE: list[dict] | None = None
 _AUTH_SESSIONS: set[str] = set()
 _LIVE_CACHE: dict[str, tuple[float, dict]] = {}
 _SYNC_LOCK = threading.Lock()
+SETTINGS_PATH = DATA_DIR / "settings.json"
 IST = ZoneInfo("Asia/Kolkata")
+
+
+def load_settings() -> dict:
+    defaults = {
+        "telegramEnabled": False,
+        "telegramBotToken": "",
+        "telegramChatId": "",
+    }
+    if not SETTINGS_PATH.exists():
+        return defaults
+    try:
+        raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+        return {**defaults, **raw}
+    except Exception:
+        return defaults
+
+
+def save_settings(cfg: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    SETTINGS_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+
+def send_telegram_message(text: str, token: str = "", chat_id: str = "") -> tuple[bool, str]:
+    st = load_settings()
+    bot_token = (token or st.get("telegramBotToken") or "").strip()
+    target_chat = (chat_id or st.get("telegramChatId") or "").strip()
+    if not bot_token or not target_chat:
+        return False, "Telegram Bot Token and Chat ID are required."
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    payload = json.dumps({"chat_id": target_chat, "text": text, "parse_mode": "HTML"}).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            if body.get("ok"):
+                return True, "Sent"
+            return False, str(body.get("description") or "Telegram API error")
+    except Exception as exc:
+        return False, str(exc)
 
 
 def _auto_sync_loop() -> None:
@@ -567,6 +607,17 @@ class NSEHandler(BaseHTTPRequestHandler):
         symbols = load_symbols()
         sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
 
+        if path == "/api/settings":
+            st = load_settings()
+            tok = st.get("telegramBotToken", "")
+            self._send_json({
+                "telegramEnabled": bool(st.get("telegramEnabled")),
+                "telegramChatId": st.get("telegramChatId", ""),
+                "hasBotToken": bool(tok),
+                "botTokenMasked": (tok[:6] + "…" + tok[-4:]) if len(tok) > 10 else ("••••" if tok else ""),
+            })
+            return
+
         if path == "/api/symbols":
             items = [m for k in symbols if (m := fetch_symbol_meta(symbols, k)) is not None]
             self._send_json({"symbols": items})
@@ -805,6 +856,46 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         symbols = load_symbols()
+        if parsed.path == "/api/settings":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8"))
+                st = load_settings()
+                if "telegramEnabled" in body:
+                    st["telegramEnabled"] = bool(body["telegramEnabled"])
+                if "telegramChatId" in body:
+                    st["telegramChatId"] = str(body["telegramChatId"]).strip()
+                new_tok = str(body.get("telegramBotToken", "")).strip()
+                if new_tok:
+                    st["telegramBotToken"] = new_tok
+                save_settings(st)
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if parsed.path == "/api/telegram/send":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8"))
+                text = str(body.get("text", "")).strip()
+                force = bool(body.get("force", False))
+                st = load_settings()
+                if not force and not st.get("telegramEnabled"):
+                    self._send_json({"ok": False, "skipped": True, "error": "Telegram alerts disabled"})
+                    return
+                ok, msg = send_telegram_message(
+                    text,
+                    token=str(body.get("botToken", "")).strip(),
+                    chat_id=str(body.get("chatId", "")).strip(),
+                )
+                self._send_json({"ok": ok, "message": msg}, status=200 if ok else 400)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
         if parsed.path == "/api/sync-yf":
             raw_syms = (qs.get("symbols", [""])[0] or "").strip()
             cmd = [sys.executable, "-u", str(BASE_DIR / "fetch_yf.py")]

@@ -6,6 +6,7 @@
 *.sqlite3
 data/registry.json
 data/drawings_*.json
+data/settings.json
 
 # Python cache
 __pycache__/

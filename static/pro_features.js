@@ -24,8 +24,40 @@
   const wlToggleBtn = document.getElementById("watchlistBtn");
   const wlCloseBtn = document.getElementById("closeWatchlistBtn");
   const wlList = document.getElementById("watchlistBody");
+  const wlSearchInput = document.getElementById("wlSearchInput");
 
   let favs = new Set(lsGet("hnse_favs", ["SENSEX", "NIFTY", "BANKNIFTY"]));
+  let wlSymbolsCache = [];
+
+  function renderWatchlistRows() {
+    if (!wlList) return;
+    const q = (wlSearchInput?.value || "").trim().toUpperCase();
+    const filtered = q
+      ? wlSymbolsCache.filter((s) => s.symbol.toUpperCase().includes(q) || s.label.toUpperCase().includes(q) || (s.name || "").toUpperCase().includes(q))
+      : wlSymbolsCache;
+    if (!filtered.length) {
+      wlList.innerHTML = `<div class="muted-label" style="padding:10px">No match in watchlist.</div>`;
+      return;
+    }
+    const curSym = api()?.state.symbol;
+    wlList.innerHTML = filtered.map((s) => {
+      const chg = s.latestClose && s.prevClose ? ((s.latestClose - s.prevClose) / s.prevClose) * 100 : null;
+      const cls = chg != null ? (chg >= 0 ? "up" : "down") : "";
+      const star = favs.has(s.symbol) ? "★" : "☆";
+      return `
+        <div class="wl-row${s.symbol === curSym ? " active" : ""}" data-sym="${s.symbol}">
+          <button class="wl-star${favs.has(s.symbol) ? " fav" : ""}" data-star="${s.symbol}" title="Favorite">${star}</button>
+          <div class="wl-main">
+            <div class="wl-sym">${s.label}</div>
+            <div class="wl-sub">${s.hasVolume ? "Stock" : "Index"} • ${s.maxDate || ""}</div>
+          </div>
+          <div class="wl-right">
+            <div class="wl-price">${fmt(s.latestClose)}</div>
+            <div class="wl-chg ${cls}">${chg != null ? (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" : "—"}</div>
+          </div>
+        </div>`;
+    }).join("");
+  }
 
   async function refreshWatchlist() {
     if (!wlList) return;
@@ -35,27 +67,15 @@
       const data = await res.json();
       const syms = data.symbols || [];
       syms.sort((a, b) => (favs.has(b.symbol) ? 1 : 0) - (favs.has(a.symbol) ? 1 : 0) || (a.hasVolume ? 1 : 0) - (b.hasVolume ? 1 : 0));
-      const curSym = api()?.state.symbol;
-      wlList.innerHTML = syms.map((s) => {
-        const chg = s.latestClose && s.prevClose ? ((s.latestClose - s.prevClose) / s.prevClose) * 100 : null;
-        const cls = chg != null ? (chg >= 0 ? "up" : "down") : "";
-        const star = favs.has(s.symbol) ? "★" : "☆";
-        return `
-          <div class="wl-row${s.symbol === curSym ? " active" : ""}" data-sym="${s.symbol}">
-            <button class="wl-star${favs.has(s.symbol) ? " fav" : ""}" data-star="${s.symbol}" title="Favorite">${star}</button>
-            <div class="wl-main">
-              <div class="wl-sym">${s.label}</div>
-              <div class="wl-sub">${s.hasVolume ? "Stock" : "Index"} • ${s.maxDate || ""}</div>
-            </div>
-            <div class="wl-right">
-              <div class="wl-price">${fmt(s.latestClose)}</div>
-              <div class="wl-chg ${cls}">${chg != null ? (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" : "—"}</div>
-            </div>
-          </div>`;
-      }).join("");
+      wlSymbolsCache = syms;
+      renderWatchlistRows();
     } catch {
       wlList.innerHTML = `<div class="muted-label" style="padding:10px">Failed to load watchlist.</div>`;
     }
+  }
+
+  if (wlSearchInput) {
+    wlSearchInput.addEventListener("input", renderWatchlistRows);
   }
 
   if (wlToggleBtn && wlDrawer) {
@@ -495,6 +515,14 @@
         if ("Notification" in window && Notification.permission === "granted") {
           new Notification(`Price Alert: ${sym}`, { body: `Current: ₹${fmt(price)} (${a.cond} ₹${fmt(a.price)})` });
         }
+        // Forward to Telegram if enabled in Settings
+        fetch("/api/telegram/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: `<b>🔔 Price Alert: ${sym}</b>\nCondition: ${a.cond.toUpperCase()} ₹${fmt(a.price)}\nCurrent: <b>₹${fmt(price)}</b>`,
+          }),
+        }).catch(() => {});
       }
     }
     if (changed) { lsSet("hnse_alerts", list); renderAlerts(); }
@@ -531,6 +559,89 @@
       list.splice(Number(del.dataset.adel), 1);
       lsSet("hnse_alerts", list);
       renderAlerts();
+    });
+  }
+  // ================= 8. Settings & Telegram Alert Config =================
+  const settingsBtn = document.getElementById("settingsBtn");
+  const settingsModal = document.getElementById("settingsModal");
+  const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+  const tgEnabledChk = document.getElementById("tgEnabledChk");
+  const tgTokenInput = document.getElementById("tgTokenInput");
+  const tgTokenState = document.getElementById("tgTokenState");
+  const tgChatIdInput = document.getElementById("tgChatIdInput");
+  const tgStatusMsg = document.getElementById("tgStatusMsg");
+  const tgSaveBtn = document.getElementById("tgSaveBtn");
+  const tgTestBtn = document.getElementById("tgTestBtn");
+
+  async function loadSettingsUI() {
+    try {
+      const res = await fetch("/api/settings");
+      const d = await res.json();
+      tgEnabledChk.checked = Boolean(d.telegramEnabled);
+      tgChatIdInput.value = d.telegramChatId || "";
+      tgTokenInput.value = "";
+      tgTokenState.textContent = d.hasBotToken ? `(Saved: ${d.botTokenMasked})` : "(Not set)";
+      tgStatusMsg.textContent = "";
+    } catch {
+      tgStatusMsg.textContent = "Failed to load settings.";
+    }
+  }
+
+  if (settingsBtn && settingsModal) {
+    settingsBtn.addEventListener("click", () => {
+      settingsModal.hidden = false;
+      loadSettingsUI();
+    });
+    closeSettingsBtn.addEventListener("click", () => { settingsModal.hidden = true; });
+    settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal) settingsModal.hidden = true; });
+
+    tgSaveBtn.addEventListener("click", async () => {
+      tgStatusMsg.style.color = "#93c5fd";
+      tgStatusMsg.textContent = "Saving…";
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            telegramEnabled: tgEnabledChk.checked,
+            telegramChatId: tgChatIdInput.value.trim(),
+            telegramBotToken: tgTokenInput.value.trim(),
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || "Save failed");
+        await loadSettingsUI();
+        tgStatusMsg.style.color = "#4ade80";
+        tgStatusMsg.textContent = "Settings saved locally!";
+        api()?.showToast("Telegram settings saved");
+      } catch (e) {
+        tgStatusMsg.style.color = "#f87171";
+        tgStatusMsg.textContent = "Error: " + e.message;
+      }
+    });
+
+    tgTestBtn.addEventListener("click", async () => {
+      tgStatusMsg.style.color = "#93c5fd";
+      tgStatusMsg.textContent = "Sending test message…";
+      try {
+        const res = await fetch("/api/telegram/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            force: true,
+            botToken: tgTokenInput.value.trim(),
+            chatId: tgChatIdInput.value.trim(),
+            text: "✅ <b>HistoricalNSEData</b> test alert connected successfully!",
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.message || d.error || "Failed");
+        tgStatusMsg.style.color = "#4ade80";
+        tgStatusMsg.textContent = "Test alert delivered to Telegram!";
+      } catch (e) {
+        tgStatusMsg.style.color = "#f87171";
+        tgStatusMsg.textContent = "Failed: " + e.message;
+      }
     });
   }
 })();
