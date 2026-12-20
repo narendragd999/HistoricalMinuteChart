@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -487,6 +488,49 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json({"total": len(cat), "results": matches[:limit]})
             return
 
+        if path == "/api/check-updates":
+            global _CATALOG_CACHE
+            hf_sym_url = "https://huggingface.co/datasets/xxparthparekhxx/indian-stock-market-minute-data/raw/main/symbols.csv"
+            try:
+                req = urllib.request.Request(hf_sym_url, headers={"User-Agent": "HistoricalNSEData/1.0"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    raw_csv = resp.read()
+                SYMBOLS_CSV_PATH.write_bytes(raw_csv)
+                _CATALOG_CACHE = None
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"Failed to reach Hugging Face: {exc}"}, status=502)
+                return
+
+            cat_map = {c["symbol"].upper(): c for c in load_catalog()}
+            items = []
+            latest_remote = ""
+            outdated_count = 0
+            for sym, cfg in symbols.items():
+                local_max = cfg.get("maxDate", "")
+                rc = cat_map.get(sym.upper(), {})
+                remote_max = rc.get("maxDate", "")
+                if remote_max > latest_remote:
+                    latest_remote = remote_max
+                is_outdated = bool(remote_max and local_max and remote_max > local_max)
+                if is_outdated:
+                    outdated_count += 1
+                items.append({
+                    "symbol": sym,
+                    "label": cfg.get("label", sym),
+                    "localMax": local_max,
+                    "remoteMax": remote_max,
+                    "outdated": is_outdated,
+                })
+            items.sort(key=lambda x: (0 if x["outdated"] else 1, x["symbol"]))
+            self._send_json({
+                "ok": True,
+                "latestRemoteDate": latest_remote,
+                "outdatedCount": outdated_count,
+                "checkedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "symbols": items,
+            })
+            return
+
         if not sym and path.startswith("/api/"):
             self._send_json({"error": "No datasets found. Run python fetch_hf.py first."}, status=404)
             return
@@ -579,6 +623,34 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         symbols = load_symbols()
+        if parsed.path == "/api/update-data":
+            raw_syms = (qs.get("symbols", [""])[0] or "").strip()
+            target_syms = [s.strip().upper() for s in raw_syms.split(",") if s.strip() and s.strip().upper() in symbols]
+            if not target_syms:
+                self._send_json({"ok": False, "error": "No valid local symbols selected to update"}, status=400)
+                return
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", *target_syms],
+                    cwd=str(BASE_DIR),
+                    capture_output=True,
+                    text=True,
+                    timeout=600,
+                )
+                if proc.returncode != 0:
+                    self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Update failed")[-400:]}, status=500)
+                    return
+                updated = load_symbols()
+                self._send_json({
+                    "ok": True,
+                    "updated": [s for s in target_syms if s in updated],
+                })
+            except subprocess.TimeoutExpired:
+                self._send_json({"ok": False, "error": "Update timed out"}, status=504)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
         if parsed.path == "/api/fetch":
             target = (qs.get("symbol", [""])[0] or "").strip().upper()
             if not target:

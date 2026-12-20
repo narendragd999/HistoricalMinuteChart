@@ -2194,6 +2194,100 @@
     });
   }
 
+  // ---------- 1-Click Check & Update Data ----------
+  const updateDataBtn = document.getElementById("updateDataBtn");
+  const updateModal = document.getElementById("updateModal");
+  const closeUpdateModalBtn = document.getElementById("closeUpdateModalBtn");
+  const updateModalStatus = document.getElementById("updateModalStatus");
+  const updateProgressWrap = document.getElementById("updateProgressWrap");
+  const updateResults = document.getElementById("updateResults");
+  const recheckUpdatesBtn = document.getElementById("recheckUpdatesBtn");
+  const runUpdateBtn = document.getElementById("runUpdateBtn");
+  let outdatedSymbols = [];
+  let updatingData = false;
+
+  async function checkForUpdates() {
+    if (!updateResults) return;
+    updateProgressWrap.hidden = false;
+    runUpdateBtn.disabled = true;
+    recheckUpdatesBtn.disabled = true;
+    updateModalStatus.textContent = "Checking Hugging Face for newer dates…";
+    try {
+      const res = await fetch("/api/check-updates");
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const list = data.symbols || [];
+      outdatedSymbols = list.filter((s) => s.outdated).map((s) => s.symbol);
+      updateModalStatus.textContent = data.outdatedCount
+        ? `${data.outdatedCount} symbol(s) have newer data (latest remote: ${data.latestRemoteDate}).`
+        : `All ${list.length} local symbols are up to date through ${data.latestRemoteDate}.`;
+      updateResults.innerHTML = list
+        .map(
+          (s) => `
+          <div class="sym-row" style="cursor:default">
+            <div class="sym-row-main">
+              <div class="sym-row-title">${s.label} <span style="color:#64748b;font-weight:500">(${s.symbol})</span></div>
+              <div class="sym-row-sub">Local: ${s.localMax || "—"} → Remote: ${s.remoteMax || "—"}</div>
+            </div>
+            <span class="sym-badge ${s.outdated ? "remote" : "loaded"}">${s.outdated ? "New Data" : "Up to Date"}</span>
+          </div>`
+        )
+        .join("");
+      runUpdateBtn.disabled = outdatedSymbols.length === 0;
+      runUpdateBtn.textContent = outdatedSymbols.length ? `Update ${outdatedSymbols.length} Outdated` : "All Up to Date";
+    } catch (e) {
+      updateModalStatus.textContent = `Check failed: ${e.message}`;
+    } finally {
+      updateProgressWrap.hidden = true;
+      recheckUpdatesBtn.disabled = false;
+    }
+  }
+
+  async function runDataUpdate() {
+    if (updatingData || !outdatedSymbols.length) return;
+    updatingData = true;
+    updateProgressWrap.hidden = false;
+    runUpdateBtn.disabled = true;
+    recheckUpdatesBtn.disabled = true;
+    const t0 = Date.now();
+    const syms = [...outdatedSymbols];
+    const tick = () => {
+      const sec = Math.floor((Date.now() - t0) / 1000);
+      updateModalStatus.textContent = `Updating ${syms.join(", ")} from Hugging Face… (${sec}s elapsed)`;
+    };
+    tick();
+    const timer = setInterval(tick, 500);
+    try {
+      const res = await fetch(`/api/update-data?symbols=${encodeURIComponent(syms.join(","))}`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      await loadSymbolsMeta();
+      await loadData(true);
+      showToast(`Updated ${data.updated.length} symbol(s)`);
+      await checkForUpdates();
+    } catch (e) {
+      updateModalStatus.textContent = `Update failed: ${e.message}`;
+    } finally {
+      clearInterval(timer);
+      updateProgressWrap.hidden = true;
+      recheckUpdatesBtn.disabled = false;
+      updatingData = false;
+    }
+  }
+
+  if (updateDataBtn && updateModal) {
+    updateDataBtn.addEventListener("click", () => {
+      updateModal.hidden = false;
+      checkForUpdates();
+    });
+    closeUpdateModalBtn.addEventListener("click", () => { if (!updatingData) updateModal.hidden = true; });
+    updateModal.addEventListener("click", (e) => {
+      if (e.target === updateModal && !updatingData) updateModal.hidden = true;
+    });
+    recheckUpdatesBtn.addEventListener("click", checkForUpdates);
+    runUpdateBtn.addEventListener("click", runDataUpdate);
+  }
+
   // Boot
   (async () => {
     await loadSymbolsMeta();

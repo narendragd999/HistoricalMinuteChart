@@ -30,6 +30,7 @@
         </label>
         <button class="hdr-btn" id="compareBtn" title="Overlay normalized % comparison">Compare</button>
         <a class="hdr-btn hdr-link" href="grid.html" title="Open synchronized multi-chart grid view (Indices &amp; Stocks)">Multi-Chart</a>
+        <button class="hdr-btn" id="updateDataBtn" title="Check Hugging Face for newer data &amp; update local databases">Update</button>
         <button class="hdr-btn" id="statsToggleBtn" title="Toggle Analytics Panel">Stats</button>
         <button class="hdr-btn" id="lockAppBtn" title="Lock app (require PIN)">Lock</button>
       </div>
@@ -247,6 +248,24 @@
     </div>
   </div>
 
-  <script src="app.js?v=8"></script>
+  <div class="sym-modal" id="updateModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Check &amp; Update Market Data</strong>
+        <button class="close-x" id="closeUpdateModalBtn" title="Close">×</button>
+      </div>
+      <div class="sym-modal-status" id="updateModalStatus">Click below to compare your local DBs with the latest Hugging Face dataset.</div>
+      <div class="sym-progress-wrap" id="updateProgressWrap" hidden>
+        <div class="sym-progress-bar"></div>
+      </div>
+      <div class="sym-results" id="updateResults"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid #1b2538;background:#0a0f18;">
+        <button class="tb-btn" id="recheckUpdatesBtn">Re-check</button>
+        <button class="tb-btn active" id="runUpdateBtn" disabled>Update Outdated</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=9"></script>
 </body>
 </html>
