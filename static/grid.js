@@ -1115,6 +1115,23 @@
     panels.forEach(drawPanel);
   });
 
+  const gridFullscreenBtn = document.getElementById("gridFullscreenBtn");
+  if (gridFullscreenBtn) {
+    const syncGridFs = () => {
+      const isFs = Boolean(document.fullscreenElement);
+      gridFullscreenBtn.classList.toggle("active-soft", isFs);
+      gridFullscreenBtn.textContent = isFs ? "✕ Exit" : "⛶ Full";
+      setTimeout(() => panels.forEach(drawPanel), 60);
+    };
+    gridFullscreenBtn.addEventListener("click", async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {}
+    });
+    document.addEventListener("fullscreenchange", syncGridFs);
+  }
+
   window.addEventListener("resize", () => panels.forEach(drawPanel));
 
   // Global keyboard shortcuts targeting the active (hovered / last clicked) chart card

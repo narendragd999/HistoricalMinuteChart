@@ -1908,6 +1908,24 @@
     });
   }
 
+  const fullscreenBtn = document.getElementById("fullscreenBtn");
+  if (fullscreenBtn) {
+    const syncFs = () => {
+      const isFs = Boolean(document.fullscreenElement);
+      fullscreenBtn.classList.toggle("active", isFs);
+      fullscreenBtn.textContent = isFs ? "✕" : "⛶";
+      fullscreenBtn.title = isFs ? "Exit Fullscreen" : "Toggle Fullscreen";
+      setTimeout(render, 60);
+    };
+    fullscreenBtn.addEventListener("click", async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {}
+    });
+    document.addEventListener("fullscreenchange", syncFs);
+  }
+
   // Overlay checkboxes
   const ovMap = {
     ovEma9: "ema9",
