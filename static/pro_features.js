@@ -480,10 +480,38 @@
   const alertBtn = document.getElementById("alertsBtn");
   const alertModal = document.getElementById("alertsModal");
   const closeAlertBtn = document.getElementById("closeAlertsBtn");
+  const alertSymbolSel = document.getElementById("alertSymbolSel");
   const alertCondSel = document.getElementById("alertCondSel");
   const alertPriceInput = document.getElementById("alertPriceInput");
   const addAlertBtn = document.getElementById("addAlertBtn");
   const alertsList = document.getElementById("alertsList");
+  let alSymbolsCache = {};
+
+  async function refreshAlertSymbols() {
+    try {
+      const res = await fetch("/api/symbols");
+      const data = await res.json();
+      const syms = data.symbols || [];
+      alSymbolsCache = {};
+      syms.forEach((s) => { alSymbolsCache[s.symbol] = s; });
+      const activeSym = api()?.state.symbol || (syms[0]?.symbol || "");
+      if (alertSymbolSel) {
+        alertSymbolSel.innerHTML = syms
+          .map((s) => `<option value="${s.symbol}"${s.symbol === activeSym ? " selected" : ""}>${s.label}</option>`)
+          .join("");
+      }
+      syncAlertPrice();
+    } catch {}
+  }
+
+  function syncAlertPrice() {
+    const c = api();
+    const sym = alertSymbolSel?.value || c?.state.symbol || "";
+    const px = c && c.state.symbol === sym && c.state.candles.length
+      ? c.state.candles[c.state.candles.length - 1].close
+      : (alSymbolsCache[sym]?.latestClose ?? null);
+    if (px != null && alertPriceInput) alertPriceInput.value = px.toFixed(2);
+  }
 
   function renderAlerts() {
     if (!alertsList) return;
@@ -529,28 +557,27 @@
   };
 
   if (alertBtn && alertModal) {
-    alertBtn.addEventListener("click", () => {
-      const c = api();
-      if (c && c.state.candles.length) {
-        alertPriceInput.value = c.state.candles[c.state.candles.length - 1].close.toFixed(2);
-      }
+    alertBtn.addEventListener("click", async () => {
+      await refreshAlertSymbols();
       renderAlerts();
       alertModal.hidden = false;
       if ("Notification" in window && Notification.permission === "default") {
         Notification.requestPermission().catch(() => {});
       }
     });
+    if (alertSymbolSel) alertSymbolSel.addEventListener("change", syncAlertPrice);
     closeAlertBtn.addEventListener("click", () => { alertModal.hidden = true; });
     alertModal.addEventListener("click", (e) => { if (e.target === alertModal) alertModal.hidden = true; });
     addAlertBtn.addEventListener("click", () => {
       const c = api();
+      const sym = alertSymbolSel?.value || c?.state.symbol;
       const pr = Number(alertPriceInput.value);
-      if (!c || !Number.isFinite(pr) || pr <= 0) return;
+      if (!sym || !Number.isFinite(pr) || pr <= 0) return;
       const list = lsGet("hnse_alerts", []);
-      list.unshift({ symbol: c.state.symbol, cond: alertCondSel.value, price: pr, triggered: false });
+      list.unshift({ symbol: sym, cond: alertCondSel.value, price: pr, triggered: false });
       lsSet("hnse_alerts", list);
       renderAlerts();
-      c.showToast(`Alert set: ${c.state.symbol} ${alertCondSel.value} ₹${fmt(pr)}`);
+      c?.showToast(`Alert set: ${sym} ${alertCondSel.value} ₹${fmt(pr)}`);
     });
     alertsList.addEventListener("click", (e) => {
       const del = e.target.closest("[data-adel]");
