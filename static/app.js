@@ -1759,6 +1759,14 @@
     setTimeout(render, 20);
   });
 
+  const lockAppBtn = document.getElementById("lockAppBtn");
+  if (lockAppBtn) {
+    lockAppBtn.addEventListener("click", async () => {
+      try { await fetch("/api/logout", { method: "POST" }); } catch {}
+      window.location.href = "/login";
+    });
+  }
+
   // Overlay checkboxes
   const ovMap = {
     ovEma9: "ema9",

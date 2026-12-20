@@ -6,10 +6,13 @@ import argparse
 import csv
 import json
 import math
+import os
+import secrets
 import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timedelta
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -21,6 +24,23 @@ SYMBOLS_CSV_PATH = DATA_DIR / "symbols.csv"
 STATIC_DIR = BASE_DIR / "static"
 
 _CATALOG_CACHE: list[dict] | None = None
+_AUTH_SESSIONS: set[str] = set()
+
+
+def load_pin() -> str:
+    pin = os.environ.get("APP_PIN", "").strip()
+    if pin:
+        return pin
+    env_path = BASE_DIR / ".env"
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s.startswith("APP_PIN=") and not s.startswith("#"):
+                return s.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+APP_PIN = load_pin()
 
 
 def load_catalog() -> list[dict]:
@@ -382,10 +402,52 @@ class NSEHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _get_session_token(self) -> str:
+        raw = self.headers.get("Cookie", "")
+        if not raw:
+            return ""
+        jar = SimpleCookie()
+        try:
+            jar.load(raw)
+            morsel = jar.get("nse_auth")
+            return morsel.value if morsel else ""
+        except Exception:
+            return ""
+
+    def _is_authenticated(self) -> bool:
+        if not APP_PIN:
+            return True
+        tok = self._get_session_token()
+        return bool(tok and tok in _AUTH_SESSIONS)
+
+    def _redirect(self, loc: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", loc)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+
+        if path in ("/login", "/login.html"):
+            if self._is_authenticated():
+                self._redirect("/")
+                return
+            self._serve_static("/login.html")
+            return
+
+        if not self._is_authenticated():
+            if path.startswith("/api/"):
+                self._send_json({"error": "PIN required"}, status=401)
+                return
+            if path in ("", "/", "/index.html", "/grid.html"):
+                self._redirect("/login")
+                return
+            self._send_json({"error": "PIN required"}, status=401)
+            return
+
         symbols = load_symbols()
         sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
 
@@ -478,6 +540,44 @@ class NSEHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
+
+        if parsed.path == "/api/login":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                pin = str(json.loads(raw.decode("utf-8")).get("pin", "")).strip()
+            except Exception:
+                pin = ""
+            if not APP_PIN or secrets.compare_digest(pin, APP_PIN):
+                tok = secrets.token_hex(24)
+                _AUTH_SESSIONS.add(tok)
+                body = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie", f"nse_auth={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._send_json({"ok": False, "error": "Wrong PIN"}, status=401)
+            return
+
+        if parsed.path == "/api/logout":
+            tok = self._get_session_token()
+            _AUTH_SESSIONS.discard(tok)
+            body = json.dumps({"ok": True}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Set-Cookie", "nse_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if not self._is_authenticated():
+            self._send_json({"ok": False, "error": "PIN required"}, status=401)
+            return
+
         symbols = load_symbols()
         if parsed.path == "/api/fetch":
             target = (qs.get("symbol", [""])[0] or "").strip().upper()
@@ -529,6 +629,9 @@ class NSEHandler(BaseHTTPRequestHandler):
         self.send_error(404, "Not Found")
 
     def do_DELETE(self) -> None:
+        if not self._is_authenticated():
+            self._send_json({"ok": False, "error": "PIN required"}, status=401)
+            return
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
         symbols = load_symbols()
