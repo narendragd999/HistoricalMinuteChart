@@ -18,7 +18,7 @@ cd HistoricalMinuteChart
 pip install duckdb yfinance
 
 # Optional: enable PIN lock by creating .env
-echo APP_PIN=1254 > .env
+echo APP_PIN=your_pin_here > .env
 
 # Download default 4 NSE indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY)
 python fetch_hf.py
