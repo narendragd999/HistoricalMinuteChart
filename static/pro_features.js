@@ -948,4 +948,131 @@
       }
     });
   }
+  // ================= 14. NSE Option Chain (Manual refresh, 5m cached) =================
+  const ocBtn = document.getElementById("optionChainBtn");
+  const ocModal = document.getElementById("ocModal");
+  const closeOcBtn = document.getElementById("closeOcBtn");
+  const ocSymbolSel = document.getElementById("ocSymbolSel");
+  const ocExpirySel = document.getElementById("ocExpirySel");
+  const ocRefreshBtn = document.getElementById("ocRefreshBtn");
+  const ocPlotBtn = document.getElementById("ocPlotBtn");
+  const ocStatusBadge = document.getElementById("ocStatusBadge");
+  const ocSummary = document.getElementById("ocSummary");
+  const ocTableWrap = document.getElementById("ocTableWrap");
+  let lastOcData = null;
+
+  async function populateOcSymbols() {
+    try {
+      const res = await fetch("/api/symbols");
+      const data = await res.json();
+      const syms = (data.symbols || []).filter((s) => s.symbol !== "SENSEX");
+      const cur = api()?.state.symbol;
+      if (ocSymbolSel) {
+        ocSymbolSel.innerHTML = syms
+          .map((s) => `<option value="${s.symbol}"${s.symbol === cur ? " selected" : ""}>${s.label}</option>`)
+          .join("");
+      }
+    } catch {}
+  }
+
+  async function loadOptionChain(force = false) {
+    const sym = ocSymbolSel?.value;
+    if (!sym) return;
+    const exp = ocExpirySel?.value || "";
+    ocStatusBadge.textContent = "Fetching from NSE…";
+    ocRefreshBtn.disabled = true;
+    try {
+      const qs = new URLSearchParams({ symbol: sym });
+      if (exp) qs.set("expiry", exp);
+      if (force) qs.set("force", "1");
+      const res = await fetch(`/api/option-chain?${qs.toString()}`);
+      const d = await res.json();
+      if (!res.ok || !d.ok) {
+        lastOcData = null;
+        ocSummary.innerHTML = "";
+        ocTableWrap.innerHTML = `<div class="muted-label" style="padding:14px;color:#f87171;">${d.error || "Failed to load option chain."}</div>`;
+        ocStatusBadge.textContent = "Unavailable";
+        return;
+      }
+      lastOcData = d;
+      if (d.expiries?.length) {
+        ocExpirySel.innerHTML = d.expiries
+          .map((e) => `<option value="${e}"${e === d.expiry ? " selected" : ""}>${e}</option>`)
+          .join("");
+      }
+      ocStatusBadge.textContent = `${d.cached ? "Cached (5m)" : "Live snapshot"} • ${d.timestamp}`;
+      const pcrCls = d.pcr != null ? (d.pcr >= 1 ? "up" : "down") : "";
+      ocSummary.innerHTML = `
+        <div class="stat-grid" style="grid-template-columns:repeat(5,1fr);">
+          <div class="stat-card"><div class="stat-label">Spot</div><div class="stat-val">₹${fmt(d.underlying)}</div></div>
+          <div class="stat-card"><div class="stat-label">PCR (OI)</div><div class="stat-val ${pcrCls}">${d.pcr != null ? d.pcr.toFixed(2) : "—"}</div></div>
+          <div class="stat-card"><div class="stat-label">Max Pain</div><div class="stat-val">${fmt(d.maxPain, 0)}</div></div>
+          <div class="stat-card"><div class="stat-label">Top CE OI (R)</div><div class="stat-val down">${fmt(d.topCeOiStrike, 0)}</div></div>
+          <div class="stat-card"><div class="stat-label">Top PE OI (S)</div><div class="stat-val up">${fmt(d.topPeOiStrike, 0)}</div></div>
+        </div>
+      `;
+
+      const maxOi = Math.max(1, ...d.rows.map((r) => Math.max(r.ceOi, r.peOi)));
+      ocTableWrap.innerHTML = `
+        <table class="oc-table">
+          <thead>
+            <tr>
+              <th>CE OI</th><th>Chg</th><th>IV</th><th>LTP</th>
+              <th class="oc-k">STRIKE</th>
+              <th>LTP</th><th>IV</th><th>Chg</th><th>PE OI</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${d.rows.map((r) => {
+              const ceW = ((r.ceOi / maxOi) * 100).toFixed(1);
+              const peW = ((r.peOi / maxOi) * 100).toFixed(1);
+              const atmCls = r.strike === d.atmStrike ? "atm" : "";
+              return `<tr class="${atmCls}">
+                <td class="oc-oi-cell"><div class="oc-bar-ce" style="width:${ceW}%"></div>${r.ceOi.toLocaleString("en-IN")}</td>
+                <td class="${r.ceChgOi >= 0 ? "up" : "down"}">${r.ceChgOi ? r.ceChgOi.toLocaleString("en-IN") : "0"}</td>
+                <td>${r.ceIv ? r.ceIv.toFixed(1) : "—"}</td>
+                <td>${r.ceLtp ? r.ceLtp.toFixed(2) : "—"}</td>
+                <td class="oc-k">${r.strike.toLocaleString("en-IN")}</td>
+                <td>${r.peLtp ? r.peLtp.toFixed(2) : "—"}</td>
+                <td>${r.peIv ? r.peIv.toFixed(1) : "—"}</td>
+                <td class="${r.peChgOi >= 0 ? "up" : "down"}">${r.peChgOi ? r.peChgOi.toLocaleString("en-IN") : "0"}</td>
+                <td class="oc-oi-cell"><div class="oc-bar-pe" style="width:${peW}%"></div>${r.peOi.toLocaleString("en-IN")}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+    } catch (e) {
+      ocTableWrap.innerHTML = `<div class="muted-label" style="padding:14px;color:#f87171;">Error: ${e.message}</div>`;
+    } finally {
+      ocRefreshBtn.disabled = false;
+    }
+  }
+
+  if (ocBtn && ocModal) {
+    ocBtn.addEventListener("click", async () => {
+      await populateOcSymbols();
+      ocModal.hidden = false;
+    });
+    closeOcBtn.addEventListener("click", () => { ocModal.hidden = true; });
+    ocModal.addEventListener("click", (e) => { if (e.target === ocModal) ocModal.hidden = true; });
+    ocRefreshBtn.addEventListener("click", () => loadOptionChain(false));
+    ocSymbolSel.addEventListener("change", () => { ocExpirySel.innerHTML = `<option value="">Nearest Expiry</option>`; });
+    ocExpirySel.addEventListener("change", () => loadOptionChain(false));
+    ocPlotBtn.addEventListener("click", () => {
+      const c = api();
+      if (!c || !lastOcData) {
+        c?.showToast("Load an option chain first");
+        return;
+      }
+      const d = lastOcData;
+      const arr = c.state.drawingsBySymbol[c.state.symbol] || (c.state.drawingsBySymbol[c.state.symbol] = []);
+      if (d.topCeOiStrike) arr.push({ type: "hline", price: d.topCeOiStrike, color: "#f23645" });
+      if (d.topPeOiStrike) arr.push({ type: "hline", price: d.topPeOiStrike, color: "#089981" });
+      if (d.maxPain) arr.push({ type: "hline", price: d.maxPain, color: "#f59e0b" });
+      ocModal.hidden = true;
+      c.render();
+      c.showToast(`Plotted CE OI (${d.topCeOiStrike}), PE OI (${d.topPeOiStrike}), Max Pain (${d.maxPain})`);
+    });
+  }
 })();

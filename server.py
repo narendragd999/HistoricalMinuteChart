@@ -14,12 +14,13 @@ import sys
 import threading
 import time
 import urllib.request
+from http.cookiejar import CookieJar
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -30,9 +31,153 @@ STATIC_DIR = BASE_DIR / "static"
 _CATALOG_CACHE: list[dict] | None = None
 _AUTH_SESSIONS: set[str] = set()
 _LIVE_CACHE: dict[str, tuple[float, dict]] = {}
+_OC_CACHE: dict[str, tuple[float, dict]] = {}
+_OC_LAST_FETCH = 0.0
 _SYNC_LOCK = threading.Lock()
 SETTINGS_PATH = DATA_DIR / "settings.json"
 IST = ZoneInfo("Asia/Kolkata")
+
+NSE_INDICES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"}
+
+
+def _compute_max_pain(rows: list[dict]) -> float | None:
+    if not rows:
+        return None
+    strikes = [r["strike"] for r in rows]
+    best_strike = None
+    best_loss = float("inf")
+    for s in strikes:
+        loss = 0.0
+        for r in rows:
+            k = r["strike"]
+            if s > k:
+                loss += (s - k) * r["ceOi"]
+            elif s < k:
+                loss += (k - s) * r["peOi"]
+        if loss < best_loss:
+            best_loss = loss
+            best_strike = s
+    return best_strike
+
+
+def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> dict:
+    """Respectful, strictly cached (5 min) NSE public option-chain reader.
+    Does not auto-poll, does not bypass blocks/challenges, and enforces a 5s global cooldown.
+    """
+    global _OC_LAST_FETCH
+    sym_u = sym.strip().upper()
+    if sym_u == "SENSEX":
+        return {"ok": False, "error": "SENSEX is a BSE index and is not available on NSE Option Chain."}
+
+    now_ts = time.time()
+    cache_key = sym_u
+    cached = _OC_CACHE.get(cache_key)
+    raw_data = None
+    from_cache = False
+
+    if cached and (now_ts - cached[0]) < 300.0 and not force:
+        raw_data = cached[1]
+        from_cache = True
+    else:
+        # Respectful global cooldown (5 seconds between upstream NSE requests)
+        if (now_ts - _OC_LAST_FETCH) < 5.0 and cached:
+            raw_data = cached[1]
+            from_cache = True
+        else:
+            _OC_LAST_FETCH = now_ts
+            cj = CookieJar()
+            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "en-US,en;q=0.9",
+                "Referer": "https://www.nseindia.com/option-chain",
+            }
+            try:
+                # One light homepage request to obtain standard session cookie
+                opener.open(urllib.request.Request("https://www.nseindia.com/option-chain", headers=headers), timeout=10).read()
+                endpoint = "option-chain-indices" if sym_u in NSE_INDICES else "option-chain-equities"
+                api_url = f"https://www.nseindia.com/api/{endpoint}?symbol={quote(sym_u)}"
+                resp = opener.open(urllib.request.Request(api_url, headers=headers), timeout=12)
+                raw_data = json.loads(resp.read().decode("utf-8"))
+                if not raw_data.get("records"):
+                    return {"ok": False, "error": f"No F&O option chain returned by NSE for {sym_u}."}
+                _OC_CACHE[cache_key] = (now_ts, raw_data)
+            except Exception as exc:
+                if cached:
+                    raw_data = cached[1]
+                    from_cache = True
+                else:
+                    return {
+                        "ok": False,
+                        "error": f"NSE public endpoint unavailable/throttled ({exc}). Please wait a moment and try again manually.",
+                    }
+
+    records = raw_data.get("records", {})
+    expiries = records.get("expiryDates") or []
+    selected_exp = expiry if (expiry and expiry in expiries) else (expiries[0] if expiries else "")
+    underlying = float(records.get("underlyingValue") or 0)
+    raw_items = records.get("data") or []
+
+    by_strike: dict[float, dict] = {}
+    tot_ce_oi = 0
+    tot_pe_oi = 0
+    for item in raw_items:
+        if selected_exp and item.get("expiryDate") != selected_exp:
+            continue
+        k = float(item.get("strikePrice") or 0)
+        if k <= 0:
+            continue
+        ce = item.get("CE") or {}
+        pe = item.get("PE") or {}
+        ce_oi = int(ce.get("openInterest") or 0)
+        pe_oi = int(pe.get("openInterest") or 0)
+        tot_ce_oi += ce_oi
+        tot_pe_oi += pe_oi
+        by_strike[k] = {
+            "strike": k,
+            "ceOi": ce_oi,
+            "ceChgOi": int(ce.get("changeinOpenInterest") or 0),
+            "ceIv": round(float(ce.get("impliedVolatility") or 0), 1),
+            "ceLtp": round(float(ce.get("lastPrice") or 0), 2),
+            "peOi": pe_oi,
+            "peChgOi": int(pe.get("changeinOpenInterest") or 0),
+            "peIv": round(float(pe.get("impliedVolatility") or 0), 1),
+            "peLtp": round(float(pe.get("lastPrice") or 0), 2),
+        }
+
+    all_rows = sorted(by_strike.values(), key=lambda r: r["strike"])
+    if not all_rows:
+        return {"ok": False, "error": f"No strike rows for {sym_u} ({selected_exp})."}
+
+    atm_row = min(all_rows, key=lambda r: abs(r["strike"] - underlying)) if underlying else all_rows[len(all_rows) // 2]
+    atm_idx = all_rows.index(atm_row)
+    lo_i = max(0, atm_idx - 12)
+    hi_i = min(len(all_rows), atm_idx + 13)
+    window_rows = all_rows[lo_i:hi_i]
+
+    top_ce = max(all_rows, key=lambda r: r["ceOi"])
+    top_pe = max(all_rows, key=lambda r: r["peOi"])
+    pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else None
+    max_pain = _compute_max_pain(all_rows)
+
+    return {
+        "ok": True,
+        "symbol": sym_u,
+        "cached": from_cache,
+        "underlying": round(underlying, 2),
+        "expiry": selected_exp,
+        "expiries": expiries[:8],
+        "atmStrike": atm_row["strike"],
+        "pcr": pcr,
+        "maxPain": max_pain,
+        "topCeOiStrike": top_ce["strike"],
+        "topPeOiStrike": top_pe["strike"],
+        "totalCeOi": tot_ce_oi,
+        "totalPeOi": tot_pe_oi,
+        "timestamp": records.get("timestamp") or datetime.now(IST).strftime("%Y-%m-%d %H:%M"),
+        "rows": window_rows,
+    }
 
 
 def load_settings() -> dict:
@@ -621,6 +766,15 @@ class NSEHandler(BaseHTTPRequestHandler):
         if path == "/api/symbols":
             items = [m for k in symbols if (m := fetch_symbol_meta(symbols, k)) is not None]
             self._send_json({"symbols": items})
+            return
+
+        if path == "/api/option-chain":
+            exp = (qs.get("expiry", [""])[0] or "").strip()
+            force = (qs.get("force", ["0"])[0] == "1")
+            if not sym:
+                self._send_json({"ok": False, "error": "Missing symbol"}, status=400)
+                return
+            self._send_json(fetch_nse_option_chain(sym, expiry=exp, force=force))
             return
 
         if path == "/api/scanner":

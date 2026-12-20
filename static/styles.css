@@ -1446,3 +1446,75 @@ html, body {
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
 }
+
+/* Option Chain Modal Table */
+.oc-table-wrap {
+  overflow: auto;
+  max-height: 390px;
+  padding: 0 10px 12px;
+}
+
+.oc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.oc-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-weight: 700;
+  padding: 6px 5px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  z-index: 2;
+}
+
+.oc-table th.oc-k,
+.oc-table td.oc-k {
+  text-align: center;
+  font-weight: 800;
+  background: rgba(100, 116, 139, 0.08);
+  color: var(--text);
+}
+
+.oc-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.oc-table tr.atm td {
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.oc-table tr.atm td.oc-k {
+  background: #2962ff;
+  color: #fff;
+}
+
+.oc-oi-cell {
+  position: relative;
+}
+
+.oc-bar-ce {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  bottom: 2px;
+  background: rgba(242, 54, 69, 0.18);
+  pointer-events: none;
+}
+
+.oc-bar-pe {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  background: rgba(8, 153, 129, 0.18);
+  pointer-events: none;
+}

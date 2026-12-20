@@ -253,6 +253,7 @@
         <button class="tb-btn" id="scannerBtn" title="Gap Up / Gap Down Scanner">Scanner</button>
         <button class="tb-btn" id="alertsBtn" title="Price Alerts">Alerts</button>
         <button class="tb-btn" id="journalBtn" title="Paper Trading &amp; Trade Journal">Journal</button>
+        <button class="tb-btn" id="optionChainBtn" title="Live NSE Option Chain (manual refresh, 5m cached)">Options</button>
         <button class="tb-btn" id="watchlistBtn" title="Toggle Collapsible Watchlist Sidebar">★ Watchlist</button>
       </div>
       <div class="bab-group">
@@ -473,7 +474,27 @@
     </div>
   </div>
 
+  <!-- Option Chain Modal (Manual refresh, respectful 5m cache) -->
+  <div class="sym-modal" id="ocModal" hidden>
+    <div class="sym-modal-card" style="width:min(860px, calc(100vw - 24px));">
+      <div class="sym-modal-head">
+        <strong>NSE Option Chain <span id="ocStatusBadge" class="muted-label" style="margin-left:8px;font-weight:500;">Manual refresh • 5m cache</span></strong>
+        <button class="close-x" id="closeOcBtn">×</button>
+      </div>
+      <div class="sym-modal-search" style="flex-wrap:wrap;">
+        <select id="ocSymbolSel" class="tb-select"></select>
+        <select id="ocExpirySel" class="tb-select"><option value="">Nearest Expiry</option></select>
+        <button class="tb-btn active" id="ocRefreshBtn">Refresh</button>
+        <button class="tb-btn" id="ocPlotBtn" title="Plot Max Pain, Top CE OI (Resistance) &amp; Top PE OI (Support) as H-Lines on chart">Plot OI Levels</button>
+      </div>
+      <div style="padding:8px 14px;" id="ocSummary"></div>
+      <div class="oc-table-wrap" id="ocTableWrap">
+        <div class="muted-label" style="padding:14px">Click <strong>Refresh</strong> to fetch live NSE Option Chain (strictly manual, cached 5 min).</div>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js?v=21"></script>
-  <script src="pro_features.js?v=9"></script>
+  <script src="pro_features.js?v=10"></script>
 </body>
 </html>
