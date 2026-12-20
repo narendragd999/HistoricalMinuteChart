@@ -551,8 +551,22 @@ class NSEHandler(BaseHTTPRequestHandler):
             except ValueError:
                 limit = 30
             cat = load_catalog()
+            cat_syms = {c["symbol"].upper() for c in cat}
+            # Include locally loaded non-NSE symbols (e.g. BSE SENSEX) so Search always finds them
+            extras = [
+                {
+                    "symbol": sym,
+                    "name": cfg.get("name", sym),
+                    "type": "EQ" if cfg.get("hasVolume") else "INDEX",
+                    "listed": "yes",
+                    "minDate": cfg.get("minDate", ""),
+                    "maxDate": cfg.get("maxDate", ""),
+                }
+                for sym, cfg in symbols.items()
+                if sym.upper() not in cat_syms
+            ]
             matches = []
-            for item in cat:
+            for item in [*extras, *cat]:
                 if typ == "INDEX" and item["type"] != "INDEX":
                     continue
                 if typ == "STOCK" and item["type"] == "INDEX":
