@@ -1431,6 +1431,104 @@
           ctx.fillStyle = lv === 0.618 || lv === 0.5 ? "#fcd34d" : "#cbd5e1";
           ctx.fillText(`${(lv * 100).toFixed(1)}% (${price.toFixed(2)})`, x1 + 4, y - 2);
         }
+      } else if (d.type === "vline") {
+        const x = Math.round(idxToX(d.idx, plotW)) + 0.5;
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = d.color || "#c084fc";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x, MARGIN.top);
+        ctx.lineTo(x, MARGIN.top + plotH);
+        ctx.stroke();
+        ctx.restore();
+        const ci = Math.max(0, Math.min(state.candles.length - 1, Math.round(d.idx)));
+        if (state.candles[ci]) {
+          ctx.font = "bold 10px ui-monospace, monospace";
+          ctx.fillStyle = "#e9d5ff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(state.candles[ci].time || state.candles[ci].date, x, MARGIN.top + 4);
+        }
+      } else if (d.type === "ray") {
+        const x1 = idxToX(d.i1, plotW);
+        const y1 = priceToY(d.p1, yMin, yMax, plotH);
+        const x2 = idxToX(d.i2, plotW);
+        const y2 = priceToY(d.p2, yMin, yMax, plotH);
+        let ex = x2, ey = y2;
+        const dx = x2 - x1;
+        if (Math.abs(dx) > 1) {
+          const rightEdge = MARGIN.left + plotW;
+          const slope = (y2 - y1) / dx;
+          ex = dx > 0 ? rightEdge : MARGIN.left;
+          ey = y1 + slope * (ex - x1);
+        }
+        ctx.strokeStyle = d.color || "#38bdf8";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.fillStyle = d.color || "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(x1, y1, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.type === "position") {
+        // TradingView Long/Short Risk-Reward Tool (entry = p1, target = p2, stop = symmetric 0.5x = 1:2 R:R)
+        const x1 = idxToX(Math.min(d.i1, d.i2), plotW);
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2), plotW), x1 + 85);
+        const entry = d.p1;
+        const target = d.p2;
+        const reward = target - entry;
+        const risk = reward * 0.5;
+        const stop = entry - risk;
+        const yE = priceToY(entry, yMin, yMax, plotH);
+        const yT = priceToY(target, yMin, yMax, plotH);
+        const yS = priceToY(stop, yMin, yMax, plotH);
+        // Profit zone (green)
+        ctx.fillStyle = "rgba(34, 197, 94, 0.16)";
+        ctx.fillRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+        // Loss zone (red)
+        ctx.fillStyle = "rgba(239, 68, 68, 0.16)";
+        ctx.fillRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+        ctx.strokeStyle = "#f87171";
+        ctx.strokeRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+        // Entry line & label
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.beginPath();
+        ctx.moveTo(x1, yE);
+        ctx.lineTo(x2, yE);
+        ctx.stroke();
+        const isLong = reward >= 0;
+        const pctT = entry ? Math.abs(reward / entry * 100) : 0;
+        const pctS = entry ? Math.abs(risk / entry * 100) : 0;
+        ctx.font = "bold 10.5px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#4ade80";
+        ctx.fillText(`${isLong ? "LONG" : "SHORT"} TGT ${target.toFixed(2)} (${pctT.toFixed(2)}%) • R:R 1:2`, x1 + 6, (yE + yT) / 2);
+        ctx.fillStyle = "#f87171";
+        ctx.fillText(`SL ${stop.toFixed(2)} (${pctS.toFixed(2)}%)`, x1 + 6, (yE + yS) / 2);
+      } else if (d.type === "text") {
+        const x = idxToX(d.idx, plotW);
+        const y = priceToY(d.price, yMin, yMax, plotH);
+        const txt = d.text || "Note";
+        ctx.font = "bold 11.5px -apple-system, Segoe UI, sans-serif";
+        const tw = ctx.measureText(txt).width + 14;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(x - 4, y - 12, tw, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f1f5f9";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, x + 3, y - 1);
       }
     }
   }
@@ -1571,6 +1669,23 @@
       getDrawings().push({ type: "hline", price, color: "#38bdf8" });
       showToast(`H-Line at ${price.toFixed(2)}`);
       render();
+      return;
+    }
+
+    if (state.tool === "vline") {
+      getDrawings().push({ type: "vline", idx: idxF, color: "#c084fc" });
+      showToast("Vertical line added");
+      render();
+      return;
+    }
+
+    if (state.tool === "text") {
+      const note = window.prompt("Enter chart note:");
+      if (note && note.trim()) {
+        getDrawings().push({ type: "text", idx: idxF, price, text: note.trim() });
+        showToast("Note added");
+        render();
+      }
       return;
     }
 
@@ -1846,13 +1961,32 @@
       render();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && k === "s") {
+      e.preventDefault();
+      document.getElementById("saveDrawingsBtn")?.click();
+      return;
+    }
     if (k === "c" || k === "1") setTool("crosshair");
     else if (k === "m" || k === "2") setTool("range");
     else if (k === "t" || k === "3") setTool("trend");
     else if (k === "h" || k === "4") setTool("hline");
     else if (k === "r" || k === "5") setTool("rect");
     else if (k === "f" || k === "6") setTool("fib");
-    else if (k === "z") {
+    else if (k === "v" || k === "7") setTool("vline");
+    else if (k === "e" || k === "8") setTool("ray");
+    else if (k === "l" || k === "9") setTool("position");
+    else if (k === "n" || k === "0") setTool("text");
+    else if (k === "p") {
+      document.getElementById("psychBtn")?.click();
+    } else if (k === "b") {
+      const el = document.getElementById("ovBb");
+      if (el) { el.checked = !el.checked; el.dispatchEvent(new Event("change")); }
+    } else if (k === "s") {
+      const el = document.getElementById("ovSr");
+      if (el) { el.checked = !el.checked; el.dispatchEvent(new Event("change")); }
+    } else if (k === "g") {
+      window.location.href = "grid.html";
+    } else if (k === "z") {
       getDrawings().pop();
       render();
     } else if (k === "x" || k === "delete" || k === "backspace") {
