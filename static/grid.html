@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>All Indices • Synchronized 2-Row Grid</title>
+  <link rel="stylesheet" href="grid.css" />
+</head>
+<body>
+  <div class="grid-shell">
+    <!-- Top Synchronized Toolbar -->
+    <header class="grid-header">
+      <div class="gh-row">
+        <a class="g-btn back-btn" href="index.html" title="Back to single index chart">← Single Chart</a>
+        <select id="gridGroupSelect" class="g-select" title="Switch grid between Indices and Stocks">
+          <option value="indices" selected>Indices (2×2)</option>
+          <option value="stocks">Stocks (2×2)</option>
+        </select>
+
+        <label class="g-date-wrap" title="Pick a shared date for all charts">
+          <input type="date" id="sharedDateInput" />
+        </label>
+        <button class="g-btn primary" id="loadDateBtn">Load</button>
+        <button class="g-btn" id="latestBtn" title="Jump to latest common trading date">Latest</button>
+
+        <div class="g-sep"></div>
+
+        <label class="g-select-wrap">
+          <span class="g-lbl">TF</span>
+          <select id="globalTf" class="g-select">
+            <option value="1m">1m</option>
+            <option value="5m" selected>5m</option>
+            <option value="15m">15m</option>
+            <option value="30m">30m</option>
+            <option value="1h">1h</option>
+            <option value="1d">1D</option>
+            <option value="1w">1W</option>
+            <option value="1mo">1Mo</option>
+          </select>
+        </label>
+
+        <label class="g-select-wrap">
+          <span class="g-lbl">Duration</span>
+          <select id="globalRange" class="g-select">
+            <option value="1D">1D</option>
+            <option value="2D" selected>2D</option>
+            <option value="3D">3D</option>
+            <option value="5D">5D</option>
+            <option value="10D">10D</option>
+            <option value="1M">1M</option>
+            <option value="3M">3M</option>
+            <option value="6M">6M</option>
+            <option value="1Y">1Y</option>
+            <option value="3Y">3Y</option>
+            <option value="Max">Max</option>
+          </select>
+        </label>
+
+        <select id="globalType" class="g-select" title="Global chart style">
+          <option value="candles" selected>Candles</option>
+          <option value="hollow">Hollow Candles</option>
+          <option value="line">Line</option>
+          <option value="area">Area</option>
+        </select>
+
+        <div class="g-sep"></div>
+
+        <!-- Reference H-Line Draw control (matches screenshot 09:25 Close Draw) -->
+        <div class="ref-line-box" title="Draw a synchronized horizontal reference line at this candle time on all indices">
+          <input type="text" id="refTimeInput" value="09:25" maxlength="5" placeholder="HH:MM" />
+          <select id="refPriceSelect" class="g-select">
+            <option value="close" selected>Close</option>
+            <option value="open">Open</option>
+            <option value="high">High</option>
+            <option value="low">Low</option>
+          </select>
+          <button class="g-btn primary" id="drawRefBtn">Draw</button>
+          <button class="g-btn danger" id="clearRefBtn" title="Clear reference line">×</button>
+        </div>
+
+        <span class="ref-status" id="refStatus"></span>
+        <button class="g-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (500/1000 for SENSEX &amp; BANKNIFTY, 100/500 for NIFTY 50)">Psych Levels: OFF</button>
+      </div>
+
+      <div class="gh-row gh-sub">
+        <div class="g-overlays">
+          <label class="gov-chk"><input type="checkbox" id="gEma9" /><span class="sw sw-ema9"></span>EMA 9</label>
+          <label class="gov-chk"><input type="checkbox" id="gEma21" /><span class="sw sw-ema21"></span>EMA 21</label>
+          <label class="gov-chk"><input type="checkbox" id="gVwap" /><span class="sw sw-vwap"></span>VWAP*</label>
+          <label class="gov-chk"><input type="checkbox" id="gSr" /><span class="sw sw-sr"></span>S/R</label>
+        </div>
+        <div class="gh-hint">
+          Hover any chart for <strong>synced crosshair</strong> • Drag to pan • Wheel to zoom • Drag right axis for Y-scale • Double-click to reset
+        </div>
+      </div>
+    </header>
+
+    <!-- 2-Row Grid of All Indices -->
+    <main class="charts-grid" id="chartsGrid"></main>
+  </div>
+
+  <script src="grid.js?v=3"></script>
+</body>
+</html>

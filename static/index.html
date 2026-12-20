@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HistoricalNSEData • NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="top-header top-header-clean">
+      <div class="header-left">
+        <span class="symbol-title" id="symbolTitle">NIFTY 50 <span class="dot">•</span> NSE</span>
+        <span class="pill-badge" id="headerPill">HistoricalNSEData • Loading…</span>
+      </div>
+      <div class="header-center">
+        <button class="action-search-bar" id="searchSymBtn" title="Search or load any of 3,182 NSE stocks, ETFs &amp; indices (Ctrl+K)">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+            <circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/>
+          </svg>
+          <span class="asb-text">Search NSE Stocks &amp; Indices (3,182)…</span>
+          <kbd class="asb-kbd">Ctrl+K</kbd>
+        </button>
+      </div>
+      <div class="header-right">
+        <label class="date-picker-wrap" title="Jump to any historical trading date">
+          <span class="muted-label">End Date</span>
+          <input type="date" id="endDateInput" />
+        </label>
+        <button class="hdr-btn" id="compareBtn" title="Overlay normalized % comparison">Compare</button>
+        <a class="hdr-btn hdr-link" href="grid.html" title="Open synchronized multi-chart grid view (Indices &amp; Stocks)">Multi-Chart</a>
+        <button class="hdr-btn" id="statsToggleBtn" title="Toggle Analytics Panel">Stats</button>
+      </div>
+    </header>
+
+    <!-- Primary Toolbar -->
+    <div class="toolbar-row">
+      <div class="tf-wrap" title="Candle interval">
+        <span class="muted-label">Timeframe</span>
+        <select id="tfSelect" class="tb-select">
+          <option value="1m">1m</option>
+          <option value="5m" selected>5m</option>
+          <option value="15m">15m</option>
+          <option value="30m">30m</option>
+          <option value="1h">1h</option>
+          <option value="1d">1D</option>
+          <option value="1w">1W</option>
+          <option value="1mo">1Mo</option>
+        </select>
+      </div>
+
+      <div class="tf-wrap" title="History duration">
+        <span class="muted-label">Duration</span>
+        <select id="rangeSelect" class="tb-select">
+          <option value="1D">1D</option>
+          <option value="2D">2D</option>
+          <option value="3D">3D</option>
+          <option value="5D">5D</option>
+          <option value="10D">10D</option>
+          <option value="1M">1M</option>
+          <option value="3M">3M</option>
+          <option value="6M">6M</option>
+          <option value="1Y">1Y</option>
+          <option value="3Y">3Y</option>
+          <option value="Max" selected>Max</option>
+        </select>
+      </div>
+
+      <div class="toolbar-divider"></div>
+
+      <select id="chartTypeSelect" class="tb-select" title="Chart style">
+        <option value="candles" selected>Candles</option>
+        <option value="hollow">Hollow Candles</option>
+        <option value="heikin">Heikin-Ashi</option>
+        <option value="bars">OHLC Bars</option>
+        <option value="line">Line</option>
+        <option value="area">Area</option>
+      </select>
+
+      <button class="tb-btn icon-btn" id="zoomInBtn" title="Zoom In (+)">+</button>
+      <button class="tb-btn icon-btn" id="zoomOutBtn" title="Zoom Out (−)">−</button>
+      <button class="tb-btn action-btn" id="saveDrawingsBtn" title="Save drawings for this symbol">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M2 2a1 1 0 0 1 1-1h8.5L14 3.5V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V2zm2 1v3h6V3H4zm1 6v4h6V9H5z"/></svg>
+        Save
+      </button>
+      <button class="tb-btn action-btn danger" id="clearDrawingsBtn" title="Delete all drawings for this symbol">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M6 1.5h4l.5 1H14v1.5H2V2.5h3.5l.5-1zM3.5 5h9l-.7 9.1a1 1 0 0 1-1 .9H5.2a1 1 0 0 1-1-.9L3.5 5z"/></svg>
+        Del
+      </button>
+      <button class="tb-btn active-soft" id="autoScaleBtn" title="Toggle Auto Y-Scale">Auto</button>
+      <button class="tb-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels">Psych Levels: OFF</button>
+      <div class="toolbar-divider"></div>
+      <div class="ref-inline" title="Draw horizontal reference line at a specific candle time (e.g. 09:25)">
+        <input type="text" id="refTimeInput" value="09:25" maxlength="5" placeholder="HH:MM" />
+        <select id="refPriceSelect" class="tb-select">
+          <option value="close" selected>Close</option>
+          <option value="open">Open</option>
+          <option value="high">High</option>
+          <option value="low">Low</option>
+        </select>
+        <button class="tb-btn ref-draw-btn" id="drawRefBtn">Draw</button>
+        <button class="tb-btn action-btn danger" id="clearRefBtn" title="Clear reference line">×</button>
+      </div>
+      <button class="tb-btn icon-btn" id="resetViewBtn" title="Reset View (Double-click chart)">↺</button>
+    </div>
+
+    <!-- Info & Overlay Row -->
+    <div class="info-row">
+      <div class="price-summary">
+        <span class="kv">Prev Close: <strong id="prevCloseVal">₹—</strong></span>
+        <span class="kv">Price: <strong id="lastPriceVal">₹—</strong></span>
+        <span class="chg-pill" id="changeVal">—</span>
+        <span class="muted-meta" id="barCountVal"></span>
+      </div>
+      <div class="overlay-toggles">
+        <label class="ov-chk"><input type="checkbox" id="ovEma9" /><span class="swatch sw-ema9"></span>EMA 9</label>
+        <label class="ov-chk"><input type="checkbox" id="ovEma21" /><span class="swatch sw-ema21"></span>EMA 21</label>
+        <label class="ov-chk"><input type="checkbox" id="ovSma50" /><span class="swatch sw-sma50"></span>SMA 50</label>
+        <label class="ov-chk" title="Equal-weighted intraday typical-price average (CSV dataset has no volume column)">
+          <input type="checkbox" id="ovVwap" /><span class="swatch sw-vwap"></span>VWAP*
+        </label>
+        <label class="ov-chk" title="Bollinger Bands (20, 2σ)"><input type="checkbox" id="ovBb" /><span class="swatch sw-bb"></span>BB 20</label>
+        <label class="ov-chk"><input type="checkbox" id="ovSr" /><span class="swatch sw-sr"></span>S/R Levels</label>
+        <label class="ov-chk"><input type="checkbox" id="ovRsi" /><span class="swatch sw-rsi"></span>RSI 14</label>
+        <label class="ov-chk" title="Volume bars (real volume for stocks/ETFs; indices have 0)">
+          <input type="checkbox" id="ovVol" checked /><span class="swatch sw-vol"></span>Vol
+        </label>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Left Drawing Toolbar -->
+      <aside class="draw-toolbar" id="drawToolbar" aria-label="Drawing tools">
+        <button class="dt-btn active" data-tool="crosshair" title="Crosshair (C / 1)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
+            <line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/>
+          </svg>
+        </button>
+        <button class="dt-btn" data-tool="range" title="Price/Time Range Measure (M / 2)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none">
+            <path d="M16 3l5 5-13 13-5-5L16 3z"/><line x1="13" y1="6" x2="15" y2="8"/><line x1="10" y1="9" x2="12" y2="11"/><line x1="7" y1="12" x2="9" y2="14"/>
+          </svg>
+        </button>
+        <button class="dt-btn" data-tool="trend" title="Trendline (T / 3)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
+            <line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>
+          </svg>
+        </button>
+        <button class="dt-btn" data-tool="hline" title="Horizontal Line (H / 4)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
+            <line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/>
+          </svg>
+        </button>
+        <button class="dt-btn" data-tool="rect" title="Rectangle Zone (R / 5)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
+            <rect x="4" y="6" width="16" height="12" rx="1"/>
+          </svg>
+        </button>
+        <button class="dt-btn" data-tool="fib" title="Fibonacci Retracement (F / 6)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none">
+            <line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/>
+          </svg>
+        </button>
+        <div class="dt-spacer"></div>
+        <button class="dt-btn" id="undoBtn" title="Undo Last Drawing (Z / Ctrl+Z)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
+            <path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+        </button>
+        <button class="dt-btn" id="delLastBtn" title="Delete Last Drawing (X / Del)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
+            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+          </svg>
+        </button>
+      </aside>
+
+      <!-- Chart Canvas Container -->
+      <div class="chart-stage" id="chartStage">
+        <canvas id="chartCanvas"></canvas>
+        <div class="ohlc-legend" id="ohlcLegend">Loading data…</div>
+        <div class="compare-legend" id="compareLegend"></div>
+        <div class="toast" id="toast"></div>
+      </div>
+
+      <!-- Collapsible Analytics Drawer -->
+      <aside class="stats-drawer" id="statsDrawer">
+        <div class="stats-header">
+          <span id="statsTitle">Period Analytics</span>
+          <button class="close-x" id="closeStatsBtn" title="Close">×</button>
+        </div>
+        <div class="stats-body" id="statsBody">
+          <p class="muted-label">Loading analytics…</p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Shortcuts Footer -->
+    <footer class="shortcuts-footer">
+      <div><strong>Shortcuts:</strong> C/1 Crosshair • M/2 Range • T/3 Trendline • H/4 H-Line • R/5 Rect • F/6 Fib • Z/Ctrl+Z Undo • X/Del Delete • Esc Reset/Close</div>
+      <div><strong>Drag:</strong> Pan Left/Right &amp; Up/Down • <strong>Wheel:</strong> Zoom • <strong>Shift+Wheel / Trackpad:</strong> Scroll • <strong>Drag Right Axis:</strong> Y-Scale • <strong>Double-click:</strong> Reset</div>
+    </footer>
+  </div>
+
+  <div class="sym-modal" id="symModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Search 3,182 NSE Stocks, ETFs &amp; Indices</strong>
+        <button class="close-x" id="closeSymModalBtn" title="Close">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <input type="text" id="symSearchInput" placeholder="Type symbol or company (e.g. TCS, SBIN, ITC, ZOMATO, INDIA VIX)…" autocomplete="off" />
+        <select id="symTypeFilter" class="tb-select">
+          <option value="ALL">All</option>
+          <option value="STOCK">Stocks / ETFs</option>
+          <option value="INDEX">Indices</option>
+        </select>
+      </div>
+      <div class="sym-modal-status" id="symModalStatus">Search to load any symbol directly from Hugging Face (cached locally on first load).</div>
+      <div class="sym-progress-wrap" id="symProgressWrap" hidden>
+        <div class="sym-progress-bar"></div>
+      </div>
+      <div class="sym-results" id="symResults"></div>
+    </div>
+  </div>
+
+  <script src="app.js?v=6"></script>
+</body>
+</html>

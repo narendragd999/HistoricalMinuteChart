@@ -1,0 +1,21 @@
+# Local databases (downloaded on demand via fetch_hf.py)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/registry.json
+data/drawings_*.json
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env

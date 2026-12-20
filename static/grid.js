@@ -1,0 +1,882 @@
+/* Synchronized 2-Row Multi-Index Chart Grid (SENSEX, NIFTY 50, BANKNIFTY) */
+(() => {
+  "use strict";
+
+  let INDICES = [];
+
+  const MARGIN = { top: 8, right: 72, bottom: 20, left: 6 };
+
+  const shared = {
+    endDate: "",
+    commonLatest: "",
+    syncedTs: null,
+    refLine: null, // { time: "09:25", field: "close" }
+    psychLevels: false,
+  };
+
+  const panels = [];
+
+  // DOM refs
+  const gridEl = document.getElementById("chartsGrid");
+  const sharedDateInput = document.getElementById("sharedDateInput");
+  const globalTf = document.getElementById("globalTf");
+  const globalRange = document.getElementById("globalRange");
+  const globalType = document.getElementById("globalType");
+  const refTimeInput = document.getElementById("refTimeInput");
+  const refPriceSelect = document.getElementById("refPriceSelect");
+  const refStatus = document.getElementById("refStatus");
+
+  const fmtNum = (v) =>
+    v == null || !Number.isFinite(v)
+      ? "—"
+      : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const fmtShortDate = (iso) => {
+    if (!iso) return "";
+    const p = iso.split("-");
+    if (p.length !== 3) return iso;
+    const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${parseInt(p[2], 10)} ${m[parseInt(p[1], 10) - 1] || ""} ${p[0]}`;
+  };
+
+  function calcEMA(closes, period) {
+    const out = new Array(closes.length).fill(null);
+    if (closes.length < period) return out;
+    let sum = 0;
+    for (let i = 0; i < period; i++) sum += closes[i];
+    let prev = sum / period;
+    out[period - 1] = prev;
+    const k = 2 / (period + 1);
+    for (let i = period; i < closes.length; i++) {
+      prev = closes[i] * k + prev * (1 - k);
+      out[i] = prev;
+    }
+    return out;
+  }
+
+  function calcSessionVwap(candles) {
+    const out = new Array(candles.length).fill(null);
+    let cur = null, sum = 0, cnt = 0;
+    for (let i = 0; i < candles.length; i++) {
+      if (candles[i].date !== cur) { cur = candles[i].date; sum = 0; cnt = 0; }
+      sum += (candles[i].high + candles[i].low + candles[i].close) / 3;
+      out[i] = sum / ++cnt;
+    }
+    return out;
+  }
+
+  function calcSR(candles) {
+    if (candles.length < 20) return [];
+    const slice = candles.length > 1500 ? candles.slice(candles.length - 1500) : candles;
+    const win = Math.max(3, Math.min(7, Math.floor(slice.length / 40)));
+    const pivots = [];
+    for (let i = win; i < slice.length - win; i++) {
+      let isH = true, isL = true;
+      for (let j = i - win; j <= i + win; j++) {
+        if (j === i) continue;
+        if (slice[j].high >= slice[i].high) isH = false;
+        if (slice[j].low <= slice[i].low) isL = false;
+      }
+      if (isH) pivots.push({ price: slice[i].high, type: "R" });
+      if (isL) pivots.push({ price: slice[i].low, type: "S" });
+    }
+    if (!pivots.length) return [];
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < slice.length; i++) {
+      if (slice[i].low < lo) lo = slice[i].low;
+      if (slice[i].high > hi) hi = slice[i].high;
+    }
+    const tol = Math.max((hi - lo) * 0.03, 1);
+    pivots.sort((a, b) => a.price - b.price);
+    const clusters = [];
+    for (const p of pivots) {
+      const last = clusters[clusters.length - 1];
+      if (last && Math.abs(p.price - last.price) <= tol) {
+        last.sum += p.price; last.count++; last.price = last.sum / last.count;
+      } else {
+        clusters.push({ price: p.price, sum: p.price, count: 1, type: p.type });
+      }
+    }
+    clusters.sort((a, b) => b.count - a.count);
+    return clusters.slice(0, 4);
+  }
+
+  function createPanel(cfg, isSpan2) {
+    const card = document.createElement("section");
+    card.className = "chart-card" + (isSpan2 ? " span-2" : "");
+    card.innerHTML = `
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <span class="card-idx">${cfg.num}</span>
+          <span class="card-sym">${cfg.label}</span>
+          <span class="card-chg" data-role="chg">—</span>
+          <span class="card-price" data-role="price">₹—</span>
+        </div>
+        <div class="card-controls">
+          <button class="c-btn active-soft" data-tf="5m">5m</button>
+          <button class="c-btn" data-tf="15m">15m</button>
+          <select class="c-select" data-role="type">
+            <option value="candles" selected>Candles</option>
+            <option value="hollow">Hollow</option>
+            <option value="line">Line</option>
+            <option value="area">Area</option>
+          </select>
+          <button class="c-btn" data-act="zin" title="Zoom In">+</button>
+          <button class="c-btn" data-act="zout" title="Zoom Out">−</button>
+          <button class="c-btn active-soft" data-act="auto" title="Auto Y-Scale">Auto</button>
+          <button class="c-btn" data-act="reset" title="Reset View">↺</button>
+        </div>
+      </div>
+      <div class="card-sub">
+        <div class="card-ohlc" data-role="ohlc">Loading…</div>
+        <div class="card-ov">
+          <label class="gov-chk"><input type="checkbox" data-ov="ema9" /><span class="sw sw-ema9"></span>EMA 9</label>
+          <label class="gov-chk"><input type="checkbox" data-ov="ema21" /><span class="sw sw-ema21"></span>EMA 21</label>
+          <label class="gov-chk"><input type="checkbox" data-ov="vwap" /><span class="sw sw-vwap"></span>VWAP*</label>
+          <label class="gov-chk"><input type="checkbox" data-ov="sr" /><span class="sw sw-sr"></span>S/R</label>
+        </div>
+      </div>
+      <div class="canvas-wrap"><canvas></canvas></div>
+    `;
+    gridEl.appendChild(card);
+
+    const panel = {
+      cfg,
+      card,
+      canvas: card.querySelector("canvas"),
+      ctx: card.querySelector("canvas").getContext("2d"),
+      wrap: card.querySelector(".canvas-wrap"),
+      chgEl: card.querySelector('[data-role="chg"]'),
+      priceEl: card.querySelector('[data-role="price"]'),
+      ohlcEl: card.querySelector('[data-role="ohlc"]'),
+      typeSel: card.querySelector('[data-role="type"]'),
+      autoBtn: card.querySelector('[data-act="auto"]'),
+      tf: "5m",
+      range: "2D",
+      chartType: "candles",
+      autoScale: true,
+      candles: [],
+      tsIndex: new Map(),
+      prevClose: null,
+      ema9: [],
+      ema21: [],
+      vwap: [],
+      sr: [],
+      ov: { ema9: false, ema21: false, vwap: false, sr: false },
+      viewStart: 0,
+      viewEnd: 50,
+      yZoom: 1,
+      yPan: 0,
+      yMin: 0,
+      yMax: 100,
+      hoverX: -1,
+      hoverY: -1,
+      dragging: false,
+      dragMode: null,
+      dragStartX: 0,
+      dragStartY: 0,
+      origStart: 0,
+      origEnd: 0,
+      origYZoom: 1,
+      origYPan: 0,
+    };
+
+    wirePanel(panel);
+    return panel;
+  }
+
+  function resetPanelView(p) {
+    const n = p.candles.length;
+    const intraday = ["1m", "5m", "15m", "30m", "1h"].includes(p.tf);
+    const padR = Math.max(2, Math.min(6, n * 0.02));
+    if (intraday && n > 260) {
+      p.viewStart = n - 220;
+      p.viewEnd = n - 0.5 + padR;
+    } else {
+      p.viewStart = -0.5;
+      p.viewEnd = Math.max(10, n - 0.5 + padR);
+    }
+    p.yZoom = 1;
+    p.yPan = 0;
+    p.autoScale = true;
+    p.autoBtn.classList.add("active-soft");
+  }
+
+  async function loadPanel(p) {
+    const qs = new URLSearchParams({
+      symbol: p.cfg.id,
+      tf: p.tf,
+      range: p.range,
+    });
+    if (shared.endDate) qs.set("end", shared.endDate);
+    try {
+      const res = await fetch(`/api/candles?${qs.toString()}`);
+      const d = await res.json();
+      p.candles = d.candles || [];
+      p.prevClose = d.prevClose;
+      p.tsIndex = new Map();
+      p.candles.forEach((c, i) => p.tsIndex.set(c.ts, i));
+      const closes = p.candles.map((c) => c.close);
+      p.ema9 = calcEMA(closes, 9);
+      p.ema21 = calcEMA(closes, 21);
+      p.vwap = calcSessionVwap(p.candles);
+      p.sr = calcSR(p.candles);
+      resetPanelView(p);
+      updatePanelHeader(p);
+      drawPanel(p);
+    } catch (e) {
+      p.ohlcEl.textContent = "Failed to load";
+      console.error(e);
+    }
+  }
+
+  function updatePanelHeader(p) {
+    if (!p.candles.length) {
+      p.priceEl.textContent = "₹—";
+      p.chgEl.textContent = "—";
+      return;
+    }
+    const last = p.candles[p.candles.length - 1].close;
+    p.priceEl.textContent = "₹" + fmtNum(last);
+    if (p.prevClose) {
+      const pct = ((last - p.prevClose) / p.prevClose) * 100;
+      p.chgEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+      p.chgEl.className = `card-chg ${pct >= 0 ? "up" : "down"}`;
+    }
+  }
+
+  function drawPanel(p) {
+    const rect = p.wrap.getBoundingClientRect();
+    const w = Math.max(180, Math.floor(rect.width));
+    const h = Math.max(120, Math.floor(rect.height));
+    const dpr = window.devicePixelRatio || 1;
+    if (p.canvas.width !== w * dpr || p.canvas.height !== h * dpr) {
+      p.canvas.width = w * dpr;
+      p.canvas.height = h * dpr;
+      p.canvas.style.width = w + "px";
+      p.canvas.style.height = h + "px";
+    }
+    const ctx = p.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = "#0b1019";
+    ctx.fillRect(0, 0, w, h);
+
+    if (!p.candles.length) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No data", w / 2, h / 2);
+      return;
+    }
+
+    const plotW = w - MARGIN.left - MARGIN.right;
+    const plotH = h - MARGIN.top - MARGIN.bottom;
+    const i0 = Math.max(0, Math.floor(p.viewStart));
+    const i1 = Math.min(p.candles.length - 1, Math.ceil(p.viewEnd));
+    const span = p.viewEnd - p.viewStart;
+
+    let lo = Infinity, hi = -Infinity;
+    for (let i = i0; i <= i1; i++) {
+      const c = p.candles[i];
+      if (c.low < lo) lo = c.low;
+      if (c.high > hi) hi = c.high;
+    }
+    if (!Number.isFinite(lo) || hi === lo) { lo = lo || 0; hi = lo + 50; }
+    const pad = (hi - lo) * 0.08;
+    lo -= pad; hi += pad;
+    const mid = (lo + hi) / 2;
+    const half = ((hi - lo) / 2) * p.yZoom;
+    const yMin = mid - half + p.yPan;
+    const yMax = mid + half + p.yPan;
+    p.yMin = yMin;
+    p.yMax = yMax;
+
+    const idxToX = (idx) => MARGIN.left + ((idx - p.viewStart) / span) * plotW;
+    const pToY = (val) => MARGIN.top + (1 - (val - yMin) / (yMax - yMin)) * plotH;
+
+    // Grid & Y labels
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (let k = 0; k <= 4; k++) {
+      const v = yMin + (k / 4) * (yMax - yMin);
+      const y = Math.round(pToY(v)) + 0.5;
+      ctx.strokeStyle = "#141d2c";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(MARGIN.left, y);
+      ctx.lineTo(MARGIN.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = "#7b8ca6";
+      ctx.fillText(v.toFixed(1), MARGIN.left + plotW + 6, y);
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(MARGIN.left, MARGIN.top, plotW, plotH);
+    ctx.clip();
+
+    // Day separators
+    const intraday = ["1m", "5m", "15m", "30m", "1h"].includes(p.tf);
+    const visCount = i1 - i0 + 1;
+    const dayMarks = [];
+    if (intraday && visCount <= 1200) {
+      for (let i = i0; i <= i1; i++) {
+        if (i > 0 && p.candles[i].date !== p.candles[i - 1].date) {
+          const x = Math.round(idxToX(i)) + 0.5;
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = "#223047";
+          ctx.beginPath();
+          ctx.moveTo(x, MARGIN.top);
+          ctx.lineTo(x, MARGIN.top + plotH);
+          ctx.stroke();
+          ctx.restore();
+          dayMarks.push({ x, date: p.candles[i].date });
+        }
+      }
+    }
+
+    // Psychological round-number levels
+    if (shared.psychLevels) {
+      const ySpan = yMax - yMin;
+      const isLarge = p.cfg.id === "BANKNIFTY" || p.cfg.id === "SENSEX";
+      let step = isLarge ? 500 : 100;
+      let major = isLarge ? 1000 : 500;
+      if (!isLarge) {
+        if (ySpan > 3500) { step = 1000; major = 2000; }
+        else if (ySpan > 1800) { step = 500; major = 1000; }
+        else if (ySpan < 180) { step = 50; major = 100; }
+      } else {
+        if (ySpan > 12000) { step = 2000; major = 5000; }
+        else if (ySpan > 6000) { step = 1000; major = 2000; }
+        else if (ySpan < 450) { step = 100; major = 500; }
+      }
+      const firstLv = Math.ceil(yMin / step) * step;
+      ctx.save();
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      for (let lv = firstLv; lv <= yMax; lv += step) {
+        const y = Math.round(pToY(lv)) + 0.5;
+        const isMajor = lv % major === 0;
+        ctx.setLineDash(isMajor ? [6, 4] : [2, 4]);
+        ctx.strokeStyle = isMajor ? "rgba(245, 158, 11, 0.55)" : "rgba(245, 158, 11, 0.25)";
+        ctx.lineWidth = isMajor ? 1.2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, y);
+        ctx.lineTo(MARGIN.left + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = isMajor ? "rgba(252, 211, 77, 0.9)" : "rgba(245, 158, 11, 0.55)";
+        ctx.fillText(lv.toLocaleString("en-IN"), MARGIN.left + 6, y - 2);
+      }
+      ctx.restore();
+    }
+
+    // S/R levels
+    if (p.ov.sr) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      for (const lv of p.sr) {
+        const y = pToY(lv.price);
+        ctx.strokeStyle = lv.type === "R" ? "rgba(248,113,113,0.45)" : "rgba(56,189,248,0.45)";
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, y);
+        ctx.lineTo(MARGIN.left + plotW, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Series
+    if (p.chartType === "line" || p.chartType === "area") {
+      ctx.beginPath();
+      let started = false, fx = 0, lx = 0;
+      const step = Math.max(1, Math.floor(visCount / Math.max(300, plotW)));
+      for (let i = i0; i <= i1; i += step) {
+        const x = idxToX(i), y = pToY(p.candles[i].close);
+        if (!started) { ctx.moveTo(x, y); fx = x; started = true; } else ctx.lineTo(x, y);
+        lx = x;
+      }
+      ctx.strokeStyle = p.cfg.color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      if (p.chartType === "area" && started) {
+        ctx.lineTo(lx, MARGIN.top + plotH);
+        ctx.lineTo(fx, MARGIN.top + plotH);
+        ctx.closePath();
+        const g = ctx.createLinearGradient(0, MARGIN.top, 0, MARGIN.top + plotH);
+        g.addColorStop(0, "rgba(56,189,248,0.22)");
+        g.addColorStop(1, "rgba(56,189,248,0.0)");
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+    } else if (visCount > plotW * 1.5) {
+      const buckets = Math.max(1, Math.floor(plotW));
+      const perPx = visCount / buckets;
+      for (let b = 0; b < buckets; b++) {
+        const s = i0 + Math.floor(b * perPx);
+        const e = Math.min(i1, i0 + Math.floor((b + 1) * perPx));
+        if (s > i1) break;
+        let bhi = -Infinity, blo = Infinity;
+        for (let i = s; i <= e; i++) {
+          if (p.candles[i].high > bhi) bhi = p.candles[i].high;
+          if (p.candles[i].low < blo) blo = p.candles[i].low;
+        }
+        const x = MARGIN.left + b + 0.5;
+        ctx.strokeStyle = p.candles[e].close >= p.candles[s].open ? "#22c55e" : "#ef4444";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, pToY(bhi));
+        ctx.lineTo(x, pToY(blo));
+        ctx.stroke();
+      }
+    } else {
+      const bw = Math.max(1.5, Math.min(12, (plotW / span) * 0.66));
+      for (let i = i0; i <= i1; i++) {
+        const c = p.candles[i];
+        const x = idxToX(i);
+        const yO = pToY(c.open), yC = pToY(c.close), yH = pToY(c.high), yL = pToY(c.low);
+        const up = c.close >= c.open;
+        const col = up ? "#22c55e" : "#ef4444";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(x) + 0.5, yH);
+        ctx.lineTo(Math.round(x) + 0.5, yL);
+        ctx.stroke();
+        const top = Math.min(yO, yC);
+        const bh = Math.max(1.2, Math.abs(yC - yO));
+        if (p.chartType === "hollow" && up) {
+          ctx.fillStyle = "#0b1019";
+          ctx.fillRect(x - bw / 2, top, bw, bh);
+          ctx.strokeRect(x - bw / 2, top, bw, bh);
+        } else {
+          ctx.fillStyle = col;
+          ctx.fillRect(x - bw / 2, top, bw, bh);
+        }
+      }
+    }
+
+    // Overlays
+    const drawOv = (arr, col, dashed = false) => {
+      ctx.save();
+      if (dashed) ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      let st = false;
+      for (let i = i0; i <= i1; i++) {
+        const v = arr[i];
+        if (v == null) { st = false; continue; }
+        const x = idxToX(i), y = pToY(v);
+        if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+    if (p.ov.ema9) drawOv(p.ema9, "#f59e0b");
+    if (p.ov.ema21) drawOv(p.ema21, "#a855f7");
+    if (p.ov.vwap) drawOv(p.vwap, "#ec4899", true);
+
+    // Synced reference horizontal line (e.g. 09:25 Close)
+    let refPrice = null;
+    if (shared.refLine) {
+      const targetDate = shared.endDate || p.candles[p.candles.length - 1].date;
+      let match = null;
+      for (let i = p.candles.length - 1; i >= 0; i--) {
+        if (p.candles[i].date === targetDate && p.candles[i].time === shared.refLine.time) {
+          match = p.candles[i];
+          break;
+        }
+      }
+      if (!match) {
+        for (let i = p.candles.length - 1; i >= 0; i--) {
+          if (p.candles[i].time === shared.refLine.time) {
+            match = p.candles[i];
+            break;
+          }
+        }
+      }
+      if (match) {
+        refPrice = match[shared.refLine.field];
+        const ry = pToY(refPrice);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, ry);
+        ctx.lineTo(MARGIN.left + plotW, ry);
+        ctx.stroke();
+      }
+    }
+
+    // Synced crosshair
+    let activeIdx = p.candles.length - 1;
+    if (shared.syncedTs && p.tsIndex.has(shared.syncedTs)) {
+      activeIdx = p.tsIndex.get(shared.syncedTs);
+      const sx = Math.round(idxToX(activeIdx)) + 0.5;
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(148,163,184,0.5)";
+      ctx.beginPath();
+      ctx.moveTo(sx, MARGIN.top);
+      ctx.lineTo(sx, MARGIN.top + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (p.hoverY >= MARGIN.top && p.hoverY <= MARGIN.top + plotH) {
+      const hy = Math.round(p.hoverY) + 0.5;
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(148,163,184,0.4)";
+      ctx.beginPath();
+      ctx.moveTo(MARGIN.left, hy);
+      ctx.lineTo(MARGIN.left + plotW, hy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore(); // end clip
+
+    // Ref-line right axis tag
+    if (refPrice != null) {
+      const ry = pToY(refPrice);
+      if (ry >= MARGIN.top && ry <= MARGIN.top + plotH) {
+        const tag = `${shared.refLine.time} ${refPrice.toFixed(0)}`;
+        ctx.fillStyle = "#0ea5e9";
+        ctx.beginPath();
+        ctx.roundRect(MARGIN.left + plotW + 2, ry - 8, MARGIN.right - 5, 16, 3);
+        ctx.fill();
+        ctx.fillStyle = "#04131c";
+        ctx.font = "bold 9.5px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tag, MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ry);
+      }
+    }
+
+    // X-axis labels
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.fillStyle = "#6e809d";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    if (intraday && dayMarks.length) {
+      for (const m of dayMarks) {
+        if (m.x > MARGIN.left + 26 && m.x < MARGIN.left + plotW - 26) {
+          ctx.fillText(fmtShortDate(m.date), m.x, MARGIN.top + plotH + 4);
+        }
+      }
+    } else {
+      const step = Math.max(1, Math.floor(visCount / 5));
+      for (let i = i0; i <= i1; i += step) {
+        const x = idxToX(i);
+        if (x > MARGIN.left + 28 && x < MARGIN.left + plotW - 28) {
+          ctx.fillText(intraday ? p.candles[i].time : p.candles[i].date, x, MARGIN.top + plotH + 4);
+        }
+      }
+    }
+
+    // Update compact OHLC line
+    const c = p.candles[activeIdx];
+    if (c) {
+      const cls = c.close >= c.open ? "up" : "down";
+      p.ohlcEl.innerHTML =
+        `${c.ts} • O:<span class="${cls}">${c.open.toFixed(1)}</span> ` +
+        `H:<span class="${cls}">${c.high.toFixed(1)}</span> ` +
+        `L:<span class="${cls}">${c.low.toFixed(1)}</span> ` +
+        `C:<span class="${cls}">${c.close.toFixed(1)}</span>`;
+    }
+  }
+
+  function wirePanel(p) {
+    // Per-card quick TF buttons
+    p.card.querySelectorAll(".c-btn[data-tf]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        p.tf = btn.dataset.tf;
+        p.card.querySelectorAll(".c-btn[data-tf]").forEach((b) =>
+          b.classList.toggle("active-soft", b.dataset.tf === p.tf)
+        );
+        loadPanel(p);
+      });
+    });
+
+    p.typeSel.addEventListener("change", () => {
+      p.chartType = p.typeSel.value;
+      drawPanel(p);
+    });
+
+    p.card.querySelector('[data-act="zin"]').addEventListener("click", () => {
+      const span = p.viewEnd - p.viewStart;
+      const mid = (p.viewStart + p.viewEnd) / 2;
+      const next = Math.max(12, span * 0.75);
+      p.viewStart = mid - next / 2;
+      p.viewEnd = mid + next / 2;
+      drawPanel(p);
+    });
+    p.card.querySelector('[data-act="zout"]').addEventListener("click", () => {
+      const span = p.viewEnd - p.viewStart;
+      const mid = (p.viewStart + p.viewEnd) / 2;
+      const next = Math.min(p.candles.length * 1.3, span * 1.33);
+      p.viewStart = mid - next / 2;
+      p.viewEnd = mid + next / 2;
+      drawPanel(p);
+    });
+    p.autoBtn.addEventListener("click", () => {
+      p.autoScale = !p.autoScale;
+      if (p.autoScale) { p.yZoom = 1; p.yPan = 0; }
+      p.autoBtn.classList.toggle("active-soft", p.autoScale);
+      drawPanel(p);
+    });
+    p.card.querySelector('[data-act="reset"]').addEventListener("click", () => {
+      resetPanelView(p);
+      drawPanel(p);
+    });
+
+    p.card.querySelectorAll("input[data-ov]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        p.ov[chk.dataset.ov] = chk.checked;
+        drawPanel(p);
+      });
+    });
+
+    p.canvas.addEventListener("mousemove", (e) => {
+      const rect = p.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+      p.hoverX = x;
+      p.hoverY = y;
+
+      if (p.dragging) {
+        if (p.dragMode === "pan") {
+          const span = p.origEnd - p.origStart;
+          const dIdx = -((x - p.dragStartX) / plotW) * span;
+          p.viewStart = p.origStart + dIdx;
+          p.viewEnd = p.origEnd + dIdx;
+          if (!p.autoScale) {
+            p.yPan = p.origYPan + ((y - p.dragStartY) / plotH) * (p.yMax - p.yMin || 1);
+          }
+        } else if (p.dragMode === "yscale") {
+          p.yZoom = Math.max(0.2, Math.min(5, p.origYZoom * Math.exp((y - p.dragStartY) * 0.008)));
+          p.autoScale = false;
+          p.autoBtn.classList.remove("active-soft");
+        }
+        drawPanel(p);
+        return;
+      }
+
+      p.canvas.style.cursor = x > MARGIN.left + plotW ? "ns-resize" : "crosshair";
+      const idx = Math.max(0, Math.min(p.candles.length - 1, Math.round(p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart))));
+      if (p.candles[idx]) {
+        shared.syncedTs = p.candles[idx].ts;
+        panels.forEach(drawPanel);
+      }
+    });
+
+    p.canvas.addEventListener("mouseleave", () => {
+      p.hoverX = -1;
+      p.hoverY = -1;
+      shared.syncedTs = null;
+      panels.forEach(drawPanel);
+    });
+
+    p.canvas.addEventListener("mousedown", (e) => {
+      const rect = p.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      p.dragging = true;
+      p.dragStartX = x;
+      p.dragStartY = e.clientY - rect.top;
+      if (x > MARGIN.left + plotW) {
+        p.dragMode = "yscale";
+        p.origYZoom = p.yZoom;
+      } else {
+        p.dragMode = "pan";
+        p.origStart = p.viewStart;
+        p.origEnd = p.viewEnd;
+        p.origYPan = p.yPan;
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      p.dragging = false;
+      p.dragMode = null;
+    });
+
+    p.canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = p.canvas.getBoundingClientRect();
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - MARGIN.left) / plotW));
+      const span = p.viewEnd - p.viewStart;
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        const sh = ((e.shiftKey ? e.deltaY : e.deltaX) / 500) * span;
+        p.viewStart += sh;
+        p.viewEnd += sh;
+      } else {
+        const next = Math.max(12, Math.min(p.candles.length * 1.3, span * (e.deltaY > 0 ? 1.15 : 0.87)));
+        const anchor = p.viewStart + span * ratio;
+        p.viewStart = anchor - next * ratio;
+        p.viewEnd = anchor + next * (1 - ratio);
+      }
+      drawPanel(p);
+    }, { passive: false });
+
+    p.canvas.addEventListener("dblclick", () => {
+      resetPanelView(p);
+      drawPanel(p);
+    });
+  }
+
+  function loadAll() {
+    panels.forEach(loadPanel);
+  }
+
+  // Global controls
+  document.getElementById("loadDateBtn").addEventListener("click", () => {
+    shared.endDate = sharedDateInput.value;
+    loadAll();
+  });
+
+  document.getElementById("latestBtn").addEventListener("click", () => {
+    shared.endDate = shared.commonLatest;
+    sharedDateInput.value = shared.commonLatest;
+    loadAll();
+  });
+
+  globalTf.addEventListener("change", () => {
+    const tf = globalTf.value;
+    panels.forEach((p) => {
+      p.tf = tf;
+      p.card.querySelectorAll(".c-btn[data-tf]").forEach((b) =>
+        b.classList.toggle("active-soft", b.dataset.tf === tf)
+      );
+    });
+    loadAll();
+  });
+
+  globalRange.addEventListener("change", () => {
+    const rng = globalRange.value;
+    panels.forEach((p) => { p.range = rng; });
+    loadAll();
+  });
+
+  globalType.addEventListener("change", () => {
+    const t = globalType.value;
+    panels.forEach((p) => {
+      p.chartType = t;
+      p.typeSel.value = t;
+      drawPanel(p);
+    });
+  });
+
+  // Global overlay checkboxes
+  [
+    ["gEma9", "ema9"],
+    ["gEma21", "ema21"],
+    ["gVwap", "vwap"],
+    ["gSr", "sr"],
+  ].forEach(([id, key]) => {
+    document.getElementById(id).addEventListener("change", (e) => {
+      const checked = e.target.checked;
+      panels.forEach((p) => {
+        p.ov[key] = checked;
+        const local = p.card.querySelector(`input[data-ov="${key}"]`);
+        if (local) local.checked = checked;
+        drawPanel(p);
+      });
+    });
+  });
+
+  // Reference H-Line Draw / Clear
+  document.getElementById("drawRefBtn").addEventListener("click", () => {
+    const t = (refTimeInput.value || "").trim();
+    if (!/^\d{2}:\d{2}$/.test(t)) {
+      refStatus.textContent = "Use HH:MM";
+      return;
+    }
+    shared.refLine = { time: t, field: refPriceSelect.value };
+    refStatus.textContent = `${t} (${refPriceSelect.value})`;
+    panels.forEach(drawPanel);
+  });
+
+  document.getElementById("clearRefBtn").addEventListener("click", () => {
+    shared.refLine = null;
+    refStatus.textContent = "";
+    panels.forEach(drawPanel);
+  });
+
+  const psychBtn = document.getElementById("psychBtn");
+  psychBtn.addEventListener("click", () => {
+    shared.psychLevels = !shared.psychLevels;
+    psychBtn.classList.toggle("on", shared.psychLevels);
+    psychBtn.textContent = shared.psychLevels ? "Psych Levels: ON" : "Psych Levels: OFF";
+    panels.forEach(drawPanel);
+  });
+
+  window.addEventListener("resize", () => panels.forEach(drawPanel));
+
+  let allSymbols = [];
+  let gridGroup = "indices";
+
+  function rebuildGridPanels() {
+    gridEl.innerHTML = "";
+    panels.length = 0;
+    const filtered = allSymbols.filter((s) =>
+      gridGroup === "stocks" ? s.hasVolume : !s.hasVolume
+    );
+    const list = filtered.length ? filtered : allSymbols;
+    INDICES = list.slice(0, 6).map((s, idx) => ({
+      id: s.symbol,
+      num: `#${idx + 1}`,
+      label: s.label,
+      name: s.name,
+      color: s.color,
+      hasVolume: Boolean(s.hasVolume),
+    }));
+    const tf = globalTf.value;
+    const rng = globalRange.value;
+    const cType = globalType.value;
+    INDICES.forEach((cfg, idx) => {
+      const isSpan2 = INDICES.length % 2 === 1 && idx === INDICES.length - 1;
+      const p = createPanel(cfg, isSpan2);
+      p.tf = tf;
+      p.range = rng;
+      p.chartType = cType;
+      p.typeSel.value = cType;
+      panels.push(p);
+    });
+    loadAll();
+  }
+
+  const gridGroupSelect = document.getElementById("gridGroupSelect");
+  if (gridGroupSelect) {
+    gridGroupSelect.addEventListener("change", () => {
+      gridGroup = gridGroupSelect.value;
+      rebuildGridPanels();
+    });
+  }
+
+  // Boot: fetch available symbols from API, build 2-per-row grid, and sync all to latest common date
+  (async () => {
+    try {
+      const res = await fetch("/api/symbols");
+      const data = await res.json();
+      allSymbols = data.symbols || [];
+      if (allSymbols.length) {
+        const minDates = allSymbols.map((s) => s.minDate).sort();
+        const maxDates = allSymbols.map((s) => s.maxDate).sort();
+        shared.commonLatest = maxDates[0];
+        shared.endDate = shared.commonLatest;
+        sharedDateInput.min = minDates[0];
+        sharedDateInput.max = maxDates[maxDates.length - 1];
+        sharedDateInput.value = shared.commonLatest;
+        rebuildGridPanels();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  })();
+})();

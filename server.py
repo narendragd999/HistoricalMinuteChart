@@ -1,0 +1,579 @@
+"""Local web server for HistoricalNSEData (dynamic multi-symbol NSE chart & analysis app)."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+REGISTRY_PATH = DATA_DIR / "registry.json"
+SYMBOLS_CSV_PATH = DATA_DIR / "symbols.csv"
+STATIC_DIR = BASE_DIR / "static"
+
+_CATALOG_CACHE: list[dict] | None = None
+
+
+def load_catalog() -> list[dict]:
+    global _CATALOG_CACHE
+    if _CATALOG_CACHE is not None:
+        return _CATALOG_CACHE
+    if not SYMBOLS_CSV_PATH.exists():
+        return []
+    items = []
+    with SYMBOLS_CSV_PATH.open("r", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            sym = (row.get("symbol") or "").strip()
+            if not sym:
+                continue
+            items.append({
+                "symbol": sym,
+                "name": (row.get("name") or sym).strip(),
+                "type": (row.get("type") or "").strip(),
+                "listed": (row.get("listed") or "").strip(),
+                "minDate": (row.get("minute_first") or "").strip(),
+                "maxDate": (row.get("minute_last") or "").strip(),
+            })
+    _CATALOG_CACHE = items
+    return items
+
+ALLOWED_TFS = {"1m", "5m", "15m", "30m", "1h", "1d", "1w", "1mo"}
+RANGE_TRADING_DAYS = {"1D": 1, "2D": 2, "3D": 3, "5D": 5, "10D": 10}
+RANGE_CALENDAR_DAYS = {"1M": 31, "3M": 92, "6M": 183, "1Y": 366, "3Y": 1096}
+
+MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}
+
+
+def load_symbols() -> dict[str, dict]:
+    if not REGISTRY_PATH.exists():
+        return {}
+    try:
+        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        out = {}
+        for k, v in raw.items():
+            db_path = DATA_DIR / v["dbFile"]
+            if db_path.exists():
+                out[k] = {**v, "db": db_path}
+        return out
+    except Exception:
+        return {}
+
+
+def resolve_symbol(symbols: dict[str, dict], raw: str | None) -> str:
+    if raw:
+        u = raw.strip().upper()
+        if u in symbols:
+            return u
+    if "NIFTY" in symbols:
+        return "NIFTY"
+    return next(iter(symbols.keys()), "")
+
+
+def get_conn(symbols: dict[str, dict], sym: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(symbols[sym]["db"], check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def drawings_path(sym: str, slug: str) -> Path:
+    return DATA_DIR / f"drawings_{slug}.json"
+
+
+def resolve_end_date(conn: sqlite3.Connection, requested_end: str | None) -> str:
+    cur = conn.cursor()
+    if requested_end:
+        row = cur.execute("SELECT MAX(date) FROM candles_1d WHERE date <= ?", (requested_end,)).fetchone()
+        if row and row[0]:
+            return row[0]
+    row = cur.execute("SELECT MAX(date) FROM candles_1d").fetchone()
+    return row[0] if row and row[0] else ""
+
+
+def fetch_candles(conn: sqlite3.Connection, cfg: dict, tf: str, rng: str, end_param: str | None) -> dict:
+    if tf not in ALLOWED_TFS:
+        tf = "5m"
+    rng = rng if rng in (*RANGE_TRADING_DAYS, *RANGE_CALENDAR_DAYS, "Max") else "Max"
+    table = f"candles_{tf}"
+    cur = conn.cursor()
+
+    end_date = resolve_end_date(conn, end_param)
+    if not end_date:
+        return {"symbol": cfg["symbol"], "name": cfg["name"], "candles": [], "prevClose": None, "sessionDate": "", "tf": tf, "range": rng}
+
+    start_date: str | None = None
+    if rng in RANGE_TRADING_DAYS:
+        n_days = RANGE_TRADING_DAYS[rng]
+        rows_d = cur.execute(
+            "SELECT date FROM candles_1d WHERE date <= ? ORDER BY date DESC LIMIT ?",
+            (end_date, n_days),
+        ).fetchall()
+        if rows_d:
+            start_date = rows_d[-1][0]
+    elif rng in RANGE_CALENDAR_DAYS:
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+        start_date = (end_dt - timedelta(days=RANGE_CALENDAR_DAYS[rng])).strftime("%Y-%m-%d")
+
+    if start_date:
+        rows = cur.execute(
+            f"SELECT ts, date, time, open, high, low, close, volume FROM {table} "
+            f"WHERE date >= ? AND date <= ? ORDER BY ts ASC",
+            (start_date, end_date),
+        ).fetchall()
+    else:
+        rows = cur.execute(
+            f"SELECT ts, date, time, open, high, low, close, volume FROM {table} "
+            f"WHERE date <= ? ORDER BY ts ASC",
+            (end_date,),
+        ).fetchall()
+
+    prev_row = cur.execute(
+        "SELECT date, close FROM candles_1d WHERE date < ? ORDER BY date DESC LIMIT 1",
+        (end_date,),
+    ).fetchone()
+    prev_close = float(prev_row["close"]) if prev_row else None
+
+    candles = [
+        {
+            "ts": r["ts"],
+            "date": r["date"],
+            "time": r["time"],
+            "open": round(float(r["open"]), 2),
+            "high": round(float(r["high"]), 2),
+            "low": round(float(r["low"]), 2),
+            "close": round(float(r["close"]), 2),
+            "volume": int(r["volume"] or 0),
+        }
+        for r in rows
+    ]
+
+    return {
+        "symbol": cfg["symbol"],
+        "label": cfg["label"],
+        "name": cfg["name"],
+        "hasVolume": bool(cfg.get("hasVolume")),
+        "tf": tf,
+        "range": rng,
+        "startDate": candles[0]["date"] if candles else start_date,
+        "sessionDate": end_date,
+        "prevClose": round(prev_close, 2) if prev_close is not None else None,
+        "count": len(candles),
+        "candles": candles,
+    }
+
+
+def compute_stats(payload: dict) -> dict:
+    candles = payload["candles"]
+    if not candles:
+        return {"count": 0}
+    first_open = candles[0]["open"]
+    last_close = candles[-1]["close"]
+    abs_chg = last_close - first_open
+    pct_chg = (abs_chg / first_open * 100.0) if first_open else 0.0
+    hi_c = max(candles, key=lambda c: c["high"])
+    lo_c = min(candles, key=lambda c: c["low"])
+    rng_pts = hi_c["high"] - lo_c["low"]
+    rng_pct = (rng_pts / lo_c["low"] * 100.0) if lo_c["low"] else 0.0
+
+    peak = candles[0]["high"]
+    max_dd = 0.0
+    max_dd_pct = 0.0
+    up_cnt = down_cnt = 0
+    returns, trs = [], []
+    for i, c in enumerate(candles):
+        if c["high"] > peak:
+            peak = c["high"]
+        dd = peak - c["low"]
+        dd_pct = (dd / peak * 100.0) if peak else 0.0
+        if dd_pct > max_dd_pct:
+            max_dd_pct = dd_pct
+            max_dd = dd
+        if c["close"] > c["open"]:
+            up_cnt += 1
+        elif c["close"] < c["open"]:
+            down_cnt += 1
+        if i > 0:
+            pc = candles[i - 1]["close"]
+            if pc and c["close"] > 0:
+                returns.append(math.log(c["close"] / pc))
+            trs.append(max(c["high"] - c["low"], abs(c["high"] - pc), abs(c["low"] - pc)))
+        else:
+            trs.append(c["high"] - c["low"])
+
+    avg_range = sum(c["high"] - c["low"] for c in candles) / len(candles)
+    atr14 = sum(trs[-14:]) / min(14, len(trs))
+    rsi14 = None
+    if len(candles) >= 15:
+        gains = [max(candles[i]["close"] - candles[i - 1]["close"], 0.0) for i in range(1, len(candles))]
+        losses = [max(candles[i - 1]["close"] - candles[i]["close"], 0.0) for i in range(1, len(candles))]
+        ag, al = sum(gains[:14]) / 14.0, sum(losses[:14]) / 14.0
+        for g, l in zip(gains[14:], losses[14:]):
+            ag = (ag * 13 + g) / 14.0
+            al = (al * 13 + l) / 14.0
+        rsi14 = 100.0 if al == 0 else 100.0 - 100.0 / (1.0 + ag / al)
+
+    bpy = {"1m": 252*375, "5m": 252*75, "15m": 252*25, "30m": 252*13, "1h": 252*7, "1d": 252, "1w": 52, "1mo": 12}.get(payload["tf"], 252)
+    ann_vol = None
+    if len(returns) >= 2:
+        mr = sum(returns) / len(returns)
+        vr = sum((r - mr) ** 2 for r in returns) / (len(returns) - 1)
+        ann_vol = math.sqrt(vr) * math.sqrt(bpy) * 100.0
+
+    cagr = None
+    try:
+        days = (datetime.strptime(candles[-1]["date"], "%Y-%m-%d") - datetime.strptime(candles[0]["date"], "%Y-%m-%d")).days
+        if days >= 180 and first_open > 0 and last_close > 0:
+            cagr = ((last_close / first_open) ** (1.0 / (days / 365.25)) - 1.0) * 100.0
+    except ValueError:
+        pass
+
+    ranked = sorted(
+        ({"ts": c["ts"], "pct": round(((c["close"] - c["open"]) / c["open"] * 100.0) if c["open"] else 0.0, 2)} for c in candles),
+        key=lambda x: x["pct"],
+    )
+    return {
+        "symbol": payload["symbol"],
+        "count": len(candles),
+        "absChange": round(abs_chg, 2),
+        "pctChange": round(pct_chg, 2),
+        "high": round(hi_c["high"], 2),
+        "highTs": hi_c["ts"],
+        "low": round(lo_c["low"], 2),
+        "lowTs": lo_c["ts"],
+        "rangePts": round(rng_pts, 2),
+        "rangePct": round(rng_pct, 2),
+        "maxDrawdownPts": round(max_dd, 2),
+        "maxDrawdownPct": round(max_dd_pct, 2),
+        "upCount": up_cnt,
+        "downCount": down_cnt,
+        "winRate": round(up_cnt / (up_cnt + down_cnt) * 100.0, 1) if (up_cnt + down_cnt) else 0.0,
+        "avgRange": round(avg_range, 2),
+        "atr14": round(atr14, 2),
+        "rsi14": round(rsi14, 2) if rsi14 is not None else None,
+        "annVol": round(ann_vol, 2) if ann_vol is not None else None,
+        "cagr": round(cagr, 2) if cagr is not None else None,
+        "best": list(reversed(ranked[-3:])),
+        "worst": ranked[:3],
+    }
+
+
+def fetch_symbol_meta(symbols: dict[str, dict], sym: str) -> dict | None:
+    cfg = symbols.get(sym)
+    if not cfg:
+        return None
+    conn = get_conn(symbols, sym)
+    try:
+        min_d, max_d, n_days, min_p, max_p = conn.execute(
+            "SELECT MIN(date), MAX(date), COUNT(*), MIN(low), MAX(high) FROM candles_1d"
+        ).fetchone()
+        n_1m = conn.execute("SELECT COUNT(*) FROM candles_1m").fetchone()[0]
+        last2 = conn.execute("SELECT close FROM candles_1d ORDER BY date DESC LIMIT 2").fetchall()
+        latest = round(float(last2[0][0]), 2) if last2 else None
+        prev = round(float(last2[1][0]), 2) if len(last2) > 1 else None
+        return {
+            "symbol": sym,
+            "label": cfg["label"],
+            "name": cfg["name"],
+            "color": cfg["color"],
+            "hasVolume": bool(cfg.get("hasVolume")),
+            "minDate": min_d,
+            "maxDate": max_d,
+            "tradingDays": n_days,
+            "total1mRows": n_1m,
+            "allTimeLow": round(float(min_p), 2),
+            "allTimeHigh": round(float(max_p), 2),
+            "latestClose": latest,
+            "prevClose": prev,
+        }
+    finally:
+        conn.close()
+
+
+def fetch_compare(symbols: dict[str, dict], base_sym: str, tf: str, rng: str, end_param: str | None) -> dict:
+    if tf not in ALLOWED_TFS:
+        tf = "5m"
+    conn = get_conn(symbols, base_sym)
+    try:
+        base_payload = fetch_candles(conn, symbols[base_sym], tf, rng, end_param)
+    finally:
+        conn.close()
+    if not base_payload["candles"]:
+        return {"series": [], "tf": tf, "range": rng}
+
+    start_date = base_payload["candles"][0]["date"]
+    end_date = base_payload["candles"][-1]["date"]
+    base_ts = [c["ts"] for c in base_payload["candles"]]
+    table = f"candles_{tf}"
+
+    series_list = []
+    for sym, cfg in symbols.items():
+        c = get_conn(symbols, sym)
+        try:
+            rows = c.execute(
+                f"SELECT ts, close FROM {table} WHERE date >= ? AND date <= ? ORDER BY ts ASC",
+                (start_date, end_date),
+            ).fetchall()
+        finally:
+            c.close()
+        if not rows:
+            continue
+        lookup = {r["ts"]: float(r["close"]) for r in rows}
+        first_val = next((lookup[t] for t in base_ts if t in lookup), None)
+        if not first_val:
+            continue
+        pts = []
+        last_pct = None
+        for t in base_ts:
+            if t in lookup:
+                last_pct = round((lookup[t] - first_val) / first_val * 100.0, 3)
+            pts.append(last_pct)
+        series_list.append({
+            "symbol": sym,
+            "label": cfg["label"],
+            "name": cfg["name"],
+            "color": cfg["color"],
+            "lastPct": last_pct,
+            "points": pts,
+        })
+    return {"tf": tf, "range": rng, "startDate": start_date, "endDate": end_date, "series": series_list}
+
+
+class NSEHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+    def _send_json(self, data: object, status: int = 200) -> None:
+        body = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_static(self, rel_path: str) -> None:
+        if rel_path in ("", "/"):
+            rel_path = "/index.html"
+        fp = (STATIC_DIR / rel_path.lstrip("/")).resolve()
+        if not str(fp).startswith(str(STATIC_DIR.resolve())) or not fp.is_file():
+            self.send_error(404, "Not Found")
+            return
+        data = fp.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", MIME_TYPES.get(fp.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        symbols = load_symbols()
+        sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
+
+        if path == "/api/symbols":
+            items = [m for k in symbols if (m := fetch_symbol_meta(symbols, k)) is not None]
+            self._send_json({"symbols": items})
+            return
+
+        if path == "/api/catalog":
+            q = (qs.get("q", [""])[0] or "").strip().upper()
+            typ = (qs.get("type", ["ALL"])[0] or "ALL").strip().upper()
+            try:
+                limit = max(1, min(100, int(qs.get("limit", ["30"])[0])))
+            except ValueError:
+                limit = 30
+            cat = load_catalog()
+            matches = []
+            for item in cat:
+                if typ == "INDEX" and item["type"] != "INDEX":
+                    continue
+                if typ == "STOCK" and item["type"] == "INDEX":
+                    continue
+                if q and q not in item["symbol"].upper() and q not in item["name"].upper():
+                    continue
+                matches.append({**item, "loaded": item["symbol"].upper() in symbols})
+            # Put loaded symbols first when browsing, exact/prefix matches first when searching
+            if q:
+                matches.sort(
+                    key=lambda x: (
+                        0 if x["symbol"].upper() == q else (1 if x["symbol"].upper().startswith(q) else 2),
+                        0 if x["loaded"] else 1,
+                        x["symbol"],
+                    )
+                )
+            else:
+                matches.sort(key=lambda x: (0 if x["loaded"] else 1, 0 if x["type"] == "INDEX" else 1, x["symbol"]))
+            self._send_json({"total": len(cat), "results": matches[:limit]})
+            return
+
+        if not sym and path.startswith("/api/"):
+            self._send_json({"error": "No datasets found. Run python fetch_hf.py first."}, status=404)
+            return
+
+        if path == "/api/meta":
+            self._send_json(fetch_symbol_meta(symbols, sym))
+            return
+
+        if path == "/api/candles":
+            tf = qs.get("tf", ["5m"])[0]
+            rng = qs.get("range", ["Max"])[0]
+            end = qs.get("end", [None])[0]
+            conn = get_conn(symbols, sym)
+            try:
+                self._send_json(fetch_candles(conn, symbols[sym], tf, rng, end))
+            finally:
+                conn.close()
+            return
+
+        if path == "/api/stats":
+            tf = qs.get("tf", ["5m"])[0]
+            rng = qs.get("range", ["Max"])[0]
+            end = qs.get("end", [None])[0]
+            conn = get_conn(symbols, sym)
+            try:
+                self._send_json(compute_stats(fetch_candles(conn, symbols[sym], tf, rng, end)))
+            finally:
+                conn.close()
+            return
+
+        if path == "/api/compare":
+            tf = qs.get("tf", ["5m"])[0]
+            rng = qs.get("range", ["Max"])[0]
+            end = qs.get("end", [None])[0]
+            self._send_json(fetch_compare(symbols, sym, tf, rng, end))
+            return
+
+        if path == "/api/drawings":
+            p = drawings_path(sym, symbols[sym]["slug"])
+            drawings = []
+            if p.exists():
+                try:
+                    drawings = json.loads(p.read_text(encoding="utf-8"))
+                except Exception:
+                    drawings = []
+            self._send_json({"symbol": sym, "drawings": drawings})
+            return
+
+        self._serve_static(path)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
+        symbols = load_symbols()
+        if parsed.path == "/api/fetch":
+            target = (qs.get("symbol", [""])[0] or "").strip().upper()
+            if not target:
+                self._send_json({"ok": False, "error": "Missing symbol"}, status=400)
+                return
+            if target in symbols:
+                self._send_json({"ok": True, "alreadyLoaded": True, "symbol": fetch_symbol_meta(symbols, target)})
+                return
+            # Verify target exists in catalog to prevent arbitrary input
+            if not any(c["symbol"].upper() == target for c in load_catalog()):
+                self._send_json({"ok": False, "error": f"Symbol '{target}' not found in catalog"}, status=404)
+                return
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", target],
+                    cwd=str(BASE_DIR),
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                if proc.returncode != 0:
+                    self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Fetch failed")[-400:]}, status=500)
+                    return
+                updated = load_symbols()
+                meta = fetch_symbol_meta(updated, target) if target in updated else None
+                if not meta:
+                    self._send_json({"ok": False, "error": f"No data returned for '{target}'"}, status=404)
+                    return
+                self._send_json({"ok": True, "alreadyLoaded": False, "symbol": meta})
+            except subprocess.TimeoutExpired:
+                self._send_json({"ok": False, "error": "Fetch timed out"}, status=504)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
+        sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
+        if parsed.path == "/api/drawings" and sym:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                drawings = json.loads(raw.decode("utf-8")).get("drawings", [])
+                p = drawings_path(sym, symbols[sym]["slug"])
+                p.write_text(json.dumps(drawings, indent=2), encoding="utf-8")
+                self._send_json({"ok": True, "symbol": sym, "count": len(drawings)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+        self.send_error(404, "Not Found")
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
+        symbols = load_symbols()
+        sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
+        if parsed.path == "/api/drawings" and sym:
+            p = drawings_path(sym, symbols[sym]["slug"])
+            p.write_text("[]", encoding="utf-8")
+            self._send_json({"ok": True, "symbol": sym, "count": 0})
+            return
+        self.send_error(404, "Not Found")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="HistoricalNSEData Chart Server")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8060)
+    args = parser.parse_args()
+
+    symbols = load_symbols()
+    if not symbols:
+        print("No symbols found in data/registry.json. Run `python fetch_hf.py` first.", file=sys.stderr)
+        sys.exit(1)
+
+    server = None
+    port = args.port
+    for candidate in [port, 8061, 8062, 8070, 0]:
+        try:
+            server = ThreadingHTTPServer((args.host, candidate), NSEHandler)
+            port = server.server_address[1]
+            break
+        except OSError:
+            continue
+    if server is None:
+        print("Could not bind to a local port.", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"HistoricalNSEData running at http://{args.host}:{port}")
+    print(f"Loaded symbols: {', '.join(symbols.keys())}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping server...")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
