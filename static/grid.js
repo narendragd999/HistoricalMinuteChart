@@ -12,7 +12,23 @@
     syncedTs: null,
     refLine: null, // { time: "09:25", field: "close" }
     psychLevels: false,
+    activePanel: null,
   };
+
+  function setActivePanel(p) {
+    if (!p || shared.activePanel === p) return;
+    shared.activePanel = p;
+    panels.forEach((x) => x.card.classList.toggle("focused", x === p));
+  }
+
+  function setPanelTool(p, tool) {
+    if (!p) return;
+    p.tool = tool;
+    p.card.querySelectorAll(".ct-btn[data-tool]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.tool === tool)
+    );
+    p.canvas.style.cursor = tool === "crosshair" ? "crosshair" : "cell";
+  }
 
   const panels = [];
 
@@ -155,8 +171,20 @@
           <button class="ct-btn" data-tool="rect" title="Rectangle">
             <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
           </button>
-          <button class="ct-btn" data-tool="fib" title="Fibonacci Retracement">
+          <button class="ct-btn" data-tool="fib" title="Fibonacci Retracement (F / 6)">
             <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="vline" title="Vertical Line (V / 7)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="3 2"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="ray" title="Extended Ray (E / 8)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="4" y1="18" x2="20" y2="6"/><polyline points="15 6 20 6 20 11"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="position" title="Long/Short R:R 1:2 (L / 9)">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none"><rect x="4" y="4" width="16" height="8" fill="rgba(34,197,94,0.25)" stroke="#4ade80"/><rect x="4" y="12" width="16" height="8" fill="rgba(239,68,68,0.25)" stroke="#f87171"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="text" title="Text Note (N / 0)">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><polyline points="5 7 5 5 19 5 19 7"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
           </button>
           <div class="ct-spacer"></div>
           <button class="ct-btn" data-act="undo" title="Undo Last Drawing">
@@ -583,6 +611,67 @@
           ctx.fillStyle = lv === 0.618 || lv === 0.5 ? "#fcd34d" : "#cbd5e1";
           ctx.fillText(`${(lv * 100).toFixed(1)}%`, x1 + 3, y - 1);
         }
+      } else if (d.type === "vline") {
+        const x = Math.round(idxToX(d.idx)) + 0.5;
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = d.color || "#c084fc";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x, MARGIN.top);
+        ctx.lineTo(x, MARGIN.top + plotH);
+        ctx.stroke();
+        ctx.restore();
+      } else if (d.type === "ray") {
+        const x1 = idxToX(d.i1), y1 = pToY(d.p1);
+        const x2 = idxToX(d.i2), y2 = pToY(d.p2);
+        let ex = x2, ey = y2;
+        const dx = x2 - x1;
+        if (Math.abs(dx) > 1) {
+          ex = dx > 0 ? MARGIN.left + plotW : MARGIN.left;
+          ey = y1 + ((y2 - y1) / dx) * (ex - x1);
+        }
+        ctx.strokeStyle = d.color || "#38bdf8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      } else if (d.type === "position") {
+        const x1 = idxToX(Math.min(d.i1, d.i2));
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 65);
+        const entry = d.p1, target = d.p2, reward = target - entry, risk = reward * 0.5, stop = entry - risk;
+        const yE = pToY(entry), yT = pToY(target), yS = pToY(stop);
+        ctx.fillStyle = "rgba(34,197,94,0.16)";
+        ctx.fillRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+        ctx.strokeStyle = "#4ade80";
+        ctx.strokeRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
+        ctx.fillStyle = "rgba(239,68,68,0.16)";
+        ctx.fillRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+        ctx.strokeStyle = "#f87171";
+        ctx.strokeRect(x1, Math.min(yE, yS), x2 - x1, Math.abs(yS - yE));
+        ctx.font = "bold 9px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#4ade80";
+        ctx.fillText(`TGT ${target.toFixed(1)} (1:2)`, x1 + 4, (yE + yT) / 2);
+        ctx.fillStyle = "#f87171";
+        ctx.fillText(`SL ${stop.toFixed(1)}`, x1 + 4, (yE + yS) / 2);
+      } else if (d.type === "text") {
+        const x = idxToX(d.idx), y = pToY(d.price);
+        const txt = d.text || "Note";
+        ctx.font = "bold 10px -apple-system, Segoe UI, sans-serif";
+        const tw = ctx.measureText(txt).width + 10;
+        ctx.fillStyle = "rgba(15,23,42,0.92)";
+        ctx.strokeStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.roundRect(x - 3, y - 9, tw, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f1f5f9";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, x + 2, y);
       }
     }
 
@@ -765,11 +854,8 @@
     // Left drawing toolbar
     p.card.querySelectorAll(".ct-btn[data-tool]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        p.tool = btn.dataset.tool;
-        p.card.querySelectorAll(".ct-btn[data-tool]").forEach((b) =>
-          b.classList.toggle("active", b.dataset.tool === p.tool)
-        );
-        p.canvas.style.cursor = p.tool === "crosshair" ? "crosshair" : "cell";
+        setActivePanel(p);
+        setPanelTool(p, btn.dataset.tool);
       });
     });
 
@@ -788,6 +874,7 @@
     });
 
     p.canvas.addEventListener("mousemove", (e) => {
+      setActivePanel(p);
       const rect = p.canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -833,6 +920,7 @@
     });
 
     p.canvas.addEventListener("mousedown", (e) => {
+      setActivePanel(p);
       const rect = p.canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -850,6 +938,19 @@
         if (p.tool === "hline") {
           p.drawings.push({ type: "hline", price, color: "#38bdf8" });
           drawPanel(p);
+          return;
+        }
+        if (p.tool === "vline") {
+          p.drawings.push({ type: "vline", idx: idxF, color: "#c084fc" });
+          drawPanel(p);
+          return;
+        }
+        if (p.tool === "text") {
+          const note = window.prompt(`Note for ${p.cfg.label}:`);
+          if (note && note.trim()) {
+            p.drawings.push({ type: "text", idx: idxF, price, text: note.trim() });
+            drawPanel(p);
+          }
           return;
         }
         p.dragging = true;
@@ -988,6 +1089,64 @@
 
   window.addEventListener("resize", () => panels.forEach(drawPanel));
 
+  // Global keyboard shortcuts targeting the active (hovered / last clicked) chart card
+  window.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    const p = shared.activePanel || panels[0];
+    if (!p) return;
+    const k = e.key.toLowerCase();
+
+    if ((e.ctrlKey || e.metaKey) && k === "z") {
+      e.preventDefault();
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && k === "s") {
+      e.preventDefault();
+      p.card.querySelector('[data-act="save"]')?.click();
+      return;
+    }
+    if (k === "c" || k === "1") setPanelTool(p, "crosshair");
+    else if (k === "m" || k === "2") setPanelTool(p, "range");
+    else if (k === "t" || k === "3") setPanelTool(p, "trend");
+    else if (k === "h" || k === "4") setPanelTool(p, "hline");
+    else if (k === "r" || k === "5") setPanelTool(p, "rect");
+    else if (k === "f" || k === "6") setPanelTool(p, "fib");
+    else if (k === "v" || k === "7") setPanelTool(p, "vline");
+    else if (k === "e" || k === "8") setPanelTool(p, "ray");
+    else if (k === "l" || k === "9") setPanelTool(p, "position");
+    else if (k === "n" || k === "0") setPanelTool(p, "text");
+    else if (k === "z" || k === "x" || k === "delete" || k === "backspace") {
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+    } else if (k === "p") {
+      psychBtn.click();
+    } else if (k === "s") {
+      const gSr = document.getElementById("gSr");
+      if (gSr) { gSr.checked = !gSr.checked; gSr.dispatchEvent(new Event("change")); }
+    } else if (k === "g") {
+      window.location.href = "index.html";
+    } else if (k === "escape") {
+      setPanelTool(p, "crosshair");
+      p.activeDrawing = null;
+      resetPanelView(p);
+      drawPanel(p);
+    } else if (k === "+" || k === "=") {
+      p.card.querySelector('[data-act="zin"]')?.click();
+    } else if (k === "-") {
+      p.card.querySelector('[data-act="zout"]')?.click();
+    } else if (e.key === "ArrowLeft") {
+      const span = p.viewEnd - p.viewStart;
+      p.viewStart -= span * 0.12;
+      p.viewEnd -= span * 0.12;
+      drawPanel(p);
+    } else if (e.key === "ArrowRight") {
+      const span = p.viewEnd - p.viewStart;
+      p.viewStart += span * 0.12;
+      p.viewEnd += span * 0.12;
+      drawPanel(p);
+    }
+  });
+
   let allSymbols = [];
   let gridGroup = "indices";
 
@@ -1018,6 +1177,7 @@
       p.typeSel.value = cType;
       panels.push(p);
     });
+    if (panels.length) setActivePanel(panels[0]);
     loadAll();
   }
 
