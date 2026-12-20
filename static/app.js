@@ -1403,18 +1403,40 @@
         if (d.type === "range") {
           const diff = d.p2 - d.p1;
           const pct = d.p1 ? (diff / d.p1) * 100 : 0;
-          const bars = Math.abs(Math.round(d.i2 - d.i1));
-          const lbl = `${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%) • ${bars} bars`;
+          const idxA = Math.max(0, Math.min(state.candles.length - 1, Math.round(Math.min(d.i1, d.i2))));
+          const idxB = Math.max(0, Math.min(state.candles.length - 1, Math.round(Math.max(d.i1, d.i2))));
+          const bars = Math.abs(idxB - idxA);
+          const cA = state.candles[idxA];
+          const cB = state.candles[idxB];
+          const intraday = ["1m", "5m", "15m", "30m", "1h"].includes(state.tf);
+          const fmtStamp = (c) => (!c ? "" : intraday ? `${formatShortDate(c.date)} ${c.time}` : formatShortDate(c.date));
+          const lbl1 = `${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%) • ${bars} bars`;
+          const lbl2 = cA && cB ? `${fmtStamp(cA)} → ${fmtStamp(cB)}` : "";
           ctx.font = "bold 11px ui-monospace, monospace";
-          const tw = ctx.measureText(lbl).width + 12;
-          const lx = rx + rw / 2;
-          const ly = ry + rh / 2;
-          ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-          ctx.fillRect(lx - tw / 2, ly - 10, tw, 20);
-          ctx.fillStyle = isUp ? "#4ade80" : "#f87171";
+          const w1 = ctx.measureText(lbl1).width;
+          ctx.font = "10px ui-monospace, monospace";
+          const w2 = lbl2 ? ctx.measureText(lbl2).width : 0;
+          const bw = Math.max(w1, w2) + 16;
+          const bh = lbl2 ? 36 : 22;
+          const lx = Math.max(MARGIN.left + bw / 2 + 4, Math.min(MARGIN.left + plotW - bw / 2 - 4, rx + rw / 2));
+          const ly = Math.max(MARGIN.top + bh / 2 + 4, Math.min(MARGIN.top + plotH - bh / 2 - 4, ry + rh / 2));
+          ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+          ctx.strokeStyle = isUp ? "#4ade80" : "#f87171";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(lx - bw / 2, ly - bh / 2, bw, bh, 5);
+          ctx.fill();
+          ctx.stroke();
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(lbl, lx, ly);
+          ctx.font = "bold 11px ui-monospace, monospace";
+          ctx.fillStyle = isUp ? "#4ade80" : "#f87171";
+          ctx.fillText(lbl1, lx, lbl2 ? ly - 7 : ly);
+          if (lbl2) {
+            ctx.font = "10px ui-monospace, monospace";
+            ctx.fillStyle = "#cbd5e1";
+            ctx.fillText(lbl2, lx, ly + 8);
+          }
         }
       } else if (d.type === "fib") {
         const x1 = idxToX(Math.min(d.i1, d.i2), plotW);
