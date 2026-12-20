@@ -123,6 +123,8 @@
           </select>
           <button class="c-btn" data-act="zin" title="Zoom In">+</button>
           <button class="c-btn" data-act="zout" title="Zoom Out">−</button>
+          <button class="c-btn" data-act="save" title="Save drawings for this symbol">Save</button>
+          <button class="c-btn danger" data-act="cleard" title="Clear drawings for this symbol">Del</button>
           <button class="c-btn active-soft" data-act="auto" title="Auto Y-Scale">Auto</button>
           <button class="c-btn" data-act="reset" title="Reset View">↺</button>
         </div>
@@ -136,7 +138,36 @@
           <label class="gov-chk"><input type="checkbox" data-ov="sr" /><span class="sw sw-sr"></span>S/R</label>
         </div>
       </div>
-      <div class="canvas-wrap"><canvas></canvas></div>
+      <div class="card-body">
+        <div class="card-tools">
+          <button class="ct-btn active" data-tool="crosshair" title="Crosshair">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="range" title="Range Measure">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M16 3l5 5-13 13-5-5L16 3z"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="trend" title="Trendline">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="hline" title="Horizontal Line">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="rect" title="Rectangle">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+          </button>
+          <button class="ct-btn" data-tool="fib" title="Fibonacci Retracement">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/></svg>
+          </button>
+          <div class="ct-spacer"></div>
+          <button class="ct-btn" data-act="undo" title="Undo Last Drawing">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          </button>
+          <button class="ct-btn" data-act="dellast" title="Delete Last Drawing">
+            <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.9" fill="none"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          </button>
+        </div>
+        <div class="canvas-wrap"><canvas></canvas></div>
+      </div>
     `;
     gridEl.appendChild(card);
 
@@ -179,6 +210,9 @@
       origEnd: 0,
       origYZoom: 1,
       origYPan: 0,
+      tool: "crosshair",
+      drawings: [],
+      activeDrawing: null,
     };
 
     wirePanel(panel);
@@ -221,6 +255,13 @@
       p.ema21 = calcEMA(closes, 21);
       p.vwap = calcSessionVwap(p.candles);
       p.sr = calcSR(p.candles);
+      try {
+        const dr = await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`);
+        const dj = await dr.json();
+        p.drawings = Array.isArray(dj.drawings) ? dj.drawings : [];
+      } catch {
+        p.drawings = [];
+      }
       resetPanelView(p);
       updatePanelHeader(p);
       drawPanel(p);
@@ -480,6 +521,71 @@
     if (p.ov.ema21) drawOv(p.ema21, "#a855f7");
     if (p.ov.vwap) drawOv(p.vwap, "#ec4899", true);
 
+    // User drawings on this card
+    const dList = p.activeDrawing ? [...p.drawings, p.activeDrawing] : p.drawings;
+    for (const d of dList) {
+      if (d.type === "hline") {
+        const y = pToY(d.price);
+        ctx.strokeStyle = d.color || "#38bdf8";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, y);
+        ctx.lineTo(MARGIN.left + plotW, y);
+        ctx.stroke();
+      } else if (d.type === "trend") {
+        const x1 = idxToX(d.i1), y1 = pToY(d.p1);
+        const x2 = idxToX(d.i2), y2 = pToY(d.p2);
+        ctx.strokeStyle = d.color || "#facc15";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      } else if (d.type === "rect" || d.type === "range") {
+        const x1 = idxToX(d.i1), y1 = pToY(d.p1);
+        const x2 = idxToX(d.i2), y2 = pToY(d.p2);
+        const isUp = d.p2 >= d.p1;
+        ctx.fillStyle = d.type === "range"
+          ? isUp ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)"
+          : "rgba(56,189,248,0.12)";
+        ctx.strokeStyle = d.type === "range"
+          ? isUp ? "#4ade80" : "#f87171"
+          : "#38bdf8";
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+        ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+        if (d.type === "range") {
+          const diff = d.p2 - d.p1;
+          const pct = d.p1 ? (diff / d.p1) * 100 : 0;
+          const lbl = `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          ctx.fillStyle = isUp ? "#4ade80" : "#f87171";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(lbl, (x1 + x2) / 2, (y1 + y2) / 2);
+        }
+      } else if (d.type === "fib") {
+        const x1 = idxToX(Math.min(d.i1, d.i2));
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 70);
+        const diff = d.p2 - d.p1;
+        ctx.font = "9px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        for (const lv of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+          const pr = d.p2 - diff * lv;
+          const y = pToY(pr);
+          ctx.strokeStyle = lv === 0.618 || lv === 0.5 ? "#f59e0b" : "rgba(148,163,184,0.55)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(x2, y);
+          ctx.stroke();
+          ctx.fillStyle = lv === 0.618 || lv === 0.5 ? "#fcd34d" : "#cbd5e1";
+          ctx.fillText(`${(lv * 100).toFixed(1)}%`, x1 + 3, y - 1);
+        }
+      }
+    }
+
     // Synced reference horizontal line (e.g. 09:25 Close)
     let refPrice = null;
     if (shared.refLine) {
@@ -633,6 +739,47 @@
       drawPanel(p);
     });
 
+    // Save / Clear drawings for this symbol
+    p.card.querySelector('[data-act="save"]').addEventListener("click", async () => {
+      try {
+        await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ drawings: p.drawings }),
+        });
+        const btn = p.card.querySelector('[data-act="save"]');
+        const old = btn.textContent;
+        btn.textContent = "Saved!";
+        setTimeout(() => { btn.textContent = old; }, 1200);
+      } catch {}
+    });
+
+    p.card.querySelector('[data-act="cleard"]').addEventListener("click", async () => {
+      p.drawings = [];
+      try {
+        await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`, { method: "DELETE" });
+      } catch {}
+      drawPanel(p);
+    });
+
+    // Left drawing toolbar
+    p.card.querySelectorAll(".ct-btn[data-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        p.tool = btn.dataset.tool;
+        p.card.querySelectorAll(".ct-btn[data-tool]").forEach((b) =>
+          b.classList.toggle("active", b.dataset.tool === p.tool)
+        );
+        p.canvas.style.cursor = p.tool === "crosshair" ? "crosshair" : "cell";
+      });
+    });
+
+    p.card.querySelector('[data-act="undo"]').addEventListener("click", () => {
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+    });
+    p.card.querySelector('[data-act="dellast"]').addEventListener("click", () => {
+      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+    });
+
     p.card.querySelectorAll("input[data-ov]").forEach((chk) => {
       chk.addEventListener("change", () => {
         p.ov[chk.dataset.ov] = chk.checked;
@@ -662,12 +809,15 @@
           p.yZoom = Math.max(0.2, Math.min(5, p.origYZoom * Math.exp((y - p.dragStartY) * 0.008)));
           p.autoScale = false;
           p.autoBtn.classList.remove("active-soft");
+        } else if (p.dragMode === "draw" && p.activeDrawing) {
+          p.activeDrawing.i2 = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          p.activeDrawing.p2 = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
         }
         drawPanel(p);
         return;
       }
 
-      p.canvas.style.cursor = x > MARGIN.left + plotW ? "ns-resize" : "crosshair";
+      p.canvas.style.cursor = x > MARGIN.left + plotW ? "ns-resize" : p.tool === "crosshair" ? "crosshair" : "cell";
       const idx = Math.max(0, Math.min(p.candles.length - 1, Math.round(p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart))));
       if (p.candles[idx]) {
         shared.syncedTs = p.candles[idx].ts;
@@ -685,14 +835,29 @@
     p.canvas.addEventListener("mousedown", (e) => {
       const rect = p.canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
       const plotW = rect.width - MARGIN.left - MARGIN.right;
-      p.dragging = true;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
       p.dragStartX = x;
-      p.dragStartY = e.clientY - rect.top;
+      p.dragStartY = y;
       if (x > MARGIN.left + plotW) {
+        p.dragging = true;
         p.dragMode = "yscale";
         p.origYZoom = p.yZoom;
+      } else if (p.tool !== "crosshair") {
+        const idxF = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+        const price = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+        if (p.tool === "hline") {
+          p.drawings.push({ type: "hline", price, color: "#38bdf8" });
+          drawPanel(p);
+          return;
+        }
+        p.dragging = true;
+        p.dragMode = "draw";
+        p.activeDrawing = { type: p.tool, i1: idxF, p1: price, i2: idxF, p2: price };
+        drawPanel(p);
       } else {
+        p.dragging = true;
         p.dragMode = "pan";
         p.origStart = p.viewStart;
         p.origEnd = p.viewEnd;
@@ -701,6 +866,11 @@
     });
 
     window.addEventListener("mouseup", () => {
+      if (p.dragging && p.dragMode === "draw" && p.activeDrawing) {
+        p.drawings.push(p.activeDrawing);
+        p.activeDrawing = null;
+        drawPanel(p);
+      }
       p.dragging = false;
       p.dragMode = null;
     });
