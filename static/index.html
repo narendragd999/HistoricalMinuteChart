@@ -449,24 +449,30 @@
         <button class="close-x" id="closeJournalBtn">×</button>
       </div>
       <div style="padding:10px 14px;border-bottom:1px solid #1b2538;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <select id="jnSymbolSel" class="tb-select" title="Select any loaded stock or index"></select>
         <select id="jnSideSel" class="tb-select">
           <option value="LONG">BUY (Long)</option>
           <option value="SHORT">SELL (Short)</option>
         </select>
         <input type="number" id="jnQtyInput" value="1" min="1" step="1" title="Quantity"
           style="width:68px;background:#111927;border:1px solid #26344d;border-radius:6px;color:#f8fafc;padding:6px 8px;font-size:12px;" />
-        <input type="number" id="jnPriceInput" step="0.05" placeholder="Entry ₹" title="Entry price (auto-filled from current candle)"
+        <input type="number" id="jnPriceInput" step="0.05" placeholder="Entry ₹" title="Entry price (auto-filled for selected symbol)"
           style="width:105px;background:#111927;border:1px solid #26344d;border-radius:6px;color:#f8fafc;padding:6px 8px;font-size:12px;" />
         <input type="text" id="jnNoteInput" placeholder="Note / setup / screenshot URL…"
           style="flex:1;min-width:140px;background:#111927;border:1px solid #26344d;border-radius:6px;color:#f8fafc;padding:6px 8px;font-size:12px;" />
         <button class="tb-btn active" id="jnLogBtn">+ Log Trade</button>
       </div>
-      <div style="padding:10px 14px 4px;" id="jnSummary"></div>
+      <div style="padding:10px 14px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div id="jnSummary" style="flex:1;min-width:260px;"></div>
+        <select id="jnFilterSel" class="tb-select" title="Filter journal by symbol">
+          <option value="ALL">All Symbols</option>
+        </select>
+      </div>
       <div class="sym-results" id="jnList" style="max-height:290px;"></div>
     </div>
   </div>
 
   <script src="app.js?v=21"></script>
-  <script src="pro_features.js?v=7"></script>
+  <script src="pro_features.js?v=8"></script>
 </body>
 </html>

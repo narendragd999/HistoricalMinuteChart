@@ -731,6 +731,8 @@
   const journalBtn = document.getElementById("journalBtn");
   const journalModal = document.getElementById("journalModal");
   const closeJournalBtn = document.getElementById("closeJournalBtn");
+  const jnSymbolSel = document.getElementById("jnSymbolSel");
+  const jnFilterSel = document.getElementById("jnFilterSel");
   const jnSideSel = document.getElementById("jnSideSel");
   const jnQtyInput = document.getElementById("jnQtyInput");
   const jnPriceInput = document.getElementById("jnPriceInput");
@@ -738,6 +740,7 @@
   const jnLogBtn = document.getElementById("jnLogBtn");
   const jnSummary = document.getElementById("jnSummary");
   const jnList = document.getElementById("jnList");
+  let jnSymbolsCache = {};
 
   function getJournal() { return lsGet("hnse_journal", []); }
   function setJournal(arr) { lsSet("hnse_journal", arr); }
@@ -747,12 +750,41 @@
     if (c && c.state.symbol === sym && c.state.candles.length) {
       return c.state.candles[c.state.candles.length - 1].close;
     }
+    if (jnSymbolsCache[sym]?.latestClose != null) {
+      return jnSymbolsCache[sym].latestClose;
+    }
     return null;
+  }
+
+  async function refreshJournalSymbols() {
+    try {
+      const res = await fetch("/api/symbols");
+      const data = await res.json();
+      const syms = data.symbols || [];
+      jnSymbolsCache = {};
+      syms.forEach((s) => { jnSymbolsCache[s.symbol] = s; });
+      const activeSym = api()?.state.symbol || (syms[0]?.symbol || "");
+      if (jnSymbolSel) {
+        const prev = jnSymbolSel.value || activeSym;
+        jnSymbolSel.innerHTML = syms
+          .map((s) => `<option value="${s.symbol}"${s.symbol === activeSym ? " selected" : ""}>${s.label}</option>`)
+          .join("");
+        if (!jnSymbolSel.value && prev) jnSymbolSel.value = prev;
+      }
+      if (jnFilterSel) {
+        const prevF = jnFilterSel.value || "ALL";
+        jnFilterSel.innerHTML = `<option value="ALL">All Symbols</option>` +
+          syms.map((s) => `<option value="${s.symbol}">${s.label}</option>`).join("");
+        jnFilterSel.value = prevF;
+      }
+    } catch {}
   }
 
   function renderJournal() {
     if (!jnList || !jnSummary) return;
-    const list = getJournal();
+    const all = getJournal();
+    const filterSym = jnFilterSel?.value || "ALL";
+    const list = filterSym === "ALL" ? all : all.filter((t) => t.symbol === filterSym);
     let realized = 0, wins = 0, closed = 0, openCnt = 0;
     for (const t of list) {
       if (t.status === "CLOSED") {
@@ -773,10 +805,11 @@
       </div>
     `;
     if (!list.length) {
-      jnList.innerHTML = `<div class="muted-label" style="padding:12px">No trades logged yet. Use the bar above (works in both Live &amp; Bar Replay mode!).</div>`;
+      jnList.innerHTML = `<div class="muted-label" style="padding:12px">No trades logged${filterSym !== "ALL" ? " for " + filterSym : " yet"}. Select any stock/index above to log!</div>`;
       return;
     }
-    jnList.innerHTML = list.map((t, i) => {
+    jnList.innerHTML = list.map((t) => {
+      const realIdx = all.indexOf(t);
       const curPx = currentCandlePrice(t.symbol);
       const isOpen = t.status !== "CLOSED";
       const calcPnl = (exitPx) => t.side === "LONG" ? (exitPx - t.entry) * t.qty : (t.entry - exitPx) * t.qty;
@@ -796,8 +829,8 @@
             <span class="${pnlCls}" style="font-family:ui-monospace,monospace;font-size:11.5px;font-weight:700">
               ${pnlVal != null ? (pnlVal >= 0 ? "+" : "") + "₹" + fmt(pnlVal) : "—"}
             </span>
-            ${isOpen ? `<button class="c-btn active-soft" data-jclose="${i}">Close</button>` : ""}
-            <button class="c-btn danger" data-jdel="${i}">×</button>
+            ${isOpen ? `<button class="c-btn active-soft" data-jclose="${realIdx}">Close</button>` : ""}
+            <button class="c-btn danger" data-jdel="${realIdx}">×</button>
           </div>
         </div>
       `;
@@ -807,10 +840,10 @@
   function syncJournalHeader() {
     const badge = document.getElementById("jnActiveBadge");
     const c = api();
-    if (!c) return;
-    const last = c.state.candles.length ? c.state.candles[c.state.candles.length - 1] : null;
-    if (badge) badge.textContent = last ? `${c.state.symbol} • ₹${fmt(last.close)}` : c.state.symbol;
-    if (last && jnPriceInput) jnPriceInput.value = last.close.toFixed(2);
+    const sym = jnSymbolSel?.value || c?.state.symbol || "";
+    const px = currentCandlePrice(sym);
+    if (badge) badge.textContent = px != null ? `${sym} • ₹${fmt(px)}` : sym || "—";
+    if (px != null && jnPriceInput) jnPriceInput.value = px.toFixed(2);
   }
 
   window.HNSE_ON_DATA_LOADED = () => {
@@ -821,28 +854,34 @@
   };
 
   if (journalBtn && journalModal) {
-    journalBtn.addEventListener("click", () => {
+    journalBtn.addEventListener("click", async () => {
+      await refreshJournalSymbols();
       syncJournalHeader();
       renderJournal();
       journalModal.hidden = false;
     });
+    if (jnSymbolSel) jnSymbolSel.addEventListener("change", () => { syncJournalHeader(); });
+    if (jnFilterSel) jnFilterSel.addEventListener("change", () => { renderJournal(); });
     closeJournalBtn.addEventListener("click", () => { journalModal.hidden = true; });
     journalModal.addEventListener("click", (e) => { if (e.target === journalModal) journalModal.hidden = true; });
 
     jnLogBtn.addEventListener("click", () => {
       const c = api();
-      if (!c) return;
+      const sym = jnSymbolSel?.value || c?.state.symbol;
+      if (!sym) return;
       const entry = Number(jnPriceInput.value);
       const qty = Math.max(1, Number(jnQtyInput.value || 1));
       if (!Number.isFinite(entry) || entry <= 0) return;
-      const last = c.state.candles[c.state.candles.length - 1];
+      const last = c && c.state.symbol === sym && c.state.candles.length
+        ? c.state.candles[c.state.candles.length - 1]
+        : null;
       const list = getJournal();
       list.unshift({
-        symbol: c.state.symbol,
+        symbol: sym,
         side: jnSideSel.value,
         qty,
         entry,
-        entryTs: last ? last.ts : "",
+        entryTs: last ? last.ts : (jnSymbolsCache[sym]?.maxDate || ""),
         note: (jnNoteInput.value || "").trim(),
         status: "OPEN",
         exit: null,
@@ -851,7 +890,7 @@
       setJournal(list);
       jnNoteInput.value = "";
       renderJournal();
-      c.showToast(`Logged ${jnSideSel.value} ${c.state.symbol} @ ₹${fmt(entry)}`);
+      c?.showToast(`Logged ${jnSideSel.value} ${sym} @ ₹${fmt(entry)}`);
     });
 
     jnList.addEventListener("click", (e) => {
