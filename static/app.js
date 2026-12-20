@@ -1716,11 +1716,17 @@
           const w2 = lbl2 ? ctx.measureText(lbl2).width : 0;
           const bw = Math.max(w1, w2) + 16;
           const bh = lbl2 ? 36 : 22;
+          const isLightTip = document.documentElement.dataset.theme === "light";
           const lx = Math.max(MARGIN.left + bw / 2 + 4, Math.min(MARGIN.left + plotW - bw / 2 - 4, rx + rw / 2));
-          const ly = Math.max(MARGIN.top + bh / 2 + 4, Math.min(MARGIN.top + plotH - bh / 2 - 4, ry + rh / 2));
-          ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
-          ctx.strokeStyle = isUp ? "#4ade80" : "#f87171";
-          ctx.lineWidth = 1;
+          // Position tooltip cleanly BELOW the measured box (flip above only if near bottom edge)
+          let ly = ry + rh + bh / 2 + 10;
+          if (ly + bh / 2 > MARGIN.top + plotH - 4) {
+            ly = ry - bh / 2 - 10;
+          }
+          ly = Math.max(MARGIN.top + bh / 2 + 4, Math.min(MARGIN.top + plotH - bh / 2 - 4, ly));
+          ctx.fillStyle = isLightTip ? "rgba(255, 255, 255, 0.96)" : "rgba(15, 23, 42, 0.94)";
+          ctx.strokeStyle = isUp ? (isLightTip ? "#089981" : "#4ade80") : (isLightTip ? "#f23645" : "#f87171");
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.roundRect(lx - bw / 2, ly - bh / 2, bw, bh, 5);
           ctx.fill();
@@ -1728,11 +1734,11 @@
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.font = "bold 11px ui-monospace, monospace";
-          ctx.fillStyle = isUp ? "#4ade80" : "#f87171";
+          ctx.fillStyle = isUp ? (isLightTip ? "#089981" : "#4ade80") : (isLightTip ? "#f23645" : "#f87171");
           ctx.fillText(lbl1, lx, lbl2 ? ly - 7 : ly);
           if (lbl2) {
             ctx.font = "10px ui-monospace, monospace";
-            ctx.fillStyle = "#cbd5e1";
+            ctx.fillStyle = isLightTip ? "#475569" : "#cbd5e1";
             ctx.fillText(lbl2, lx, ly + 8);
           }
         }

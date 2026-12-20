@@ -600,7 +600,13 @@
           const bw = Math.max(w1, w2) + 12;
           const bh = lbl2 ? 30 : 18;
           const lx = Math.max(MARGIN.left + bw / 2 + 2, Math.min(MARGIN.left + plotW - bw / 2 - 2, (x1 + x2) / 2));
-          const ly = Math.max(MARGIN.top + bh / 2 + 2, Math.min(MARGIN.top + plotH - bh / 2 - 2, (y1 + y2) / 2));
+          const boxTop = Math.min(y1, y2);
+          const boxBot = Math.max(y1, y2);
+          let ly = boxBot + bh / 2 + 8;
+          if (ly + bh / 2 > MARGIN.top + plotH - 2) {
+            ly = boxTop - bh / 2 - 8;
+          }
+          ly = Math.max(MARGIN.top + bh / 2 + 2, Math.min(MARGIN.top + plotH - bh / 2 - 2, ly));
           ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
           ctx.strokeStyle = isUp ? "#4ade80" : "#f87171";
           ctx.lineWidth = 1;
