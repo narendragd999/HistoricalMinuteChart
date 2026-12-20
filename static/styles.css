@@ -1221,17 +1221,17 @@ html, body {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
-/* Light Theme (TradingView-inspired crisp daylight palette) */
+/* Light Theme (Authentic TradingView Daylight Palette) */
 [data-theme="light"] {
-  --bg-shell: #f1f5f9;
+  --bg-shell: #e8ecf4;
   --bg-panel: #ffffff;
   --bg-chart: #ffffff;
-  --bg-btn: #f8fafc;
-  --bg-btn-hover: #e2e8f0;
-  --border: #cbd5e1;
-  --border-soft: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #475569;
+  --bg-btn: #ffffff;
+  --bg-btn-hover: #f0f3fa;
+  --border: #e0e3eb;
+  --border-soft: #e0e3eb;
+  --text: #131722;
+  --text-muted: #787b86;
 }
 
 [data-theme="light"] .symbol-title,
@@ -1239,7 +1239,21 @@ html, body {
 [data-theme="light"] .sym-row-title,
 [data-theme="light"] .wl-sym,
 [data-theme="light"] .wl-price {
-  color: #0f172a;
+  color: #131722;
+}
+
+[data-theme="light"] .top-header,
+[data-theme="light"] .toolbar-row,
+[data-theme="light"] .info-row {
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 5px 8px;
+  border: 1px solid #e0e3eb;
+}
+
+[data-theme="light"] .chart-stage {
+  border-color: #e0e3eb;
+  border-radius: 6px;
 }
 
 [data-theme="light"] .pill-badge,
@@ -1253,70 +1267,108 @@ html, body {
 [data-theme="light"] .ind-dd-menu,
 [data-theme="light"] .replay-bar {
   background: #ffffff;
-  border-color: #cbd5e1;
-  color: #0f172a;
+  border-color: #e0e3eb;
+  color: #131722;
 }
 
 [data-theme="light"] .tb-btn,
 [data-theme="light"] .hdr-btn,
 [data-theme="light"] .tb-select {
-  color: #1e293b;
+  background: #ffffff;
+  border-color: #e0e3eb;
+  color: #131722;
+}
+
+[data-theme="light"] .tb-btn:hover,
+[data-theme="light"] .hdr-btn:hover,
+[data-theme="light"] .tb-select:hover {
+  background: #f0f3fa;
+  color: #131722;
 }
 
 [data-theme="light"] .tb-btn.active,
 [data-theme="light"] .hdr-btn.active,
 [data-theme="light"] .tb-btn.ref-draw-btn {
+  background: #2962ff;
+  border-color: #2962ff;
   color: #ffffff;
 }
 
 [data-theme="light"] .tb-btn.active-soft {
-  background: #dbeafe;
-  border-color: #2563eb;
-  color: #1d4ed8;
+  background: #e3f2fd;
+  border-color: #2962ff;
+  color: #2962ff;
+}
+
+[data-theme="light"] .dt-btn {
+  color: #131722;
+}
+
+[data-theme="light"] .dt-btn:hover {
+  background: #f0f3fa;
+  color: #131722;
+}
+
+[data-theme="light"] .dt-btn.active {
+  background: #e0e3eb;
+  border-color: #9598a1;
+  color: #131722;
 }
 
 [data-theme="light"] .ohlc-legend {
-  background: rgba(255, 255, 255, 0.88);
-  color: #334155;
-  border: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, 0.92);
+  color: #131722;
+  border: 1px solid #e0e3eb;
 }
+
+[data-theme="light"] .ohlc-legend .up { color: #089981; }
+[data-theme="light"] .ohlc-legend .down { color: #f23645; }
+[data-theme="light"] .chg-pill.up,
+[data-theme="light"] .wl-chg.up { background: rgba(8, 153, 129, 0.12); color: #089981; }
+[data-theme="light"] .chg-pill.down,
+[data-theme="light"] .wl-chg.down { background: rgba(242, 54, 69, 0.12); color: #f23645; }
 
 [data-theme="light"] .sym-row,
 [data-theme="light"] .wl-row,
 [data-theme="light"] .stat-card,
 [data-theme="light"] .mover-row {
-  background: #f8fafc;
-  border-color: #e2e8f0;
+  background: #ffffff;
+  border-color: #e0e3eb;
+}
+
+[data-theme="light"] .wl-row.active {
+  background: #f0f3fa;
+  border-color: #131722;
 }
 
 [data-theme="light"] .sym-row:hover,
 [data-theme="light"] .wl-row:hover,
 [data-theme="light"] .ind-dd-item:hover {
-  background: #e2e8f0;
-  color: #0f172a;
+  background: #f0f3fa;
+  color: #131722;
 }
 
 [data-theme="light"] .ind-dd-item {
-  color: #1e293b;
+  color: #131722;
 }
 
 [data-theme="light"] .sym-modal-search input,
 [data-theme="light"] #wlSearchInput,
 [data-theme="light"] .asb-kbd,
 [data-theme="light"] .sym-modal-status {
-  background: #f1f5f9;
-  color: #0f172a;
-  border-color: #cbd5e1;
+  background: #f0f3fa;
+  color: #131722;
+  border-color: #e0e3eb;
 }
 
 [data-theme="light"] .date-picker-wrap input[type="date"] {
-  color: #0f172a;
+  color: #131722;
   color-scheme: light;
 }
 
-[data-theme="light"] ::-webkit-scrollbar-track { background: #f1f5f9; }
-[data-theme="light"] ::-webkit-scrollbar-thumb { background: #94a3b8; }
-[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+[data-theme="light"] ::-webkit-scrollbar-track { background: #f0f3fa; }
+[data-theme="light"] ::-webkit-scrollbar-thumb { background: #b2b5be; }
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #787b86; }
 
 /* Collapsible Header Menu Dropdown */
 .hdr-dd-menu {

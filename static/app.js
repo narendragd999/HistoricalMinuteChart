@@ -876,14 +876,14 @@
       const t = i / yTicks;
       const val = yMin + t * (yMax - yMin);
       const y = Math.round(priceToY(val, yMin, yMax, plotH)) + 0.5;
-      ctx.strokeStyle = isLight ? "#e2e8f0" : "#141d2c";
+      ctx.strokeStyle = isLight ? "#f0f3fa" : "#141d2c";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(MARGIN.left, y);
       ctx.lineTo(MARGIN.left + plotW, y);
       ctx.stroke();
 
-      ctx.fillStyle = isLight ? "#475569" : "#8293ae";
+      ctx.fillStyle = isLight ? "#787b86" : "#8293ae";
       const label = state.compareMode ? `${val >= 0 ? "+" : ""}${val.toFixed(2)}%` : val.toFixed(2);
       ctx.fillText(label, MARGIN.left + plotW + 8, y);
     }
@@ -1205,7 +1205,7 @@
     if (state.hoverX >= MARGIN.left && state.hoverX <= MARGIN.left + plotW && state.hoverY >= MARGIN.top && state.hoverY <= MARGIN.top + plotH) {
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.strokeStyle = isLight ? "rgba(149, 152, 161, 0.85)" : "rgba(148, 163, 184, 0.45)";
       ctx.lineWidth = 1;
       const hx = Math.round(state.hoverX) + 0.5;
       const hy = Math.round(state.hoverY) + 0.5;
@@ -1234,7 +1234,13 @@
         ctx.stroke();
         ctx.restore();
 
-        drawAxisPill(MARGIN.left + plotW + 2, ly, lastC.close.toFixed(2), "#1e293b", "#f8fafc");
+        drawAxisPill(
+          MARGIN.left + plotW + 2,
+          ly,
+          lastC.close.toFixed(2),
+          isLight ? (lastC.close >= lastC.open ? "#089981" : "#f23645") : "#1e293b",
+          "#f8fafc"
+        );
       }
       if (state.refLine && state._lastRefPrice != null) {
         const ry = priceToY(state._lastRefPrice, yMin, yMax, plotH);
@@ -1259,7 +1265,7 @@
     }
 
     // Right border separator line
-    ctx.strokeStyle = "#192335";
+    ctx.strokeStyle = isLight ? "#e0e3eb" : "#192335";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(MARGIN.left + plotW + 0.5, 0);
@@ -1270,7 +1276,7 @@
     if (state.hoverIdx >= 0 && state.hoverIdx < state.candles.length && state.hoverY >= MARGIN.top && state.hoverY <= MARGIN.top + plotH) {
       const p = yToPrice(state.hoverY, yMin, yMax, plotH);
       const pText = state.compareMode ? `${p >= 0 ? "+" : ""}${p.toFixed(2)}%` : p.toFixed(2);
-      drawAxisPill(MARGIN.left + plotW + 2, state.hoverY, pText, "#2563eb", "#ffffff");
+      drawAxisPill(MARGIN.left + plotW + 2, state.hoverY, pText, isLight ? "#131722" : "#2563eb", "#ffffff");
 
       const c = state.candles[state.hoverIdx];
       const tLabel = intraday ? `${formatShortDate(c.date)} • ${c.time}` : c.date;
@@ -1351,6 +1357,9 @@
     }
 
     // Candles / Hollow Candles / Heikin-Ashi / OHLC Bars
+    const isLightPlot = document.documentElement.dataset.theme === "light";
+    const bullCol = isLightPlot ? "#089981" : "#22c55e";
+    const bearCol = isLightPlot ? "#f23645" : "#ef4444";
     const src = type === "heikin" && state.haCandles.length === state.candles.length ? state.haCandles : state.candles;
     for (let i = i0; i <= i1; i++) {
       const c = src[i];
@@ -1360,7 +1369,7 @@
       const yH = priceToY(c.high, yMin, yMax, plotH);
       const yL = priceToY(c.low, yMin, yMax, plotH);
       const up = c.close >= c.open;
-      const color = up ? "#22c55e" : "#ef4444";
+      const color = up ? bullCol : bearCol;
 
       if (type === "bars") {
         const tick = Math.max(2, barW * 0.55);
