@@ -1111,3 +1111,36 @@ html, body {
   min-width: 170px;
   text-align: center;
 }
+
+/* Bottom Action Footer Bar */
+.bottom-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: #0d121c;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #25334a #0d121c;
+}
+
+.bab-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tb-btn.help-btn {
+  border-color: #2e4366;
+  color: #93c5fd;
+}
+
+.tb-btn.help-btn:hover {
+  background: #172554;
+  color: #fff;
+}

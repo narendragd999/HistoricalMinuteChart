@@ -644,4 +644,18 @@
       }
     });
   }
+  // ================= 9. Help / Shortcuts & Hints Modal =================
+  const helpBtn = document.getElementById("helpBtn");
+  const helpModal = document.getElementById("helpModal");
+  const closeHelpBtn = document.getElementById("closeHelpBtn");
+  if (helpBtn && helpModal) {
+    helpBtn.addEventListener("click", () => { helpModal.hidden = false; });
+    closeHelpBtn.addEventListener("click", () => { helpModal.hidden = true; });
+    helpModal.addEventListener("click", (e) => { if (e.target === helpModal) helpModal.hidden = true; });
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+      if (e.key === "?") { helpModal.hidden = !helpModal.hidden; }
+      else if (e.key === "Escape" && !helpModal.hidden) { helpModal.hidden = true; }
+    });
+  }
 })();
