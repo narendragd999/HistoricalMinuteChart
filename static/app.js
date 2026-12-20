@@ -358,9 +358,12 @@
   }
 
   async function loadData(resetViewport = true) {
-    const info = SYMBOL_INFO[state.symbol];
-    symbolTitle.innerHTML = `${info.label} <span class="dot">•</span> ${info.name}`;
-    headerPill.textContent = `${info.name} Index Chart • Loading…`;
+    const info = SYMBOL_INFO[state.symbol] || { label: state.symbol, name: state.symbol };
+    symbolTitle.innerHTML =
+      info.label.toUpperCase() === info.name.toUpperCase()
+        ? info.label
+        : `${info.label} <span class="dot">•</span> ${info.name}`;
+    headerPill.textContent = `${info.name} Chart • Loading…`;
 
     const qs = new URLSearchParams({
       symbol: state.symbol,
@@ -380,7 +383,8 @@
       state.prevClose = data.prevClose;
       state.sessionDate = data.sessionDate || "";
       endDateInput.value = state.sessionDate;
-      headerPill.textContent = `${data.name} Index Chart • ${state.sessionDate || "—"}`;
+      const kind = state.metaBySymbol[state.symbol]?.hasVolume ? "Stock" : "Index";
+      headerPill.textContent = `${data.name} ${kind} • ${state.sessionDate || "—"}`;
 
       recomputeIndicators();
       updateHeaderPrices();
