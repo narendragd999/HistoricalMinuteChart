@@ -25,6 +25,7 @@ REGISTRY_PATH = DATA_DIR / "registry.json"
 IST = ZoneInfo("Asia/Kolkata")
 
 INDEX_YF_MAP = {
+    "SENSEX": "^BSESN",
     "NIFTY": "^NSEI",
     "BANKNIFTY": "^NSEBANK",
     "FINNIFTY": "NIFTY_FIN_SERVICE.NS",
