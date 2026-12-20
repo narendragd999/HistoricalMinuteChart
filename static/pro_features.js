@@ -531,7 +531,7 @@
   if (alertBtn && alertModal) {
     alertBtn.addEventListener("click", () => {
       const c = api();
-      if (c && c.state.candles.length && !alertPriceInput.value) {
+      if (c && c.state.candles.length) {
         alertPriceInput.value = c.state.candles[c.state.candles.length - 1].close.toFixed(2);
       }
       renderAlerts();
@@ -804,12 +804,25 @@
     }).join("");
   }
 
+  function syncJournalHeader() {
+    const badge = document.getElementById("jnActiveBadge");
+    const c = api();
+    if (!c) return;
+    const last = c.state.candles.length ? c.state.candles[c.state.candles.length - 1] : null;
+    if (badge) badge.textContent = last ? `${c.state.symbol} • ₹${fmt(last.close)}` : c.state.symbol;
+    if (last && jnPriceInput) jnPriceInput.value = last.close.toFixed(2);
+  }
+
+  window.HNSE_ON_DATA_LOADED = () => {
+    if (journalModal && !journalModal.hidden) {
+      syncJournalHeader();
+      renderJournal();
+    }
+  };
+
   if (journalBtn && journalModal) {
     journalBtn.addEventListener("click", () => {
-      const c = api();
-      if (c && c.state.candles.length) {
-        jnPriceInput.value = c.state.candles[c.state.candles.length - 1].close.toFixed(2);
-      }
+      syncJournalHeader();
       renderJournal();
       journalModal.hidden = false;
     });

@@ -493,7 +493,11 @@
     }
   }
 
+  let loadSeq = 0;
+
   async function loadData(resetViewport = true) {
+    const seq = ++loadSeq;
+    const reqSymbol = state.symbol;
     const info = SYMBOL_INFO[state.symbol] || { label: state.symbol, name: state.symbol };
     symbolTitle.innerHTML =
       info.label.toUpperCase() === info.name.toUpperCase()
@@ -502,7 +506,7 @@
     headerPill.textContent = `${info.name} Chart • Loading…`;
 
     const qs = new URLSearchParams({
-      symbol: state.symbol,
+      symbol: reqSymbol,
       tf: state.tf,
       range: state.range,
     });
@@ -511,6 +515,8 @@
     try {
       const res = await fetch(`/api/candles?${qs.toString()}`);
       const data = await res.json();
+      // Discard stale out-of-order response if user already switched symbols/ranges
+      if (seq !== loadSeq || reqSymbol !== state.symbol) return;
       if (data.error) {
         showToast(data.error);
         return;
@@ -540,7 +546,11 @@
       }
 
       render();
+      if (typeof window.HNSE_ON_DATA_LOADED === "function") {
+        window.HNSE_ON_DATA_LOADED(state.symbol, state.candles);
+      }
     } catch (e) {
+      if (seq !== loadSeq) return;
       console.error(e);
       showToast("Failed to load candles");
     }
