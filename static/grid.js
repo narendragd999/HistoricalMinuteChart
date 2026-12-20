@@ -124,7 +124,7 @@
       <div class="card-head">
         <div class="card-title-wrap">
           <span class="card-idx">${cfg.num}</span>
-          <span class="card-sym">${cfg.label}</span>
+          <select class="c-select" data-role="sympick" title="Switch symbol for this chart card"></select>
           <span class="card-chg" data-role="chg">—</span>
           <span class="card-price" data-role="price">₹—</span>
         </div>
@@ -209,6 +209,7 @@
       priceEl: card.querySelector('[data-role="price"]'),
       ohlcEl: card.querySelector('[data-role="ohlc"]'),
       typeSel: card.querySelector('[data-role="type"]'),
+      symPick: card.querySelector('[data-role="sympick"]'),
       autoBtn: card.querySelector('[data-act="auto"]'),
       tf: "5m",
       range: "2D",
@@ -813,6 +814,26 @@
   }
 
   function wirePanel(p) {
+    // Per-card symbol picker (mix indices & stocks freely in the 2×2 grid)
+    if (p.symPick && typeof allSymbols !== "undefined" && allSymbols.length) {
+      p.symPick.innerHTML = allSymbols
+        .map((s) => `<option value="${s.symbol}"${s.symbol === p.cfg.id ? " selected" : ""}>${s.label}</option>`)
+        .join("");
+      p.symPick.addEventListener("change", () => {
+        const chosen = allSymbols.find((s) => s.symbol === p.symPick.value);
+        if (!chosen) return;
+        p.cfg = {
+          id: chosen.symbol,
+          num: p.cfg.num,
+          label: chosen.label,
+          name: chosen.name,
+          color: chosen.color,
+          hasVolume: Boolean(chosen.hasVolume),
+        };
+        loadPanel(p);
+      });
+    }
+
     // Per-card quick TF buttons
     p.card.querySelectorAll(".c-btn[data-tf]").forEach((btn) => {
       btn.addEventListener("click", () => {

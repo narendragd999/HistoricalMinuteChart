@@ -572,6 +572,49 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json({"symbols": items})
             return
 
+        if path == "/api/scanner":
+            req_date = (qs.get("date", [""])[0] or "").strip()
+            rows_out = []
+            for s_key, cfg in symbols.items():
+                conn = get_conn(symbols, s_key)
+                try:
+                    if req_date:
+                        d_row = conn.execute(
+                            "SELECT date, open, high, low, close, volume FROM candles_1d WHERE date <= ? ORDER BY date DESC LIMIT 2",
+                            (req_date,),
+                        ).fetchall()
+                    else:
+                        d_row = conn.execute(
+                            "SELECT date, open, high, low, close, volume FROM candles_1d ORDER BY date DESC LIMIT 2"
+                        ).fetchall()
+                    if len(d_row) < 1:
+                        continue
+                    cur_d = d_row[0]
+                    prev_c = float(d_row[1]["close"]) if len(d_row) > 1 else None
+                    o, h, l, c = float(cur_d["open"]), float(cur_d["high"]), float(cur_d["low"]), float(cur_d["close"])
+                    gap_pct = round((o - prev_c) / prev_c * 100.0, 2) if prev_c else 0.0
+                    intra_pct = round((c - o) / o * 100.0, 2) if o else 0.0
+                    day_pct = round((c - prev_c) / prev_c * 100.0, 2) if prev_c else intra_pct
+                    rows_out.append({
+                        "symbol": s_key,
+                        "label": cfg.get("label", s_key),
+                        "hasVolume": bool(cfg.get("hasVolume")),
+                        "date": cur_d["date"],
+                        "prevClose": round(prev_c, 2) if prev_c else None,
+                        "open": round(o, 2),
+                        "high": round(h, 2),
+                        "low": round(l, 2),
+                        "close": round(c, 2),
+                        "gapPct": gap_pct,
+                        "intraPct": intra_pct,
+                        "dayPct": day_pct,
+                    })
+                finally:
+                    conn.close()
+            rows_out.sort(key=lambda x: abs(x["gapPct"]), reverse=True)
+            self._send_json({"date": rows_out[0]["date"] if rows_out else req_date, "results": rows_out})
+            return
+
         if path == "/api/live":
             if not sym:
                 self._send_json({"ok": False, "error": "Missing symbol"}, status=400)

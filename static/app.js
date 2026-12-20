@@ -39,8 +39,12 @@
       sma50: false,
       vwap: false,
       bb: false,
+      supertrend: false,
+      cpr: false,
+      orb: false,
       sr: false,
       rsi: false,
+      macd: false,
       vol: true,
       psych: false,
     },
@@ -71,6 +75,13 @@
     bbUpper: [],
     bbMid: [],
     bbLower: [],
+    stLine: [],
+    stDir: [],
+    cprLevels: null,
+    orbRange: null,
+    macdLine: [],
+    macdSig: [],
+    macdHist: [],
     haCandles: [],
     rsi14: [],
     srLevels: [],
@@ -284,6 +295,120 @@
     return out;
   }
 
+  function calcSupertrend(candles, period = 10, mult = 3) {
+    const n = candles.length;
+    const line = new Array(n).fill(null);
+    const dir = new Array(n).fill(1); // 1 = bullish (green), -1 = bearish (red)
+    if (n <= period) return { line, dir };
+    const tr = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      const c = candles[i];
+      if (i === 0) tr[i] = c.high - c.low;
+      else {
+        const pc = candles[i - 1].close;
+        tr[i] = Math.max(c.high - c.low, Math.abs(c.high - pc), Math.abs(c.low - pc));
+      }
+    }
+    const atr = new Array(n).fill(null);
+    let s = 0;
+    for (let i = 0; i < period; i++) s += tr[i];
+    atr[period - 1] = s / period;
+    for (let i = period; i < n; i++) atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
+
+    let upper = 0, lower = 0, prevUpper = 0, prevLower = 0, trend = 1;
+    for (let i = period - 1; i < n; i++) {
+      const c = candles[i];
+      const hl2 = (c.high + c.low) / 2;
+      const bu = hl2 + mult * atr[i];
+      const bl = hl2 - mult * atr[i];
+      if (i === period - 1) {
+        upper = bu; lower = bl; trend = 1;
+      } else {
+        const pc = candles[i - 1].close;
+        upper = (bu < prevUpper || pc > prevUpper) ? bu : prevUpper;
+        lower = (bl > prevLower || pc < prevLower) ? bl : prevLower;
+        if (trend === 1 && c.close < lower) trend = -1;
+        else if (trend === -1 && c.close > upper) trend = 1;
+      }
+      prevUpper = upper;
+      prevLower = lower;
+      dir[i] = trend;
+      line[i] = trend === 1 ? lower : upper;
+    }
+    return { line, dir };
+  }
+
+  function calcCPR(candles) {
+    if (candles.length < 2) return null;
+    const latestDate = candles[candles.length - 1].date;
+    let prevDate = null;
+    for (let i = candles.length - 1; i >= 0; i--) {
+      if (candles[i].date < latestDate) { prevDate = candles[i].date; break; }
+    }
+    if (!prevDate) return null;
+    let h = -Infinity, l = Infinity, c = null;
+    for (let i = 0; i < candles.length; i++) {
+      if (candles[i].date === prevDate) {
+        if (candles[i].high > h) h = candles[i].high;
+        if (candles[i].low < l) l = candles[i].low;
+        c = candles[i].close;
+      }
+    }
+    if (!Number.isFinite(h) || !Number.isFinite(l) || c == null) return null;
+    const p = (h + l + c) / 3;
+    const bc = (h + l) / 2;
+    const tc = (p - bc) + p;
+    const r1 = 2 * p - l;
+    const s1 = 2 * p - h;
+    const r2 = p + (h - l);
+    const s2 = p - (h - l);
+    return { date: prevDate, p, tc: Math.max(tc, bc), bc: Math.min(tc, bc), r1, s1, r2, s2 };
+  }
+
+  function calcORB(candles) {
+    if (!candles.length) return null;
+    const targetDate = candles[candles.length - 1].date;
+    let hi = -Infinity, lo = Infinity, found = false;
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      if (c.date !== targetDate) continue;
+      if (c.time >= "09:15" && c.time < "09:30") {
+        if (c.high > hi) hi = c.high;
+        if (c.low < lo) lo = c.low;
+        found = true;
+      }
+    }
+    return found ? { date: targetDate, high: hi, low: lo } : null;
+  }
+
+  function calcMACD(closes) {
+    const n = closes.length;
+    const e12 = calcEMA(closes, 12);
+    const e26 = calcEMA(closes, 26);
+    const line = new Array(n).fill(null);
+    const validIdx = [];
+    const validVals = [];
+    for (let i = 0; i < n; i++) {
+      if (e12[i] != null && e26[i] != null) {
+        const v = e12[i] - e26[i];
+        line[i] = v;
+        validIdx.push(i);
+        validVals.push(v);
+      }
+    }
+    const sigSub = calcEMA(validVals, 9);
+    const sig = new Array(n).fill(null);
+    const hist = new Array(n).fill(null);
+    for (let k = 0; k < validIdx.length; k++) {
+      const i = validIdx[k];
+      if (sigSub[k] != null) {
+        sig[i] = sigSub[k];
+        hist[i] = line[i] - sigSub[k];
+      }
+    }
+    return { line, sig, hist };
+  }
+
   function recomputeIndicators() {
     const closes = state.candles.map((c) => c.close);
     state.ema9 = calcEMA(closes, 9);
@@ -294,6 +419,15 @@
     state.bbUpper = bb.upper;
     state.bbMid = bb.mid;
     state.bbLower = bb.lower;
+    const st = calcSupertrend(state.candles, 10, 3);
+    state.stLine = st.line;
+    state.stDir = st.dir;
+    state.cprLevels = calcCPR(state.candles);
+    state.orbRange = calcORB(state.candles);
+    const mc = calcMACD(closes);
+    state.macdLine = mc.line;
+    state.macdSig = mc.sig;
+    state.macdHist = mc.hist;
     state.haCandles = calcHeikinAshi(state.candles);
     state.rsi14 = calcRSI(closes, 14);
     state.srLevels = calcSRLevels(state.candles);
@@ -612,11 +746,14 @@
     const rect = stage.getBoundingClientRect();
     const w = Math.max(200, Math.floor(rect.width));
     const h = Math.max(200, Math.floor(rect.height));
-    const rsiH = state.ov.rsi && !state.compareMode ? Math.min(115, Math.floor(h * 0.24)) : 0;
+    const rsiH = state.ov.rsi && !state.compareMode ? Math.min(95, Math.floor(h * 0.19)) : 0;
+    const macdH = state.ov.macd && !state.compareMode ? Math.min(95, Math.floor(h * 0.19)) : 0;
+    const subTotal = (rsiH ? rsiH + 10 : 0) + (macdH ? macdH + 10 : 0);
     const plotW = w - MARGIN.left - MARGIN.right;
-    const plotH = h - MARGIN.top - MARGIN.bottom - (rsiH ? rsiH + 14 : 0);
-    const rsiTop = rsiH ? MARGIN.top + plotH + 14 : 0;
-    return { w, h, plotW, plotH, rsiTop, rsiH };
+    const plotH = h - MARGIN.top - MARGIN.bottom - subTotal;
+    const rsiTop = rsiH ? MARGIN.top + plotH + 10 : 0;
+    const macdTop = macdH ? (rsiH ? rsiTop + rsiH + 10 : MARGIN.top + plotH + 10) : 0;
+    return { w, h, plotW, plotH, rsiTop, rsiH, macdTop, macdH };
   }
 
   function idxToX(idx, plotW) {
@@ -702,7 +839,7 @@
   // ---------- Rendering ----------
   function render() {
     const dpr = window.devicePixelRatio || 1;
-    const { w, h, plotW, plotH, rsiTop, rsiH } = getLayout();
+    const { w, h, plotW, plotH, rsiTop, rsiH, macdTop, macdH } = getLayout();
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
@@ -901,6 +1038,90 @@
       if (state.ov.sma50) drawLineSeries(state.sma50, "#10b981", 1.5, plotW, plotH, yMin, yMax, i0, i1);
       if (state.ov.vwap) drawLineSeries(state.vwap, "#ec4899", 1.5, plotW, plotH, yMin, yMax, i0, i1, true);
 
+      // Supertrend (10, 3)
+      if (state.ov.supertrend && state.stLine.length) {
+        ctx.save();
+        ctx.lineWidth = 1.8;
+        for (let i = Math.max(1, i0); i <= i1; i++) {
+          const v0 = state.stLine[i - 1], v1 = state.stLine[i];
+          if (v0 == null || v1 == null) continue;
+          ctx.strokeStyle = state.stDir[i] === 1 ? "#22c55e" : "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(idxToX(i - 1, plotW), priceToY(v0, yMin, yMax, plotH));
+          ctx.lineTo(idxToX(i, plotW), priceToY(v1, yMin, yMax, plotH));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // CPR / Pivot Points (daily P, TC, BC, R1, S1, R2, S2)
+      if (state.ov.cpr && state.cprLevels) {
+        const cp = state.cprLevels;
+        const lvls = [
+          { label: "R2", price: cp.r2, color: "rgba(248,113,113,0.65)", dash: [4, 4] },
+          { label: "R1", price: cp.r1, color: "rgba(248,113,113,0.85)", dash: [5, 3] },
+          { label: "TC", price: cp.tc, color: "rgba(56,189,248,0.65)", dash: [2, 3] },
+          { label: "P",  price: cp.p,  color: "#38bdf8", dash: [] },
+          { label: "BC", price: cp.bc, color: "rgba(56,189,248,0.65)", dash: [2, 3] },
+          { label: "S1", price: cp.s1, color: "rgba(74,222,128,0.85)", dash: [5, 3] },
+          { label: "S2", price: cp.s2, color: "rgba(74,222,128,0.65)", dash: [4, 4] },
+        ];
+        ctx.save();
+        ctx.fillStyle = "rgba(56,189,248,0.07)";
+        const yTc = priceToY(cp.tc, yMin, yMax, plotH);
+        const yBc = priceToY(cp.bc, yMin, yMax, plotH);
+        ctx.fillRect(MARGIN.left, Math.min(yTc, yBc), plotW, Math.max(1, Math.abs(yBc - yTc)));
+        ctx.font = "bold 9.5px ui-monospace, monospace";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "bottom";
+        for (const lv of lvls) {
+          if (lv.price < yMin || lv.price > yMax) continue;
+          const y = Math.round(priceToY(lv.price, yMin, yMax, plotH)) + 0.5;
+          ctx.setLineDash(lv.dash);
+          ctx.strokeStyle = lv.color;
+          ctx.lineWidth = lv.label === "P" ? 1.4 : 1;
+          ctx.beginPath();
+          ctx.moveTo(MARGIN.left, y);
+          ctx.lineTo(MARGIN.left + plotW, y);
+          ctx.stroke();
+          ctx.fillStyle = lv.color;
+          ctx.fillText(`${lv.label} ${lv.price.toFixed(1)}`, MARGIN.left + plotW - 6, y - 2);
+        }
+        ctx.restore();
+      }
+
+      // Opening Range Breakout (15m: 09:15 - 09:30)
+      if (state.ov.orb && state.orbRange) {
+        const orb = state.orbRange;
+        let firstIdx = -1;
+        for (let i = i0; i <= i1; i++) {
+          if (state.candles[i].date === orb.date) { firstIdx = i; break; }
+        }
+        if (firstIdx >= 0) {
+          const ox = idxToX(firstIdx, plotW);
+          const yH = priceToY(orb.high, yMin, yMax, plotH);
+          const yL = priceToY(orb.low, yMin, yMax, plotH);
+          ctx.save();
+          ctx.fillStyle = "rgba(250, 204, 21, 0.08)";
+          ctx.fillRect(ox, yH, MARGIN.left + plotW - ox, Math.max(1, yL - yH));
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(ox, yH); ctx.lineTo(MARGIN.left + plotW, yH);
+          ctx.moveTo(ox, yL); ctx.lineTo(MARGIN.left + plotW, yL);
+          ctx.stroke();
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          ctx.fillStyle = "#fde047";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(`ORB H ${orb.high.toFixed(1)}`, ox + 4, yH - 2);
+          ctx.textBaseline = "top";
+          ctx.fillText(`ORB L ${orb.low.toFixed(1)}`, ox + 4, yL + 2);
+          ctx.restore();
+        }
+      }
+
       // Prev Close subtle dashed line
       if (state.prevClose != null && state.prevClose >= yMin && state.prevClose <= yMax) {
         const pcy = Math.round(priceToY(state.prevClose, yMin, yMax, plotH)) + 0.5;
@@ -1021,11 +1242,17 @@
     }
 
     // X-axis date/time ticks
-    drawXAxisTicks(plotW, plotH, rsiH ? rsiTop + rsiH : MARGIN.top + plotH, i0, i1, dayMarkers, intraday);
+    const axisBottomY = macdH ? macdTop + macdH : (rsiH ? rsiTop + rsiH : MARGIN.top + plotH);
+    drawXAxisTicks(plotW, plotH, axisBottomY, i0, i1, dayMarkers, intraday);
 
     // RSI sub-pane
     if (rsiH > 0) {
       drawRsiPane(plotW, rsiTop, rsiH, i0, i1);
+    }
+
+    // MACD sub-pane
+    if (macdH > 0) {
+      drawMacdPane(plotW, macdTop, macdH, i0, i1);
     }
 
     // Right border separator line
@@ -1045,7 +1272,7 @@
       const c = state.candles[state.hoverIdx];
       const tLabel = intraday ? `${formatShortDate(c.date)} • ${c.time}` : c.date;
       const tx = Math.max(MARGIN.left + 64, Math.min(MARGIN.left + plotW - 64, idxToX(state.hoverIdx, plotW)));
-      const ty = (rsiH ? rsiTop + rsiH : MARGIN.top + plotH) + 13;
+      const ty = axisBottomY + 13;
       drawTimePill(tx, ty, tLabel);
     }
 
@@ -1294,6 +1521,65 @@
     const lastRsi = state.hoverIdx >= 0 ? state.rsi14[state.hoverIdx] : state.rsi14[state.rsi14.length - 1];
     ctx.fillStyle = "#93c5fd";
     ctx.fillText(`RSI(14): ${lastRsi != null ? lastRsi.toFixed(1) : "—"}`, MARGIN.left + 8, rsiTop + 10);
+  }
+
+  function drawMacdPane(plotW, top, h, i0, i1) {
+    ctx.fillStyle = "#090d15";
+    ctx.fillRect(MARGIN.left, top, plotW, h);
+    ctx.strokeStyle = "#192335";
+    ctx.strokeRect(MARGIN.left, top, plotW, h);
+
+    let maxAbs = 0;
+    for (let i = i0; i <= i1; i++) {
+      for (const v of [state.macdLine[i], state.macdSig[i], state.macdHist[i]]) {
+        if (v != null && Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+      }
+    }
+    if (!maxAbs) maxAbs = 1;
+    const mapM = (v) => top + h / 2 - (v / (maxAbs * 1.15)) * (h / 2);
+
+    // Zero line
+    const y0 = Math.round(top + h / 2) + 0.5;
+    ctx.strokeStyle = "#1f2a3d";
+    ctx.beginPath();
+    ctx.moveTo(MARGIN.left, y0);
+    ctx.lineTo(MARGIN.left + plotW, y0);
+    ctx.stroke();
+
+    // Histogram
+    const bw = Math.max(1.2, Math.min(10, (plotW / (state.viewEnd - state.viewStart)) * 0.6));
+    for (let i = i0; i <= i1; i++) {
+      const hv = state.macdHist[i];
+      if (hv == null) continue;
+      const x = idxToX(i, plotW);
+      const y = mapM(hv);
+      ctx.fillStyle = hv >= 0 ? "rgba(34, 197, 94, 0.55)" : "rgba(239, 68, 68, 0.55)";
+      ctx.fillRect(x - bw / 2, Math.min(y, y0), bw, Math.max(1, Math.abs(y - y0)));
+    }
+
+    const drawM = (arr, col) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      let st = false;
+      for (let i = i0; i <= i1; i++) {
+        const v = arr[i];
+        if (v == null) { st = false; continue; }
+        const x = idxToX(i, plotW), y = mapM(v);
+        if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+    drawM(state.macdLine, "#38bdf8");
+    drawM(state.macdSig, "#f59e0b");
+
+    const idx = state.hoverIdx >= 0 ? state.hoverIdx : state.candles.length - 1;
+    const ml = state.macdLine[idx], ms = state.macdSig[idx];
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#93c5fd";
+    ctx.fillText(`MACD(12,26,9): ${ml != null ? ml.toFixed(2) : "—"} / Sig: ${ms != null ? ms.toFixed(2) : "—"}`, MARGIN.left + 8, top + 10);
   }
 
   function drawXAxisTicks(plotW, plotH, axisY, i0, i1, dayMarkers, intraday) {
@@ -1933,8 +2219,12 @@
     ovSma50: "sma50",
     ovVwap: "vwap",
     ovBb: "bb",
+    ovSupertrend: "supertrend",
+    ovCpr: "cpr",
+    ovOrb: "orb",
     ovSr: "sr",
     ovRsi: "rsi",
+    ovMacd: "macd",
     ovVol: "vol",
   };
   Object.entries(ovMap).forEach(([id, key]) => {
@@ -2388,6 +2678,7 @@
       // Update header price & change
       if (d.prevClose != null) state.prevClose = d.prevClose;
       lastPriceVal.textContent = fmtINR(d.close);
+      if (window.HNSE_CHECK_ALERTS) window.HNSE_CHECK_ALERTS(state.symbol, d.close);
       if (d.change != null && d.changePct != null) {
         const sign = d.change >= 0 ? "+" : "";
         changeVal.textContent = `${sign}${fmtNum(d.change)} (${sign}${d.changePct.toFixed(2)}%)`;
@@ -2441,6 +2732,27 @@
       }
     });
   }
+
+  // Clean bridge for modular Pro features (Watchlist, Bar Replay, Layouts, Backtest, Screenshot, Alerts)
+  window.HNSE_CHART = {
+    state,
+    canvas,
+    render,
+    resetView,
+    recomputeIndicators,
+    showToast,
+    ovMap,
+    syncToolbarActive,
+    loadData,
+    switchSymbol: async (sym) => {
+      if (!sym) return;
+      state.symbol = sym;
+      applyDateBounds();
+      await loadDrawings(sym);
+      await loadData(true);
+    },
+    getSymbols: () => allSymbolsList,
+  };
 
   // Boot
   (async () => {

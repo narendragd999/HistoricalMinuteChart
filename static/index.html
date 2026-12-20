@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HistoricalNSEData • NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY</title>
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Header -->
     <header class="top-header top-header-clean">
       <div class="header-left">
-        <span class="symbol-title" id="symbolTitle">NIFTY 50 <span class="dot">•</span> NSE</span>
+        <span class="symbol-title" id="symbolTitle">NIFTY 50</span>
         <span class="pill-badge" id="headerPill">HistoricalNSEData • Loading…</span>
       </div>
       <div class="header-center">
@@ -29,7 +29,7 @@
           <input type="date" id="endDateInput" />
         </label>
         <button class="hdr-btn" id="compareBtn" title="Overlay normalized % comparison">Compare</button>
-        <a class="hdr-btn hdr-link" href="grid.html" title="Open synchronized multi-chart grid view (Indices &amp; Stocks)">Multi-Chart</a>
+        <a class="hdr-btn hdr-link" href="grid.html" title="Open synchronized multi-chart grid view (G)">Multi-Chart</a>
         <button class="hdr-btn live-btn" id="liveToggleBtn" title="Stream latest Yahoo Finance candle &amp; quote onto the chart (every 15s)">● Live: OFF</button>
         <button class="hdr-btn" id="updateDataBtn" title="Check Hugging Face or sync latest data from yfinance">Update</button>
         <button class="hdr-btn" id="statsToggleBtn" title="Toggle Analytics Panel">Stats</button>
@@ -38,7 +38,7 @@
       </div>
     </header>
 
-    <!-- Primary Toolbar -->
+    <!-- Primary Toolbar (scrollable on narrow screens) -->
     <div class="toolbar-row">
       <div class="tf-wrap" title="Candle interval">
         <span class="muted-label">Timeframe</span>
@@ -84,17 +84,13 @@
 
       <button class="tb-btn icon-btn" id="zoomInBtn" title="Zoom In (+)">+</button>
       <button class="tb-btn icon-btn" id="zoomOutBtn" title="Zoom Out (−)">−</button>
-      <button class="tb-btn action-btn" id="saveDrawingsBtn" title="Save drawings for this symbol">
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M2 2a1 1 0 0 1 1-1h8.5L14 3.5V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V2zm2 1v3h6V3H4zm1 6v4h6V9H5z"/></svg>
-        Save
-      </button>
-      <button class="tb-btn action-btn danger" id="clearDrawingsBtn" title="Delete all drawings for this symbol">
-        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M6 1.5h4l.5 1H14v1.5H2V2.5h3.5l.5-1zM3.5 5h9l-.7 9.1a1 1 0 0 1-1 .9H5.2a1 1 0 0 1-1-.9L3.5 5z"/></svg>
-        Del
-      </button>
+      <button class="tb-btn action-btn" id="saveDrawingsBtn" title="Save drawings (Ctrl+S)">Save</button>
+      <button class="tb-btn action-btn danger" id="clearDrawingsBtn" title="Delete all drawings">Del</button>
       <button class="tb-btn active-soft" id="autoScaleBtn" title="Toggle Auto Y-Scale">Auto</button>
-      <button class="tb-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels">Psych Levels: OFF</button>
+      <button class="tb-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (P)">Psych Levels: OFF</button>
+
       <div class="toolbar-divider"></div>
+
       <div class="ref-inline" title="Draw horizontal reference line at a specific candle time (e.g. 09:25)">
         <input type="text" id="refTimeInput" value="09:25" maxlength="5" placeholder="HH:MM" />
         <select id="refPriceSelect" class="tb-select">
@@ -106,7 +102,18 @@
         <button class="tb-btn ref-draw-btn" id="drawRefBtn">Draw</button>
         <button class="tb-btn action-btn danger" id="clearRefBtn" title="Clear reference line">×</button>
       </div>
+
       <button class="tb-btn icon-btn" id="resetViewBtn" title="Reset View (Double-click chart)">↺</button>
+
+      <div class="toolbar-divider"></div>
+
+      <button class="tb-btn" id="replayBtn" title="Bar Replay Mode">Replay</button>
+      <button class="tb-btn" id="layoutsBtn" title="Save / Load Chart Layouts">Layouts</button>
+      <button class="tb-btn" id="backtestBtn" title="Quick Strategy Backtester">Backtest</button>
+      <button class="tb-btn" id="scannerBtn" title="Gap Up / Gap Down Scanner">Scanner</button>
+      <button class="tb-btn" id="alertsBtn" title="Price Alerts">Alerts</button>
+      <button class="tb-btn" id="screenshotBtn" title="Save Chart Screenshot (PNG)">📷</button>
+      <button class="tb-btn" id="watchlistBtn" title="Toggle Collapsible Watchlist Sidebar">★ Watchlist</button>
     </div>
 
     <!-- Info & Overlay Row -->
@@ -121,15 +128,15 @@
         <label class="ov-chk"><input type="checkbox" id="ovEma9" /><span class="swatch sw-ema9"></span>EMA 9</label>
         <label class="ov-chk"><input type="checkbox" id="ovEma21" /><span class="swatch sw-ema21"></span>EMA 21</label>
         <label class="ov-chk"><input type="checkbox" id="ovSma50" /><span class="swatch sw-sma50"></span>SMA 50</label>
-        <label class="ov-chk" title="Equal-weighted intraday typical-price average (CSV dataset has no volume column)">
-          <input type="checkbox" id="ovVwap" /><span class="swatch sw-vwap"></span>VWAP*
-        </label>
-        <label class="ov-chk" title="Bollinger Bands (20, 2σ)"><input type="checkbox" id="ovBb" /><span class="swatch sw-bb"></span>BB 20</label>
-        <label class="ov-chk"><input type="checkbox" id="ovSr" /><span class="swatch sw-sr"></span>S/R Levels</label>
-        <label class="ov-chk"><input type="checkbox" id="ovRsi" /><span class="swatch sw-rsi"></span>RSI 14</label>
-        <label class="ov-chk" title="Volume bars (real volume for stocks/ETFs; indices have 0)">
-          <input type="checkbox" id="ovVol" checked /><span class="swatch sw-vol"></span>Vol
-        </label>
+        <label class="ov-chk" title="Intraday typical-price running average"><input type="checkbox" id="ovVwap" /><span class="swatch sw-vwap"></span>VWAP*</label>
+        <label class="ov-chk" title="Bollinger Bands (20, 2σ) (B)"><input type="checkbox" id="ovBb" /><span class="swatch sw-bb"></span>BB 20</label>
+        <label class="ov-chk" title="Supertrend (10, 3)"><input type="checkbox" id="ovSupertrend" /><span class="swatch sw-st"></span>ST</label>
+        <label class="ov-chk" title="Central Pivot Range &amp; Classic Pivots"><input type="checkbox" id="ovCpr" /><span class="swatch sw-cpr"></span>CPR</label>
+        <label class="ov-chk" title="Opening Range Breakout (09:15–09:30)"><input type="checkbox" id="ovOrb" /><span class="swatch sw-orb"></span>ORB</label>
+        <label class="ov-chk" title="Support &amp; Resistance Levels (S)"><input type="checkbox" id="ovSr" /><span class="swatch sw-sr"></span>S/R</label>
+        <label class="ov-chk"><input type="checkbox" id="ovRsi" /><span class="swatch sw-rsi"></span>RSI</label>
+        <label class="ov-chk" title="MACD (12, 26, 9)"><input type="checkbox" id="ovMacd" /><span class="swatch sw-macd"></span>MACD</label>
+        <label class="ov-chk" title="Volume bars (real volume for stocks/ETFs)"><input type="checkbox" id="ovVol" checked /><span class="swatch sw-vol"></span>Vol</label>
       </div>
     </div>
 
@@ -138,44 +145,28 @@
       <!-- Left Drawing Toolbar -->
       <aside class="draw-toolbar" id="drawToolbar" aria-label="Drawing tools">
         <button class="dt-btn active" data-tool="crosshair" title="Crosshair (C / 1)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
         </button>
-        <button class="dt-btn" data-tool="range" title="Price/Time Range Measure (M / 2)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none">
-            <path d="M16 3l5 5-13 13-5-5L16 3z"/><line x1="13" y1="6" x2="15" y2="8"/><line x1="10" y1="9" x2="12" y2="11"/><line x1="7" y1="12" x2="9" y2="14"/>
-          </svg>
+        <button class="dt-btn" data-tool="range" title="Range Measure with Date (M / 2)">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M16 3l5 5-13 13-5-5L16 3z"/></svg>
         </button>
         <button class="dt-btn" data-tool="trend" title="Trendline (T / 3)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
         </button>
         <button class="dt-btn" data-tool="hline" title="Horizontal Line (H / 4)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2"/></svg>
         </button>
         <button class="dt-btn" data-tool="rect" title="Rectangle Zone (R / 5)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <rect x="4" y="6" width="16" height="12" rx="1"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
         </button>
         <button class="dt-btn" data-tool="fib" title="Fibonacci Retracement (F / 6)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none">
-            <line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.7" fill="none"><line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="3" y1="19" x2="21" y2="19"/></svg>
         </button>
         <button class="dt-btn" data-tool="vline" title="Vertical Line (V / 7)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2"/></svg>
         </button>
         <button class="dt-btn" data-tool="ray" title="Extended Ray (E / 8)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <line x1="4" y1="18" x2="20" y2="6"/><circle cx="5" cy="17.2" r="2"/><polyline points="15 6 20 6 20 11"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><line x1="4" y1="18" x2="20" y2="6"/><polyline points="15 6 20 6 20 11"/></svg>
         </button>
         <button class="dt-btn" data-tool="position" title="Long/Short Risk-Reward Tool (L / 9)">
           <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.6" fill="none">
@@ -184,20 +175,14 @@
           </svg>
         </button>
         <button class="dt-btn" data-tool="text" title="Text Note Annotation (N / 0)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.9" fill="none">
-            <polyline points="5 7 5 5 19 5 19 7"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="8" y1="19" x2="16" y2="19"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.9" fill="none"><polyline points="5 7 5 5 19 5 19 7"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
         </button>
         <div class="dt-spacer"></div>
         <button class="dt-btn" id="undoBtn" title="Undo Last Drawing (Z / Ctrl+Z)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
         </button>
         <button class="dt-btn" id="delLastBtn" title="Delete Last Drawing (X / Del)">
-          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none">
-            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
         </button>
       </aside>
 
@@ -219,6 +204,33 @@
           <p class="muted-label">Loading analytics…</p>
         </div>
       </aside>
+
+      <!-- Collapsible Watchlist Sidebar (starts collapsed for max chart space) -->
+      <aside class="stats-drawer watchlist-drawer" id="watchlistDrawer">
+        <div class="stats-header">
+          <span>★ Watchlist</span>
+          <button class="close-x" id="closeWatchlistBtn" title="Collapse">×</button>
+        </div>
+        <div class="watchlist-body" id="watchlistBody">
+          <p class="muted-label" style="padding:10px">Loading…</p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Floating Bar Replay Controls -->
+    <div class="replay-bar" id="replayBar" hidden>
+      <button class="tb-btn" id="rpBackBtn" title="Step Back">⏮</button>
+      <button class="tb-btn active" id="rpPlayBtn">▶ Play</button>
+      <button class="tb-btn" id="rpStepBtn" title="Step Forward">⏭</button>
+      <select id="rpSpeedSel" class="tb-select" title="Replay Speed">
+        <option value="1">1x</option>
+        <option value="2" selected>2x</option>
+        <option value="5">5x</option>
+        <option value="10">10x</option>
+      </select>
+      <input type="range" id="rpSlider" min="20" max="100" value="50" />
+      <span class="rp-label" id="rpLabel">—</span>
+      <button class="tb-btn action-btn danger" id="rpExitBtn">Exit</button>
     </div>
 
     <!-- Shortcuts Footer -->
@@ -228,6 +240,7 @@
     </footer>
   </div>
 
+  <!-- Search 3,182 Symbols Modal -->
   <div class="sym-modal" id="symModal" hidden>
     <div class="sym-modal-card">
       <div class="sym-modal-head">
@@ -250,13 +263,14 @@
     </div>
   </div>
 
+  <!-- Update Data Modal -->
   <div class="sym-modal" id="updateModal" hidden>
     <div class="sym-modal-card">
       <div class="sym-modal-head">
         <strong>Check &amp; Update Market Data</strong>
         <button class="close-x" id="closeUpdateModalBtn" title="Close">×</button>
       </div>
-      <div class="sym-modal-status" id="updateModalStatus">Click below to compare your local DBs with the latest Hugging Face dataset.</div>
+      <div class="sym-modal-status" id="updateModalStatus">Click below to compare your local DBs with Hugging Face or sync latest from yfinance.</div>
       <div class="sym-progress-wrap" id="updateProgressWrap" hidden>
         <div class="sym-progress-bar"></div>
       </div>
@@ -269,6 +283,78 @@
     </div>
   </div>
 
-  <script src="app.js?v=13"></script>
+  <!-- Layouts Modal -->
+  <div class="sym-modal" id="layoutsModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Saved Chart Layouts</strong>
+        <button class="close-x" id="closeLayoutsBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <input type="text" id="layoutNameInput" placeholder="Layout name (e.g. My Scalping Setup)…" />
+        <button class="tb-btn active" id="saveLayoutBtn">Save Current</button>
+      </div>
+      <div class="sym-results" id="layoutsList"></div>
+    </div>
+  </div>
+
+  <!-- Quick Backtester Modal -->
+  <div class="sym-modal" id="backtestModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Quick Strategy Backtester</strong>
+        <button class="close-x" id="closeBtBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <select id="btStrategySel" class="tb-select" style="flex:1">
+          <option value="ema921">EMA 9 / 21 Crossover (Long-Only)</option>
+          <option value="rsi3070">RSI(14) Mean Reversion (&lt;30 Buy / &gt;70 Exit)</option>
+          <option value="orb925">09:25 Candle High Breakout (Intraday)</option>
+        </select>
+        <button class="tb-btn active" id="btRunBtn">Run</button>
+      </div>
+      <div style="padding:10px 14px;" id="btResults"></div>
+      <div style="padding:0 14px 12px;">
+        <canvas id="btEquityCanvas" width="590" height="120" style="width:100%;border-radius:6px;border:1px solid #1b2538;"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gap Up / Gap Down Scanner Modal -->
+  <div class="sym-modal" id="scannerModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Gap Up / Gap Down Scanner</strong>
+        <button class="close-x" id="closeScannerBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <input type="date" id="scannerDateInput" style="color-scheme:dark;" />
+        <button class="tb-btn active" id="runScannerBtn">Scan All</button>
+      </div>
+      <div class="sym-results" id="scannerResults"></div>
+    </div>
+  </div>
+
+  <!-- Price Alerts Modal -->
+  <div class="sym-modal" id="alertsModal" hidden>
+    <div class="sym-modal-card">
+      <div class="sym-modal-head">
+        <strong>Local Price Alerts (Active while ● Live is ON)</strong>
+        <button class="close-x" id="closeAlertsBtn">×</button>
+      </div>
+      <div class="sym-modal-search">
+        <select id="alertCondSel" class="tb-select">
+          <option value="above">Price ≥</option>
+          <option value="below">Price ≤</option>
+        </select>
+        <input type="number" step="0.05" id="alertPriceInput" placeholder="Target price (₹)" />
+        <button class="tb-btn active" id="addAlertBtn">Add Alert</button>
+      </div>
+      <div class="sym-results" id="alertsList"></div>
+    </div>
+  </div>
+
+  <script src="app.js?v=14"></script>
+  <script src="pro_features.js?v=1"></script>
 </body>
 </html>

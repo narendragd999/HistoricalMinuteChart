@@ -1,0 +1,536 @@
+/* Pro TradingView-style feature suite for HistoricalNSEData:
+ * - Collapsible Watchlist Sidebar (starts collapsed for max chart space)
+ * - Bar Replay Mode (rewind, play/pause, step, speed, scrubber)
+ * - Save / Load Chart Layouts (localStorage)
+ * - 1-Click PNG Screenshot Export
+ * - Quick Strategy Backtester (EMA 9/21, 09:25 Breakout, RSI 30/70 + equity curve)
+ * - Gap Up / Gap Down Scanner (/api/scanner)
+ * - Local Price Alerts (checked during Live polling)
+ */
+(() => {
+  "use strict";
+
+  const api = () => window.HNSE_CHART;
+  const lsGet = (k, d) => {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; }
+  };
+  const lsSet = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
+  };
+  const fmt = (n, d = 2) => n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // ================= 1. Collapsible Watchlist Sidebar =================
+  const wlDrawer = document.getElementById("watchlistDrawer");
+  const wlToggleBtn = document.getElementById("watchlistBtn");
+  const wlCloseBtn = document.getElementById("closeWatchlistBtn");
+  const wlList = document.getElementById("watchlistBody");
+
+  let favs = new Set(lsGet("hnse_favs", ["SENSEX", "NIFTY", "BANKNIFTY"]));
+
+  async function refreshWatchlist() {
+    if (!wlList) return;
+    wlList.innerHTML = `<div class="muted-label" style="padding:10px">Loading…</div>`;
+    try {
+      const res = await fetch("/api/symbols");
+      const data = await res.json();
+      const syms = data.symbols || [];
+      syms.sort((a, b) => (favs.has(b.symbol) ? 1 : 0) - (favs.has(a.symbol) ? 1 : 0) || (a.hasVolume ? 1 : 0) - (b.hasVolume ? 1 : 0));
+      const curSym = api()?.state.symbol;
+      wlList.innerHTML = syms.map((s) => {
+        const chg = s.latestClose && s.prevClose ? ((s.latestClose - s.prevClose) / s.prevClose) * 100 : null;
+        const cls = chg != null ? (chg >= 0 ? "up" : "down") : "";
+        const star = favs.has(s.symbol) ? "★" : "☆";
+        return `
+          <div class="wl-row${s.symbol === curSym ? " active" : ""}" data-sym="${s.symbol}">
+            <button class="wl-star${favs.has(s.symbol) ? " fav" : ""}" data-star="${s.symbol}" title="Favorite">${star}</button>
+            <div class="wl-main">
+              <div class="wl-sym">${s.label}</div>
+              <div class="wl-sub">${s.hasVolume ? "Stock" : "Index"} • ${s.maxDate || ""}</div>
+            </div>
+            <div class="wl-right">
+              <div class="wl-price">${fmt(s.latestClose)}</div>
+              <div class="wl-chg ${cls}">${chg != null ? (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" : "—"}</div>
+            </div>
+          </div>`;
+      }).join("");
+    } catch {
+      wlList.innerHTML = `<div class="muted-label" style="padding:10px">Failed to load watchlist.</div>`;
+    }
+  }
+
+  if (wlToggleBtn && wlDrawer) {
+    wlToggleBtn.addEventListener("click", () => {
+      const open = wlDrawer.classList.toggle("open");
+      wlToggleBtn.classList.toggle("active", open);
+      if (open) refreshWatchlist();
+      setTimeout(() => api()?.render(), 30);
+    });
+    if (wlCloseBtn) wlCloseBtn.addEventListener("click", () => {
+      wlDrawer.classList.remove("open");
+      wlToggleBtn.classList.remove("active");
+      setTimeout(() => api()?.render(), 30);
+    });
+    wlList.addEventListener("click", (e) => {
+      const starBtn = e.target.closest("[data-star]");
+      if (starBtn) {
+        e.stopPropagation();
+        const s = starBtn.dataset.star;
+        if (favs.has(s)) favs.delete(s); else favs.add(s);
+        lsSet("hnse_favs", Array.from(favs));
+        refreshWatchlist();
+        return;
+      }
+      const row = e.target.closest(".wl-row");
+      if (row && api()) {
+        api().switchSymbol(row.dataset.sym);
+        wlList.querySelectorAll(".wl-row").forEach((r) => r.classList.toggle("active", r === row));
+      }
+    });
+  }
+
+  // ================= 2. 1-Click Screenshot (PNG) =================
+  const shotBtn = document.getElementById("screenshotBtn");
+  if (shotBtn) {
+    shotBtn.addEventListener("click", () => {
+      const c = api();
+      if (!c) return;
+      const a = document.createElement("a");
+      a.download = `${c.state.symbol}_${c.state.tf}_${c.state.sessionDate || "chart"}.png`;
+      a.href = c.canvas.toDataURL("image/png");
+      a.click();
+      c.showToast("Screenshot saved as PNG");
+    });
+  }
+
+  // ================= 3. Bar Replay Mode =================
+  const replayBtn = document.getElementById("replayBtn");
+  const replayBar = document.getElementById("replayBar");
+  const rpPlayBtn = document.getElementById("rpPlayBtn");
+  const rpStepBtn = document.getElementById("rpStepBtn");
+  const rpBackBtn = document.getElementById("rpBackBtn");
+  const rpSpeedSel = document.getElementById("rpSpeedSel");
+  const rpSlider = document.getElementById("rpSlider");
+  const rpLabel = document.getElementById("rpLabel");
+  const rpExitBtn = document.getElementById("rpExitBtn");
+
+  let replayFullCandles = null;
+  let replayIdx = 0;
+  let replayTimer = null;
+
+  function applyReplaySlice() {
+    const c = api();
+    if (!c || !replayFullCandles) return;
+    const clamped = Math.max(20, Math.min(replayFullCandles.length, replayIdx));
+    replayIdx = clamped;
+    c.state.candles = replayFullCandles.slice(0, clamped);
+    c.recomputeIndicators();
+    const n = c.state.candles.length;
+    if (c.state.viewEnd < n - 2 || c.state.viewStart > n - 10) {
+      c.state.viewEnd = n + 3;
+      c.state.viewStart = Math.max(-0.5, n - 120);
+    } else if (n > c.state.viewEnd - 2) {
+      const shift = (n + 3) - c.state.viewEnd;
+      c.state.viewStart += shift;
+      c.state.viewEnd += shift;
+    }
+    rpSlider.value = String(clamped);
+    const last = c.state.candles[n - 1];
+    rpLabel.textContent = `${last ? last.ts : "—"} (${clamped}/${replayFullCandles.length})`;
+    c.render();
+  }
+
+  function stopReplayPlay() {
+    if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+    if (rpPlayBtn) rpPlayBtn.textContent = "▶ Play";
+  }
+
+  function exitReplay() {
+    stopReplayPlay();
+    if (replayFullCandles && api()) {
+      api().state.candles = replayFullCandles;
+      api().recomputeIndicators();
+      api().resetView();
+      api().render();
+    }
+    replayFullCandles = null;
+    if (replayBar) replayBar.hidden = true;
+    if (replayBtn) replayBtn.classList.remove("active");
+  }
+
+  if (replayBtn && replayBar) {
+    replayBtn.addEventListener("click", () => {
+      const c = api();
+      if (!c || c.state.candles.length < 30) {
+        c?.showToast("Need at least 30 candles for replay");
+        return;
+      }
+      if (replayFullCandles) { exitReplay(); return; }
+      replayFullCandles = [...c.state.candles];
+      const startAt = Math.max(25, replayFullCandles.length - Math.min(100, Math.floor(replayFullCandles.length * 0.25)));
+      replayIdx = startAt;
+      rpSlider.min = "20";
+      rpSlider.max = String(replayFullCandles.length);
+      replayBar.hidden = false;
+      replayBtn.classList.add("active");
+      applyReplaySlice();
+      c.showToast("Bar Replay ON — step or press Play");
+    });
+    rpPlayBtn.addEventListener("click", () => {
+      if (replayTimer) { stopReplayPlay(); return; }
+      const speed = Number(rpSpeedSel.value || 2);
+      const ms = Math.max(80, Math.floor(700 / speed));
+      rpPlayBtn.textContent = "⏸ Pause";
+      replayTimer = setInterval(() => {
+        if (!replayFullCandles || replayIdx >= replayFullCandles.length) {
+          stopReplayPlay();
+          return;
+        }
+        replayIdx += 1;
+        applyReplaySlice();
+      }, ms);
+    });
+    rpStepBtn.addEventListener("click", () => { replayIdx += 1; applyReplaySlice(); });
+    rpBackBtn.addEventListener("click", () => { replayIdx -= 1; applyReplaySlice(); });
+    rpSlider.addEventListener("input", () => { replayIdx = Number(rpSlider.value); applyReplaySlice(); });
+    rpSpeedSel.addEventListener("change", () => { if (replayTimer) { stopReplayPlay(); rpPlayBtn.click(); } });
+    rpExitBtn.addEventListener("click", exitReplay);
+  }
+
+  // ================= 4. Save / Load Chart Layouts =================
+  const layoutsBtn = document.getElementById("layoutsBtn");
+  const layoutsModal = document.getElementById("layoutsModal");
+  const closeLayoutsBtn = document.getElementById("closeLayoutsBtn");
+  const layoutNameInput = document.getElementById("layoutNameInput");
+  const saveLayoutBtn = document.getElementById("saveLayoutBtn");
+  const layoutsList = document.getElementById("layoutsList");
+
+  const DEFAULT_LAYOUTS = [
+    { name: "Intraday Scalping (5m)", tf: "5m", range: "3D", chartType: "candles", ov: { ema9: true, ema21: true, vwap: true, psych: true, orb: true, vol: true } },
+    { name: "Swing Trend (1D)", tf: "1d", range: "1Y", chartType: "candles", ov: { ema21: true, sma50: true, bb: true, rsi: true, macd: true } },
+    { name: "Supertrend + CPR", tf: "5m", range: "5D", chartType: "heikin", ov: { supertrend: true, cpr: true, vwap: true } },
+  ];
+
+  function getLayouts() {
+    const saved = lsGet("hnse_layouts", null);
+    return Array.isArray(saved) && saved.length ? saved : DEFAULT_LAYOUTS;
+  }
+
+  function renderLayouts() {
+    if (!layoutsList) return;
+    const list = getLayouts();
+    layoutsList.innerHTML = list.map((l, idx) => `
+      <div class="sym-row" data-lidx="${idx}">
+        <div class="sym-row-main">
+          <div class="sym-row-title">${l.name}</div>
+          <div class="sym-row-sub">TF: ${l.tf} • Duration: ${l.range} • ${l.chartType}</div>
+        </div>
+        <button class="c-btn danger" data-ldel="${idx}" title="Delete">×</button>
+      </div>
+    `).join("");
+  }
+
+  if (layoutsBtn && layoutsModal) {
+    layoutsBtn.addEventListener("click", () => { renderLayouts(); layoutsModal.hidden = false; });
+    closeLayoutsBtn.addEventListener("click", () => { layoutsModal.hidden = true; });
+    layoutsModal.addEventListener("click", (e) => { if (e.target === layoutsModal) layoutsModal.hidden = true; });
+
+    saveLayoutBtn.addEventListener("click", () => {
+      const c = api();
+      const name = (layoutNameInput.value || "").trim();
+      if (!name || !c) return;
+      const list = getLayouts();
+      list.unshift({
+        name,
+        tf: c.state.tf,
+        range: c.state.range,
+        chartType: c.state.chartType,
+        ov: { ...c.state.ov },
+      });
+      lsSet("hnse_layouts", list);
+      layoutNameInput.value = "";
+      renderLayouts();
+      c.showToast(`Saved layout "${name}"`);
+    });
+
+    layoutsList.addEventListener("click", (e) => {
+      const del = e.target.closest("[data-ldel]");
+      if (del) {
+        e.stopPropagation();
+        const list = getLayouts();
+        list.splice(Number(del.dataset.ldel), 1);
+        lsSet("hnse_layouts", list);
+        renderLayouts();
+        return;
+      }
+      const row = e.target.closest("[data-lidx]");
+      if (!row || !api()) return;
+      const l = getLayouts()[Number(row.dataset.lidx)];
+      if (!l) return;
+      const c = api();
+      c.state.tf = l.tf;
+      c.state.range = l.range;
+      c.state.chartType = l.chartType;
+      const ctSel = document.getElementById("chartTypeSelect");
+      if (ctSel) ctSel.value = l.chartType;
+      Object.keys(c.state.ov).forEach((k) => { c.state.ov[k] = Boolean(l.ov && l.ov[k]); });
+      Object.entries(c.ovMap).forEach(([elId, key]) => {
+        const el = document.getElementById(elId);
+        if (el) el.checked = Boolean(c.state.ov[key]);
+      });
+      const psychBtn = document.getElementById("psychBtn");
+      if (psychBtn) {
+        psychBtn.classList.toggle("on", c.state.ov.psych);
+        psychBtn.textContent = c.state.ov.psych ? "Psych Levels: ON" : "Psych Levels: OFF";
+      }
+      c.syncToolbarActive();
+      c.loadData(true);
+      layoutsModal.hidden = true;
+      c.showToast(`Loaded "${l.name}"`);
+    });
+  }
+
+  // ================= 5. Quick Strategy Backtester =================
+  const btBtn = document.getElementById("backtestBtn");
+  const btModal = document.getElementById("backtestModal");
+  const closeBtBtn = document.getElementById("closeBtBtn");
+  const btStrategySel = document.getElementById("btStrategySel");
+  const btRunBtn = document.getElementById("btRunBtn");
+  const btResults = document.getElementById("btResults");
+  const btCanvas = document.getElementById("btEquityCanvas");
+
+  function runBacktest() {
+    const c = api();
+    if (!c || c.state.candles.length < 30) {
+      btResults.innerHTML = `<p class="muted-label">Need at least 30 candles loaded.</p>`;
+      return;
+    }
+    const candles = c.state.candles;
+    const strat = btStrategySel.value;
+    let pos = 0; // 0 = flat, 1 = long
+    let entry = 0;
+    let equity = 100;
+    let peak = 100;
+    let maxDD = 0;
+    const eqCurve = [100];
+    const trades = [];
+
+    for (let i = 22; i < candles.length; i++) {
+      const px = candles[i].close;
+      let buySig = false;
+      let sellSig = false;
+
+      if (strat === "ema921") {
+        const a0 = c.state.ema9[i - 1], b0 = c.state.ema21[i - 1];
+        const a1 = c.state.ema9[i], b1 = c.state.ema21[i];
+        if (a0 != null && b0 != null && a1 != null && b1 != null) {
+          buySig = a0 <= b0 && a1 > b1;
+          sellSig = a0 >= b0 && a1 < b1;
+        }
+      } else if (strat === "rsi3070") {
+        const r = c.state.rsi14[i];
+        if (r != null) {
+          buySig = r < 30;
+          sellSig = r > 70;
+        }
+      } else if (strat === "orb925") {
+        const cd = candles[i];
+        if (cd.time === "09:25") {
+          const ref = cd.high;
+          if (i + 1 < candles.length && candles[i + 1].close > ref) buySig = true;
+        }
+        if (cd.time >= "15:15") sellSig = true;
+      }
+
+      if (pos === 0 && buySig) {
+        pos = 1;
+        entry = px;
+      } else if (pos === 1 && sellSig) {
+        const ret = ((px - entry) / entry) * 100;
+        trades.push(ret);
+        equity *= (1 + ret / 100);
+        if (equity > peak) peak = equity;
+        const dd = ((peak - equity) / peak) * 100;
+        if (dd > maxDD) maxDD = dd;
+        pos = 0;
+      }
+      eqCurve.push(equity);
+    }
+
+    const wins = trades.filter((t) => t > 0);
+    const losses = trades.filter((t) => t <= 0);
+    const grossWin = wins.reduce((s, v) => s + v, 0);
+    const grossLoss = Math.abs(losses.reduce((s, v) => s + v, 0));
+    const pf = grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? Infinity : 0;
+    const totalRet = equity - 100;
+    const winRate = trades.length ? (wins.length / trades.length) * 100 : 0;
+
+    btResults.innerHTML = `
+      <div class="stat-grid">
+        <div class="stat-card"><div class="stat-label">Total Return</div><div class="stat-val ${totalRet >= 0 ? "up" : "down"}">${totalRet >= 0 ? "+" : ""}${totalRet.toFixed(2)}%</div></div>
+        <div class="stat-card"><div class="stat-label">Win Rate</div><div class="stat-val">${winRate.toFixed(1)}%</div><div class="stat-sub">${wins.length}W / ${losses.length}L</div></div>
+        <div class="stat-card"><div class="stat-label">Trades</div><div class="stat-val">${trades.length}</div><div class="stat-sub">${c.state.tf} • ${candles.length.toLocaleString()} bars</div></div>
+        <div class="stat-card"><div class="stat-label">Profit Factor</div><div class="stat-val">${Number.isFinite(pf) ? pf.toFixed(2) : "∞"}</div></div>
+        <div class="stat-card"><div class="stat-label">Max Drawdown</div><div class="stat-val down">-${maxDD.toFixed(2)}%</div></div>
+        <div class="stat-card"><div class="stat-label">Symbol</div><div class="stat-val">${c.state.symbol}</div></div>
+      </div>
+    `;
+
+    // Draw equity curve
+    if (btCanvas) {
+      const ctx = btCanvas.getContext("2d");
+      const w = btCanvas.width, h = btCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#090e17";
+      ctx.fillRect(0, 0, w, h);
+      let lo = Math.min(...eqCurve), hi = Math.max(...eqCurve);
+      if (hi === lo) { lo -= 1; hi += 1; }
+      const step = Math.max(1, Math.floor(eqCurve.length / w));
+      ctx.strokeStyle = totalRet >= 0 ? "#4ade80" : "#f87171";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let i = 0; i < eqCurve.length; i += step) {
+        const x = (i / (eqCurve.length - 1)) * (w - 16) + 8;
+        const y = h - 10 - ((eqCurve[i] - lo) / (hi - lo)) * (h - 20);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  if (btBtn && btModal) {
+    btBtn.addEventListener("click", () => { btModal.hidden = false; runBacktest(); });
+    closeBtBtn.addEventListener("click", () => { btModal.hidden = true; });
+    btModal.addEventListener("click", (e) => { if (e.target === btModal) btModal.hidden = true; });
+    btRunBtn.addEventListener("click", runBacktest);
+  }
+
+  // ================= 6. Gap Up / Gap Down Scanner =================
+  const scanBtn = document.getElementById("scannerBtn");
+  const scanModal = document.getElementById("scannerModal");
+  const closeScanBtn = document.getElementById("closeScannerBtn");
+  const scanDateInput = document.getElementById("scannerDateInput");
+  const runScanBtn = document.getElementById("runScannerBtn");
+  const scanResults = document.getElementById("scannerResults");
+
+  async function runScanner() {
+    if (!scanResults) return;
+    const d = scanDateInput.value || api()?.state.sessionDate || "";
+    scanResults.innerHTML = `<div class="muted-label" style="padding:10px">Scanning all symbols…</div>`;
+    try {
+      const res = await fetch(`/api/scanner?date=${encodeURIComponent(d)}`);
+      const data = await res.json();
+      scanDateInput.value = data.date || d;
+      const rows = data.results || [];
+      scanResults.innerHTML = rows.map((r) => `
+        <div class="sym-row" data-scan-sym="${r.symbol}">
+          <div class="sym-row-main">
+            <div class="sym-row-title">${r.label} <span style="color:#64748b;font-weight:500">${r.date}</span></div>
+            <div class="sym-row-sub">O:${fmt(r.open)} H:${fmt(r.high)} L:${fmt(r.low)} C:${fmt(r.close)}</div>
+          </div>
+          <div style="text-align:right;font-family:ui-monospace,monospace;font-size:11px">
+            <div class="${r.gapPct >= 0 ? "up" : "down"}" style="font-weight:700">Gap ${r.gapPct >= 0 ? "+" : ""}${r.gapPct.toFixed(2)}%</div>
+            <div style="color:#94a3b8">Day ${r.dayPct >= 0 ? "+" : ""}${r.dayPct.toFixed(2)}%</div>
+          </div>
+        </div>
+      `).join("");
+    } catch {
+      scanResults.innerHTML = `<div class="muted-label" style="padding:10px">Scan failed.</div>`;
+    }
+  }
+
+  if (scanBtn && scanModal) {
+    scanBtn.addEventListener("click", () => {
+      if (!scanDateInput.value && api()?.state.sessionDate) scanDateInput.value = api().state.sessionDate;
+      scanModal.hidden = false;
+      runScanner();
+    });
+    closeScanBtn.addEventListener("click", () => { scanModal.hidden = true; });
+    scanModal.addEventListener("click", (e) => { if (e.target === scanModal) scanModal.hidden = true; });
+    runScanBtn.addEventListener("click", runScanner);
+    scanResults.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-scan-sym]");
+      if (row && api()) {
+        api().switchSymbol(row.dataset.scanSym);
+        scanModal.hidden = true;
+      }
+    });
+  }
+
+  // ================= 7. Local Price Alerts =================
+  const alertBtn = document.getElementById("alertsBtn");
+  const alertModal = document.getElementById("alertsModal");
+  const closeAlertBtn = document.getElementById("closeAlertsBtn");
+  const alertCondSel = document.getElementById("alertCondSel");
+  const alertPriceInput = document.getElementById("alertPriceInput");
+  const addAlertBtn = document.getElementById("addAlertBtn");
+  const alertsList = document.getElementById("alertsList");
+
+  function renderAlerts() {
+    if (!alertsList) return;
+    const list = lsGet("hnse_alerts", []);
+    if (!list.length) {
+      alertsList.innerHTML = `<div class="muted-label" style="padding:10px">No active alerts. Add one above and enable <strong>● Live</strong>.</div>`;
+      return;
+    }
+    alertsList.innerHTML = list.map((a, i) => `
+      <div class="sym-row" style="cursor:default">
+        <div class="sym-row-main">
+          <div class="sym-row-title">${a.symbol} ${a.cond === "above" ? "≥" : "≤"} ₹${fmt(a.price)}</div>
+          <div class="sym-row-sub">${a.triggered ? "Triggered!" : "Watching while Live is ON"}</div>
+        </div>
+        <button class="c-btn danger" data-adel="${i}">×</button>
+      </div>
+    `).join("");
+  }
+
+  window.HNSE_CHECK_ALERTS = (sym, price) => {
+    const list = lsGet("hnse_alerts", []);
+    let changed = false;
+    for (const a of list) {
+      if (a.triggered || a.symbol !== sym) continue;
+      if ((a.cond === "above" && price >= a.price) || (a.cond === "below" && price <= a.price)) {
+        a.triggered = true;
+        changed = true;
+        api()?.showToast(`🔔 ALERT: ${sym} hit ₹${fmt(price)} (${a.cond} ${a.price})`);
+        if ("Notification" in window && Notification.permission === "granted") {
+          new Notification(`Price Alert: ${sym}`, { body: `Current: ₹${fmt(price)} (${a.cond} ₹${fmt(a.price)})` });
+        }
+      }
+    }
+    if (changed) { lsSet("hnse_alerts", list); renderAlerts(); }
+  };
+
+  if (alertBtn && alertModal) {
+    alertBtn.addEventListener("click", () => {
+      const c = api();
+      if (c && c.state.candles.length && !alertPriceInput.value) {
+        alertPriceInput.value = c.state.candles[c.state.candles.length - 1].close.toFixed(2);
+      }
+      renderAlerts();
+      alertModal.hidden = false;
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+    });
+    closeAlertBtn.addEventListener("click", () => { alertModal.hidden = true; });
+    alertModal.addEventListener("click", (e) => { if (e.target === alertModal) alertModal.hidden = true; });
+    addAlertBtn.addEventListener("click", () => {
+      const c = api();
+      const pr = Number(alertPriceInput.value);
+      if (!c || !Number.isFinite(pr) || pr <= 0) return;
+      const list = lsGet("hnse_alerts", []);
+      list.unshift({ symbol: c.state.symbol, cond: alertCondSel.value, price: pr, triggered: false });
+      lsSet("hnse_alerts", list);
+      renderAlerts();
+      c.showToast(`Alert set: ${c.state.symbol} ${alertCondSel.value} ₹${fmt(pr)}`);
+    });
+    alertsList.addEventListener("click", (e) => {
+      const del = e.target.closest("[data-adel]");
+      if (!del) return;
+      const list = lsGet("hnse_alerts", []);
+      list.splice(Number(del.dataset.adel), 1);
+      lsSet("hnse_alerts", list);
+      renderAlerts();
+    });
+  }
+})();
