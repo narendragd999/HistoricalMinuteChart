@@ -2104,8 +2104,8 @@
     loadData(true);
   });
 
-  document.getElementById("zoomInBtn").addEventListener("click", () => zoomBy(0.75, 0.5));
-  document.getElementById("zoomOutBtn").addEventListener("click", () => zoomBy(1.33, 0.5));
+  document.getElementById("zoomInBtn")?.addEventListener("click", () => zoomBy(0.75, 0.5));
+  document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomBy(1.33, 0.5));
   document.getElementById("resetViewBtn").addEventListener("click", () => {
     resetView();
     render();

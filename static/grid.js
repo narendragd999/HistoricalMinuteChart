@@ -137,8 +137,6 @@
             <option value="line">Line</option>
             <option value="area">Area</option>
           </select>
-          <button class="c-btn" data-act="zin" title="Zoom In">+</button>
-          <button class="c-btn" data-act="zout" title="Zoom Out">−</button>
           <button class="c-btn" data-act="save" title="Save drawings for this symbol">Save</button>
           <button class="c-btn danger" data-act="cleard" title="Clear drawings for this symbol">Del</button>
           <button class="c-btn active-soft" data-act="auto" title="Auto Y-Scale">Auto</button>
@@ -850,7 +848,7 @@
       drawPanel(p);
     });
 
-    p.card.querySelector('[data-act="zin"]').addEventListener("click", () => {
+    p.card.querySelector('[data-act="zin"]')?.addEventListener("click", () => {
       const span = p.viewEnd - p.viewStart;
       const mid = (p.viewStart + p.viewEnd) / 2;
       const next = Math.max(12, span * 0.75);
@@ -858,7 +856,7 @@
       p.viewEnd = mid + next / 2;
       drawPanel(p);
     });
-    p.card.querySelector('[data-act="zout"]').addEventListener("click", () => {
+    p.card.querySelector('[data-act="zout"]')?.addEventListener("click", () => {
       const span = p.viewEnd - p.viewStart;
       const mid = (p.viewStart + p.viewEnd) / 2;
       const next = Math.min(p.candles.length * 1.3, span * 1.33);
