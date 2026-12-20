@@ -479,6 +479,8 @@
     endDateInput.min = m.minDate;
     endDateInput.max = m.maxDate;
     if (!state.endDate) endDateInput.value = m.maxDate;
+    const gt = document.getElementById("goToDateInput");
+    if (gt) { gt.min = m.minDate; gt.max = m.maxDate; }
   }
 
   async function loadDrawings(sym) {
@@ -2103,6 +2105,33 @@
     state.endDate = endDateInput.value;
     loadData(true);
   });
+
+  const goToDateInput = document.getElementById("goToDateInput");
+  if (goToDateInput) {
+    goToDateInput.addEventListener("change", async () => {
+      const target = goToDateInput.value;
+      if (!target || !state.candles.length) return;
+      // If target is outside loaded range, widen to Max so user can jump anywhere cleanly
+      const firstD = state.candles[0].date;
+      const lastD = state.candles[state.candles.length - 1].date;
+      if (target < firstD || target > lastD) {
+        state.range = "Max";
+        if (target > lastD) state.endDate = target;
+        syncToolbarActive();
+        await loadData(false);
+      }
+      // Find first candle >= target date
+      let idx = state.candles.findIndex((c) => c.date >= target);
+      if (idx < 0) idx = state.candles.length - 1;
+      const half = Math.max(40, Math.min(110, (state.viewEnd - state.viewStart) / 2));
+      state.viewStart = idx - half * 0.4;
+      state.viewEnd = idx + half * 1.6;
+      state.yZoom = 1.0;
+      state.yPan = 0.0;
+      render();
+      showToast(`Jumped to ${state.candles[idx].date}`);
+    });
+  }
 
   document.getElementById("zoomInBtn")?.addEventListener("click", () => zoomBy(0.75, 0.5));
   document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomBy(1.33, 0.5));
