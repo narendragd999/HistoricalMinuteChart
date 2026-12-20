@@ -1,36 +1,51 @@
 # HistoricalMinuteChart (`HistoricalNSEData`)
 
-Standalone TradingView-style dark-theme multi-timeframe chart & analysis app for Indian NSE indices, ETFs, and stocks powered by **`xxparthparekhxx/indian-stock-market-minute-data`** on Hugging Face (`2022-01-03` → `2026-11-13`, IST timezone).
+A private, TradingView-inspired multi-timeframe chart & market analysis terminal for Indian indices, ETFs, and stocks.
 
-> **Note:** Database files (`*.db`) are excluded via `.gitignore`. All data is downloaded on demand directly from Hugging Face via DuckDB — no API key required.
+> **Proprietary License:** See [LICENSE](LICENSE). All database files (`*.db`), `.env`, `data/registry.json`, `data/drawings_*.json`, and `data/settings.json` are excluded via `.gitignore`.
+
+## Data Sources
+- **Historical NSE data (`2022-01-03` → latest HF refresh, IST):** Streamed on demand from [`xxparthparekhxx/indian-stock-market-minute-data`](https://huggingface.co/datasets/xxparthparekhxx/indian-stock-market-minute-data) via DuckDB — **no API key required**, no 13.7 GB full download needed.
+- **Recent / Live Updates (`yfinance`):** `fetch_yf.py` incrementally merges recent `1d`, `5m` (plus `15m`/`30m`/`1h`), and `1m` candles into local SQLite DBs — including **BSE `SENSEX` (`^BSESN`)** with automatic closing-auction (`15:10–15:29`) spike cleaning.
+- **Daily Auto-Sync:** `server.py` runs a thread-safe background job once every weekday (**Mon–Fri after `15:45 IST`**) whenever running.
+- **Optional NSE Option Chain (`Options`):** Strictly manual-refresh viewer with 5-minute caching, 5-second global cooldown, and graceful error handling (no bypass attempts). *Note: NSE's public option-chain endpoint may return 403/404 or throttle; for guaranteed live OI/Greeks, use an official broker API.*
 
 ## Quick Start (Fresh Clone)
 ```powershell
 git clone https://github.com/narendragd999/HistoricalMinuteChart.git
 cd HistoricalMinuteChart
 
-pip install duckdb
+pip install duckdb yfinance
+
+# Optional: enable PIN lock by creating .env
+echo APP_PIN=1254 > .env
 
 # Download default 4 NSE indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY)
 python fetch_hf.py
 
-# Start the local web server
+# Top up recent candles to today via Yahoo Finance
+python fetch_yf.py
+
+# Start the server
 python server.py
 ```
-Then open:
+Open:
 - **Single Chart:** http://127.0.0.1:8060
 - **Multi-Chart Grid (2×2):** http://127.0.0.1:8060/grid.html
 
 ## Add Any NSE Stock / ETF / Index
-Either click the centered **`Search NSE Stocks & Indices (3,182)…`** bar (`Ctrl+K` / `/`) in the UI, or run:
-```powershell
-python fetch_hf.py --symbols RELIANCE HDFCBANK ICICIBANK INFY TCS
-```
+- Press **`Ctrl+K`** (or `/`) in the UI, search all **3,182 NSE symbols** (`↑`/`↓` + `Enter`), and click to fetch on demand with an animated progress bar.
+- Or run from terminal:
+  ```powershell
+  python fetch_hf.py --symbols RELIANCE HDFCBANK ICICIBANK INFY NTPC
+  python fetch_yf.py --symbols RELIANCE HDFCBANK ICICIBANK INFY NTPC
+  ```
 
 ## Features
-- Default **`5m`** timeframe & **`Max`** duration with compact `Timeframe` & `Duration` dropdowns
+- **TradingView-Style UI:** Soft **Light / Dark Theme**, collapsible **`☰ Menu ▾`** header, **`Indicators (12) ▾`** dropdown, scrollable toolbars, **`Go to`** date jumper, **`End Date`** window filter, **`09:25`** reference line, **`Psych Levels: OFF/ON`**, and **Fullscreen (`⛶`)**
 - **Chart Styles:** Candles, Hollow Candles, **Heikin-Ashi**, **OHLC Bars**, Line, Area
-- **Indicators & Overlays:** `EMA 9`, `EMA 21`, `SMA 50`, `VWAP*`, **Bollinger Bands (`BB 20`)**, `S/R Levels`, `RSI 14`, real **Volume** histogram (stocks/ETFs), **`Psych Levels: OFF/ON`**, **`09:25` reference line**, visible `H`/`L` markers, `Prev Close` line
-- **Search 3,182 NSE Symbols:** Centered action bar (`Ctrl+K`), `↑`/`↓` arrow navigation + `Enter`, animated download progress bar with elapsed timer, dark custom scrollbars
-- **Multi-Chart Grid (`Multi-Chart`):** 2-per-row synchronized grid for Indices & Stocks with shared date picker, synced crosshair, and `09:25` reference line
-- **Compare Mode** (rebased to `0%` at the left edge), drawing tools (`Save`/`Del` per symbol), and **`Stats`** analytics drawer
+- **Indicators & Overlays:** `EMA 9`, `EMA 21`, `SMA 50`, `VWAP*`, **Bollinger Bands (20)**, **Supertrend (10, 3)**, **CPR / Pivots**, **ORB (15m)**, **S/R Levels**, **RSI (14)**, **MACD (12, 26, 9)**, real **Volume** histogram (stocks/ETFs)
+- **Drawing Tools (Single Chart & Multi-Chart Grid):** Crosshair (`C/1`), Range Measure w/ Dates below box (`M/2`), Trendline (`T/3`), H-Line (`H/4`), Rect (`R/5`), Fib (`F/6`), V-Line (`V/7`), Extended Ray (`E/8`), Long/Short R:R 1:2 (`L/9`), Text Note (`N/0`), Undo (`Z/Ctrl+Z`), Delete (`X/Del`), Save (`Ctrl+S`)
+- **Bottom Action Bar:** **Bar Replay**, **Layouts**, **Quick Backtester**, **Gap Scanner**, **Multi-Symbol Price Alerts** (with **Telegram** forwarding via `⚙ Settings`), **Multi-Symbol Paper Trading & Trade Journal**, **NSE Option Chain**, **Collapsible Watchlist** (with search & ★ favorites), **PNG Screenshot**, and **`? Help`** shortcuts popup
+- **Multi-Chart Grid (`G`):** 2-per-row synchronized grid with per-card symbol picker, synced crosshair, `09:25` reference line, `Psych Levels`, drawing tools, and keyboard shortcuts
+- **Security:** Optional `APP_PIN` lock screen (`HttpOnly; SameSite=Lax` session cookie) & local-only gitignored `data/settings.json` for Telegram credentials
