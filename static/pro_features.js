@@ -685,4 +685,24 @@
     });
     syncIndBadge();
   }
+  // ================= 11. Light / Dark Theme Toggle =================
+  const themeToggleBtn = document.getElementById("themeToggleBtn");
+  function applyTheme(theme) {
+    if (theme === "light") {
+      document.documentElement.dataset.theme = "light";
+      if (themeToggleBtn) { themeToggleBtn.textContent = "☾"; themeToggleBtn.title = "Switch to Dark Theme"; }
+    } else {
+      delete document.documentElement.dataset.theme;
+      if (themeToggleBtn) { themeToggleBtn.textContent = "☀"; themeToggleBtn.title = "Switch to Light Theme"; }
+    }
+    lsSet("hnse_theme", theme);
+    api()?.render();
+  }
+  applyTheme(lsGet("hnse_theme", "dark"));
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      applyTheme(next);
+    });
+  }
 })();

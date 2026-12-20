@@ -850,8 +850,9 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Background
-    ctx.fillStyle = "#0b1019";
+    // Background (adapts cleanly to Light / Dark theme)
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.fillStyle = isLight ? "#ffffff" : "#0b1019";
     ctx.fillRect(0, 0, w, h);
 
     if (!state.candles.length) {
@@ -875,14 +876,14 @@
       const t = i / yTicks;
       const val = yMin + t * (yMax - yMin);
       const y = Math.round(priceToY(val, yMin, yMax, plotH)) + 0.5;
-      ctx.strokeStyle = "#141d2c";
+      ctx.strokeStyle = isLight ? "#e2e8f0" : "#141d2c";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(MARGIN.left, y);
       ctx.lineTo(MARGIN.left + plotW, y);
       ctx.stroke();
 
-      ctx.fillStyle = "#8293ae";
+      ctx.fillStyle = isLight ? "#475569" : "#8293ae";
       const label = state.compareMode ? `${val >= 0 ? "+" : ""}${val.toFixed(2)}%` : val.toFixed(2);
       ctx.fillText(label, MARGIN.left + plotW + 8, y);
     }

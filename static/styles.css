@@ -1220,3 +1220,100 @@ html, body {
   border-color: #fff;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
+
+/* Light Theme (TradingView-inspired crisp daylight palette) */
+[data-theme="light"] {
+  --bg-shell: #f1f5f9;
+  --bg-panel: #ffffff;
+  --bg-chart: #ffffff;
+  --bg-btn: #f8fafc;
+  --bg-btn-hover: #e2e8f0;
+  --border: #cbd5e1;
+  --border-soft: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+}
+
+[data-theme="light"] .symbol-title,
+[data-theme="light"] .kv strong,
+[data-theme="light"] .sym-row-title,
+[data-theme="light"] .wl-sym,
+[data-theme="light"] .wl-price {
+  color: #0f172a;
+}
+
+[data-theme="light"] .pill-badge,
+[data-theme="light"] .date-picker-wrap,
+[data-theme="light"] .action-search-bar,
+[data-theme="light"] .ref-inline input[type="text"],
+[data-theme="light"] .draw-toolbar,
+[data-theme="light"] .stats-drawer,
+[data-theme="light"] .bottom-action-bar,
+[data-theme="light"] .sym-modal-card,
+[data-theme="light"] .ind-dd-menu,
+[data-theme="light"] .replay-bar {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="light"] .tb-btn,
+[data-theme="light"] .hdr-btn,
+[data-theme="light"] .tb-select {
+  color: #1e293b;
+}
+
+[data-theme="light"] .tb-btn.active,
+[data-theme="light"] .hdr-btn.active,
+[data-theme="light"] .tb-btn.ref-draw-btn {
+  color: #ffffff;
+}
+
+[data-theme="light"] .tb-btn.active-soft {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+[data-theme="light"] .ohlc-legend {
+  background: rgba(255, 255, 255, 0.88);
+  color: #334155;
+  border: 1px solid #e2e8f0;
+}
+
+[data-theme="light"] .sym-row,
+[data-theme="light"] .wl-row,
+[data-theme="light"] .stat-card,
+[data-theme="light"] .mover-row {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+[data-theme="light"] .sym-row:hover,
+[data-theme="light"] .wl-row:hover,
+[data-theme="light"] .ind-dd-item:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+[data-theme="light"] .ind-dd-item {
+  color: #1e293b;
+}
+
+[data-theme="light"] .sym-modal-search input,
+[data-theme="light"] #wlSearchInput,
+[data-theme="light"] .asb-kbd,
+[data-theme="light"] .sym-modal-status {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+[data-theme="light"] .date-picker-wrap input[type="date"] {
+  color: #0f172a;
+  color-scheme: light;
+}
+
+[data-theme="light"] ::-webkit-scrollbar-track { background: #f1f5f9; }
+[data-theme="light"] ::-webkit-scrollbar-thumb { background: #94a3b8; }
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #64748b; }
