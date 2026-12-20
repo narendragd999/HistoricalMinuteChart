@@ -850,9 +850,9 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Background (adapts cleanly to Light / Dark theme)
+    // Background (adapts cleanly to soft low-glare Light / Dark theme)
     const isLight = document.documentElement.dataset.theme === "light";
-    ctx.fillStyle = isLight ? "#ffffff" : "#0b1019";
+    ctx.fillStyle = isLight ? "#fafbfc" : "#0b1019";
     ctx.fillRect(0, 0, w, h);
 
     if (!state.candles.length) {
@@ -906,7 +906,7 @@
           const x = Math.round(idxToX(i, plotW)) + 0.5;
           ctx.save();
           ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = "#223047";
+          ctx.strokeStyle = isLight ? "#e2e6ee" : "#223047";
           ctx.beginPath();
           ctx.moveTo(x, MARGIN.top);
           ctx.lineTo(x, MARGIN.top + plotH);
@@ -1276,13 +1276,13 @@
     if (state.hoverIdx >= 0 && state.hoverIdx < state.candles.length && state.hoverY >= MARGIN.top && state.hoverY <= MARGIN.top + plotH) {
       const p = yToPrice(state.hoverY, yMin, yMax, plotH);
       const pText = state.compareMode ? `${p >= 0 ? "+" : ""}${p.toFixed(2)}%` : p.toFixed(2);
-      drawAxisPill(MARGIN.left + plotW + 2, state.hoverY, pText, isLight ? "#131722" : "#2563eb", "#ffffff");
+      drawAxisPill(MARGIN.left + plotW + 2, state.hoverY, pText, isLight ? "#475569" : "#2563eb", "#ffffff");
 
       const c = state.candles[state.hoverIdx];
       const tLabel = intraday ? `${formatShortDate(c.date)} • ${c.time}` : c.date;
       const tx = Math.max(MARGIN.left + 64, Math.min(MARGIN.left + plotW - 64, idxToX(state.hoverIdx, plotW)));
       const ty = axisBottomY + 13;
-      drawTimePill(tx, ty, tLabel);
+      drawTimePill(tx, ty, tLabel, isLight);
     }
 
     updateOhlcLegend();
@@ -1634,18 +1634,18 @@
     ctx.fillText(text, x + pw / 2, y);
   }
 
-  function drawTimePill(x, y, text) {
+  function drawTimePill(x, y, text, isLight = false) {
     ctx.font = "bold 11px ui-monospace, monospace";
     const tw = ctx.measureText(text).width + 14;
     const ph = 18;
-    ctx.fillStyle = "#1e293b";
-    ctx.strokeStyle = "#334155";
+    ctx.fillStyle = isLight ? "#475569" : "#1e293b";
+    ctx.strokeStyle = isLight ? "#475569" : "#334155";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(x - tw / 2, y - ph / 2, tw, ph, 4);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = "#f1f5f9";
+    ctx.fillStyle = "#f8fafc";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(text, x, y);

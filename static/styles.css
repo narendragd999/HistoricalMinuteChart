@@ -1221,16 +1221,16 @@ html, body {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
-/* Light Theme (Authentic TradingView Daylight Palette) */
+/* Light Theme (Soft Low-Glare TradingView Daylight Palette) */
 [data-theme="light"] {
-  --bg-shell: #e8ecf4;
-  --bg-panel: #ffffff;
-  --bg-chart: #ffffff;
-  --bg-btn: #ffffff;
-  --bg-btn-hover: #f0f3fa;
-  --border: #e0e3eb;
-  --border-soft: #e0e3eb;
-  --text: #131722;
+  --bg-shell: #eef1f6;
+  --bg-panel: #f8f9fb;
+  --bg-chart: #fafbfc;
+  --bg-btn: transparent;
+  --bg-btn-hover: #eaedf3;
+  --border: #e5e8ef;
+  --border-soft: #eaedf3;
+  --text: #2a2e39;
   --text-muted: #787b86;
 }
 
@@ -1239,20 +1239,31 @@ html, body {
 [data-theme="light"] .sym-row-title,
 [data-theme="light"] .wl-sym,
 [data-theme="light"] .wl-price {
-  color: #131722;
+  color: #2a2e39;
 }
 
 [data-theme="light"] .top-header,
 [data-theme="light"] .toolbar-row,
 [data-theme="light"] .info-row {
-  background: #ffffff;
+  background: #f8f9fb;
   border-radius: 6px;
   padding: 5px 8px;
-  border: 1px solid #e0e3eb;
+  border: 1px solid #e5e8ef;
+}
+
+[data-theme="light"] .tb-btn.action-btn.danger {
+  color: #b91c1c;
+  border-color: #f1d4d4;
+}
+
+[data-theme="light"] .tb-btn.action-btn.danger:hover {
+  background: #fef2f2;
+  color: #991b1b;
 }
 
 [data-theme="light"] .chart-stage {
-  border-color: #e0e3eb;
+  background: #fafbfc;
+  border-color: #e5e8ef;
   border-radius: 6px;
 }
 
