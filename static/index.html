@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -117,19 +117,26 @@
         <span class="chg-pill" id="changeVal">—</span>
         <span class="muted-meta" id="barCountVal"></span>
       </div>
-      <div class="overlay-toggles">
-        <label class="ov-chk"><input type="checkbox" id="ovEma9" /><span class="swatch sw-ema9"></span>EMA 9</label>
-        <label class="ov-chk"><input type="checkbox" id="ovEma21" /><span class="swatch sw-ema21"></span>EMA 21</label>
-        <label class="ov-chk"><input type="checkbox" id="ovSma50" /><span class="swatch sw-sma50"></span>SMA 50</label>
-        <label class="ov-chk" title="Intraday typical-price running average"><input type="checkbox" id="ovVwap" /><span class="swatch sw-vwap"></span>VWAP*</label>
-        <label class="ov-chk" title="Bollinger Bands (20, 2σ) (B)"><input type="checkbox" id="ovBb" /><span class="swatch sw-bb"></span>BB 20</label>
-        <label class="ov-chk" title="Supertrend (10, 3)"><input type="checkbox" id="ovSupertrend" /><span class="swatch sw-st"></span>ST</label>
-        <label class="ov-chk" title="Central Pivot Range &amp; Classic Pivots"><input type="checkbox" id="ovCpr" /><span class="swatch sw-cpr"></span>CPR</label>
-        <label class="ov-chk" title="Opening Range Breakout (09:15–09:30)"><input type="checkbox" id="ovOrb" /><span class="swatch sw-orb"></span>ORB</label>
-        <label class="ov-chk" title="Support &amp; Resistance Levels (S)"><input type="checkbox" id="ovSr" /><span class="swatch sw-sr"></span>S/R</label>
-        <label class="ov-chk"><input type="checkbox" id="ovRsi" /><span class="swatch sw-rsi"></span>RSI</label>
-        <label class="ov-chk" title="MACD (12, 26, 9)"><input type="checkbox" id="ovMacd" /><span class="swatch sw-macd"></span>MACD</label>
-        <label class="ov-chk" title="Volume bars (real volume for stocks/ETFs)"><input type="checkbox" id="ovVol" checked /><span class="swatch sw-vol"></span>Vol</label>
+      <div class="ind-dd-wrap" id="indDdWrap">
+        <button class="tb-btn ind-dd-btn" id="indDdBtn" title="Toggle chart indicators &amp; overlays">
+          Indicators <span class="ind-badge" id="indCountBadge">1</span> ▾
+        </button>
+        <div class="ind-dd-menu" id="indDdMenu" hidden>
+          <div class="ind-dd-section">Overlays</div>
+          <label class="ind-dd-item"><input type="checkbox" id="ovEma9" /><span class="swatch sw-ema9"></span>EMA 9</label>
+          <label class="ind-dd-item"><input type="checkbox" id="ovEma21" /><span class="swatch sw-ema21"></span>EMA 21</label>
+          <label class="ind-dd-item"><input type="checkbox" id="ovSma50" /><span class="swatch sw-sma50"></span>SMA 50</label>
+          <label class="ind-dd-item" title="Intraday typical-price running average"><input type="checkbox" id="ovVwap" /><span class="swatch sw-vwap"></span>VWAP*</label>
+          <label class="ind-dd-item" title="Bollinger Bands (20, 2σ) (B)"><input type="checkbox" id="ovBb" /><span class="swatch sw-bb"></span>Bollinger Bands (20)</label>
+          <label class="ind-dd-item" title="Supertrend (10, 3)"><input type="checkbox" id="ovSupertrend" /><span class="swatch sw-st"></span>Supertrend (10, 3)</label>
+          <label class="ind-dd-item" title="Central Pivot Range &amp; Classic Pivots"><input type="checkbox" id="ovCpr" /><span class="swatch sw-cpr"></span>CPR / Pivots</label>
+          <label class="ind-dd-item" title="Opening Range Breakout (09:15–09:30)"><input type="checkbox" id="ovOrb" /><span class="swatch sw-orb"></span>ORB (15m)</label>
+          <label class="ind-dd-item" title="Support &amp; Resistance Levels (S)"><input type="checkbox" id="ovSr" /><span class="swatch sw-sr"></span>S/R Levels</label>
+          <div class="ind-dd-section">Oscillators &amp; Volume</div>
+          <label class="ind-dd-item"><input type="checkbox" id="ovRsi" /><span class="swatch sw-rsi"></span>RSI (14)</label>
+          <label class="ind-dd-item" title="MACD (12, 26, 9)"><input type="checkbox" id="ovMacd" /><span class="swatch sw-macd"></span>MACD (12, 26, 9)</label>
+          <label class="ind-dd-item" title="Volume bars (real volume for stocks/ETFs)"><input type="checkbox" id="ovVol" checked /><span class="swatch sw-vol"></span>Volume</label>
+        </div>
       </div>
     </div>
 
@@ -427,6 +434,6 @@
   </div>
 
   <script src="app.js?v=16"></script>
-  <script src="pro_features.js?v=3"></script>
+  <script src="pro_features.js?v=4"></script>
 </body>
 </html>

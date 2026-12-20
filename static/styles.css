@@ -1144,3 +1144,79 @@ html, body {
   background: #172554;
   color: #fff;
 }
+
+/* Indicators multi-select popover dropdown */
+.ind-dd-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.ind-dd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ind-badge {
+  background: #2563eb;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.ind-dd-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 225px;
+  max-height: 360px;
+  overflow-y: auto;
+  background: #0d131f;
+  border: 1px solid #26344d;
+  border-radius: 10px;
+  padding: 6px;
+  z-index: 60;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+}
+
+.ind-dd-menu[hidden] {
+  display: none;
+}
+
+.ind-dd-section {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #64748b;
+  padding: 6px 8px 3px;
+}
+
+.ind-dd-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.ind-dd-item:hover {
+  background: #172338;
+  color: #fff;
+}
+
+.ind-dd-item input {
+  display: none;
+}
+
+.ind-dd-item input:checked + .swatch {
+  opacity: 1;
+  border-color: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}

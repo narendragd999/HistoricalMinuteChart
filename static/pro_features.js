@@ -658,4 +658,31 @@
       else if (e.key === "Escape" && !helpModal.hidden) { helpModal.hidden = true; }
     });
   }
+  // ================= 10. Indicators Popover Dropdown =================
+  const indDdWrap = document.getElementById("indDdWrap");
+  const indDdBtn = document.getElementById("indDdBtn");
+  const indDdMenu = document.getElementById("indDdMenu");
+  const indCountBadge = document.getElementById("indCountBadge");
+
+  function syncIndBadge() {
+    if (!indDdMenu || !indCountBadge) return;
+    const cnt = indDdMenu.querySelectorAll('input[type="checkbox"]:checked').length;
+    indCountBadge.textContent = String(cnt);
+    indCountBadge.style.display = cnt > 0 ? "inline-block" : "none";
+  }
+
+  if (indDdBtn && indDdMenu && indDdWrap) {
+    indDdBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      indDdMenu.hidden = !indDdMenu.hidden;
+    });
+    indDdMenu.addEventListener("change", syncIndBadge);
+    document.addEventListener("click", (e) => {
+      if (!indDdWrap.contains(e.target)) indDdMenu.hidden = true;
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") indDdMenu.hidden = true;
+    });
+    syncIndBadge();
+  }
 })();
