@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta
@@ -29,7 +30,45 @@ STATIC_DIR = BASE_DIR / "static"
 _CATALOG_CACHE: list[dict] | None = None
 _AUTH_SESSIONS: set[str] = set()
 _LIVE_CACHE: dict[str, tuple[float, dict]] = {}
+_SYNC_LOCK = threading.Lock()
 IST = ZoneInfo("Asia/Kolkata")
+
+
+def _auto_sync_loop() -> None:
+    """Background daemon: runs fetch_yf.py once per weekday after 15:45 IST."""
+    last_synced_date = ""
+    while True:
+        time.sleep(60)
+        try:
+            now = datetime.now(IST)
+            if now.weekday() >= 5:  # Sat/Sun
+                continue
+            today_str = now.strftime("%Y-%m-%d")
+            if last_synced_date == today_str:
+                continue
+            if (now.hour * 60 + now.minute) < (15 * 60 + 45):
+                continue
+            if not _SYNC_LOCK.acquire(blocking=False):
+                continue
+            try:
+                print(f"[AutoSync] Running daily post-market yfinance sync for {today_str}...")
+                proc = subprocess.run(
+                    [sys.executable, "-u", str(BASE_DIR / "fetch_yf.py")],
+                    cwd=str(BASE_DIR),
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                if proc.returncode == 0:
+                    last_synced_date = today_str
+                    _LIVE_CACHE.clear()
+                    print(f"[AutoSync] Completed successfully for {today_str}.")
+                else:
+                    print(f"[AutoSync] Failed (will retry next minute): {(proc.stderr or proc.stdout)[-200:]}")
+            finally:
+                _SYNC_LOCK.release()
+        except Exception as exc:
+            print(f"[AutoSync] Error: {exc}")
 
 
 def is_nse_market_open() -> bool:
@@ -730,6 +769,9 @@ class NSEHandler(BaseHTTPRequestHandler):
                 valid = [s.strip().upper() for s in raw_syms.split(",") if s.strip().upper() in symbols]
                 if valid:
                     cmd += ["--symbols", *valid]
+            if not _SYNC_LOCK.acquire(blocking=False):
+                self._send_json({"ok": False, "error": "Another sync is already running"}, status=409)
+                return
             try:
                 proc = subprocess.run(cmd, cwd=str(BASE_DIR), capture_output=True, text=True, timeout=300)
                 if proc.returncode != 0:
@@ -739,6 +781,8 @@ class NSEHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "output": (proc.stdout or "")[-600:]})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
+            finally:
+                _SYNC_LOCK.release()
             return
 
         if parsed.path == "/api/update-data":
@@ -858,8 +902,10 @@ def main() -> None:
         print("Could not bind to a local port.", file=sys.stderr)
         sys.exit(1)
 
+    threading.Thread(target=_auto_sync_loop, daemon=True).start()
     print(f"HistoricalNSEData running at http://{args.host}:{port}")
     print(f"Loaded symbols: {', '.join(symbols.keys())}")
+    print("Auto-sync scheduler active: runs yfinance update once daily after 15:45 IST (Mon-Fri)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
