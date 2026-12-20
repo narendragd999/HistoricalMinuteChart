@@ -52,7 +52,12 @@ html, body {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #25334a #0d121c;
 }
 
 .gh-sub {
@@ -377,7 +382,7 @@ html, body {
 }
 
 .card-tools {
-  width: 28px;
+  width: 30px;
   background: #0b1019;
   border-right: 1px solid var(--border-soft);
   padding: 4px 2px;
@@ -386,7 +391,16 @@ html, body {
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #25334a #0b1019;
 }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0a0f18; }
+::-webkit-scrollbar-thumb { background: #25334a; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #354969; }
 
 .ct-btn {
   width: 22px;
