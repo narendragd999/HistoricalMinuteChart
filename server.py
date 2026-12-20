@@ -70,18 +70,19 @@ def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> d
         return {"ok": False, "error": "SENSEX is a BSE index and is not available on NSE Option Chain."}
 
     now_ts = time.time()
-    cache_key = sym_u
+    cache_key = f"{sym_u}:{expiry or 'nearest'}"
     cached = _OC_CACHE.get(cache_key)
     raw_data = None
     from_cache = False
+    expiries_list = []
 
     if cached and (now_ts - cached[0]) < 300.0 and not force:
-        raw_data = cached[1]
+        raw_data, expiries_list = cached[1]
         from_cache = True
     else:
         # Respectful global cooldown (5 seconds between upstream NSE requests)
         if (now_ts - _OC_LAST_FETCH) < 5.0 and cached:
-            raw_data = cached[1]
+            raw_data, expiries_list = cached[1]
             from_cache = True
         else:
             _OC_LAST_FETCH = now_ts
@@ -91,21 +92,27 @@ def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> d
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
                 "Accept": "application/json, text/plain, */*",
                 "Accept-Language": "en-US,en;q=0.9",
-                "Referer": "https://www.nseindia.com/option-chain",
+                "Referer": "https://www.nseindia.in/option-chain",
             }
             try:
-                # One light homepage request to obtain standard session cookie
-                opener.open(urllib.request.Request("https://www.nseindia.com/option-chain", headers=headers), timeout=10).read()
-                endpoint = "option-chain-indices" if sym_u in NSE_INDICES else "option-chain-equities"
-                api_url = f"https://www.nseindia.com/api/{endpoint}?symbol={quote(sym_u)}"
+                opener.open(urllib.request.Request("https://www.nseindia.in/option-chain", headers=headers), timeout=10).read()
+                info_url = f"https://www.nseindia.in/api/option-chain-contract-info?symbol={quote(sym_u)}"
+                info = json.loads(opener.open(urllib.request.Request(info_url, headers=headers), timeout=10).read().decode("utf-8"))
+                expiries_list = info.get("expiryDates") or []
+                target_exp = expiry if (expiry and expiry in expiries_list) else (expiries_list[0] if expiries_list else "")
+                if not target_exp:
+                    return {"ok": False, "error": f"No active F&O expiries found on NSE for {sym_u}."}
+                oc_type = "Indices" if sym_u in NSE_INDICES else "Equity"
+                api_url = f"https://www.nseindia.in/api/option-chain-v3?type={oc_type}&symbol={quote(sym_u)}&expiry={quote(target_exp)}"
                 resp = opener.open(urllib.request.Request(api_url, headers=headers), timeout=12)
                 raw_data = json.loads(resp.read().decode("utf-8"))
                 if not raw_data.get("records"):
                     return {"ok": False, "error": f"No F&O option chain returned by NSE for {sym_u}."}
-                _OC_CACHE[cache_key] = (now_ts, raw_data)
+                _OC_CACHE[cache_key] = (now_ts, (raw_data, expiries_list))
+                _OC_CACHE[f"{sym_u}:{target_exp}"] = (now_ts, (raw_data, expiries_list))
             except Exception as exc:
                 if cached:
-                    raw_data = cached[1]
+                    raw_data, expiries_list = cached[1]
                     from_cache = True
                 else:
                     return {
@@ -114,7 +121,7 @@ def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> d
                     }
 
     records = raw_data.get("records", {})
-    expiries = records.get("expiryDates") or []
+    expiries = expiries_list or records.get("expiryDates") or []
     selected_exp = expiry if (expiry and expiry in expiries) else (expiries[0] if expiries else "")
     underlying = float(records.get("underlyingValue") or 0)
     raw_items = records.get("data") or []
