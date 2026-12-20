@@ -99,6 +99,31 @@ def _iter_df_rows(df, is_intraday: bool):
     return out
 
 
+def clean_closing_spikes(rows: list[tuple], symbol: str) -> tuple[list[tuple], int]:
+    """Scrub Yahoo Finance ^BSESN closing-auction stale-low spikes (15:10-15:29 IST)."""
+    if symbol.upper() != "SENSEX" or not rows:
+        return rows, 0
+    cleaned = []
+    fixed = 0
+    for i, r in enumerate(rows):
+        ts, d_str, t_str, o, h, l, c, vol = r
+        if "15:10" <= t_str <= "15:29" and i >= 2:
+            prev_c = cleaned[i - 1][6]
+            ref = max(prev_c, c)
+            # Detect stale low/open > 0.35% below recent close while close remains intact
+            drop_low = (prev_c - l) / prev_c if prev_c else 0
+            drop_close = abs(prev_c - c) / prev_c if prev_c else 0
+            if drop_low > 0.0035 and drop_close < 0.0035:
+                new_o = prev_c if (prev_c - o) / prev_c > 0.0035 else o
+                new_l = min(new_o, c, prev_c)
+                new_h = max(h, new_o, c)
+                cleaned.append((ts, d_str, t_str, round(new_o, 2), round(new_h, 2), round(new_l, 2), round(c, 2), vol))
+                fixed += 1
+                continue
+        cleaned.append(r)
+    return cleaned, fixed
+
+
 def aggregate_intraday(rows_5m: list[tuple], step_min: int) -> list[tuple]:
     buckets: dict[str, list] = {}
     order: list[str] = []
@@ -202,6 +227,9 @@ def sync_symbol(sym: str, cfg: dict) -> dict:
     try:
         df_5m = tkr.history(period="60d", interval="5m", auto_adjust=False)
         rows_5m = _iter_df_rows(df_5m, is_intraday=True)
+        rows_5m, fixed_5m = clean_closing_spikes(rows_5m, sym)
+        if fixed_5m:
+            print(f"  [CLEAN] {sym}: scrubbed {fixed_5m} closing-auction spike(s) in 5m bars")
         if rows_5m:
             cur.executemany(
                 "INSERT OR REPLACE INTO candles_5m (ts, date, time, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?,?)",
@@ -221,6 +249,9 @@ def sync_symbol(sym: str, cfg: dict) -> dict:
     try:
         df_1m = tkr.history(period="7d", interval="1m", auto_adjust=False)
         rows_1m = _iter_df_rows(df_1m, is_intraday=True)
+        rows_1m, fixed_1m = clean_closing_spikes(rows_1m, sym)
+        if fixed_1m:
+            print(f"  [CLEAN] {sym}: scrubbed {fixed_1m} closing-auction spike(s) in 1m bars")
         if rows_1m:
             cur.executemany(
                 "INSERT OR REPLACE INTO candles_1m (ts, date, time, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?,?)",

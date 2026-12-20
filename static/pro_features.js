@@ -703,6 +703,170 @@
     themeToggleBtn.addEventListener("click", () => {
       const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
       applyTheme(next);
+      themeToggleBtn.textContent = next === "light" ? "☾ Dark Theme" : "☀ Light Theme";
+    });
+  }
+
+  // ================= 12. Collapsible Top Header Menu Dropdown =================
+  const headerMenuWrap = document.getElementById("headerMenuWrap");
+  const headerMenuBtn = document.getElementById("headerMenuBtn");
+  const headerMenu = document.getElementById("headerMenu");
+  if (headerMenuBtn && headerMenu && headerMenuWrap) {
+    headerMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      headerMenu.hidden = !headerMenu.hidden;
+    });
+    headerMenu.addEventListener("click", (e) => {
+      if (e.target.closest(".hdr-dd-item")) headerMenu.hidden = true;
+    });
+    document.addEventListener("click", (e) => {
+      if (!headerMenuWrap.contains(e.target)) headerMenu.hidden = true;
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") headerMenu.hidden = true;
+    });
+  }
+
+  // ================= 13. Paper Trading & Trade Journal =================
+  const journalBtn = document.getElementById("journalBtn");
+  const journalModal = document.getElementById("journalModal");
+  const closeJournalBtn = document.getElementById("closeJournalBtn");
+  const jnSideSel = document.getElementById("jnSideSel");
+  const jnQtyInput = document.getElementById("jnQtyInput");
+  const jnPriceInput = document.getElementById("jnPriceInput");
+  const jnNoteInput = document.getElementById("jnNoteInput");
+  const jnLogBtn = document.getElementById("jnLogBtn");
+  const jnSummary = document.getElementById("jnSummary");
+  const jnList = document.getElementById("jnList");
+
+  function getJournal() { return lsGet("hnse_journal", []); }
+  function setJournal(arr) { lsSet("hnse_journal", arr); }
+
+  function currentCandlePrice(sym) {
+    const c = api();
+    if (c && c.state.symbol === sym && c.state.candles.length) {
+      return c.state.candles[c.state.candles.length - 1].close;
+    }
+    return null;
+  }
+
+  function renderJournal() {
+    if (!jnList || !jnSummary) return;
+    const list = getJournal();
+    let realized = 0, wins = 0, closed = 0, openCnt = 0;
+    for (const t of list) {
+      if (t.status === "CLOSED") {
+        closed++;
+        realized += t.pnl || 0;
+        if ((t.pnl || 0) > 0) wins++;
+      } else {
+        openCnt++;
+      }
+    }
+    const wr = closed ? (wins / closed) * 100 : 0;
+    jnSummary.innerHTML = `
+      <div class="stat-grid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="stat-card"><div class="stat-label">Realized P&amp;L</div><div class="stat-val ${realized >= 0 ? "up" : "down"}">${realized >= 0 ? "+" : ""}₹${fmt(realized)}</div></div>
+        <div class="stat-card"><div class="stat-label">Win Rate</div><div class="stat-val">${wr.toFixed(1)}%</div><div class="stat-sub">${wins}W / ${closed - wins}L</div></div>
+        <div class="stat-card"><div class="stat-label">Closed</div><div class="stat-val">${closed}</div></div>
+        <div class="stat-card"><div class="stat-label">Open</div><div class="stat-val">${openCnt}</div></div>
+      </div>
+    `;
+    if (!list.length) {
+      jnList.innerHTML = `<div class="muted-label" style="padding:12px">No trades logged yet. Use the bar above (works in both Live &amp; Bar Replay mode!).</div>`;
+      return;
+    }
+    jnList.innerHTML = list.map((t, i) => {
+      const curPx = currentCandlePrice(t.symbol);
+      const isOpen = t.status !== "CLOSED";
+      const calcPnl = (exitPx) => t.side === "LONG" ? (exitPx - t.entry) * t.qty : (t.entry - exitPx) * t.qty;
+      const pnlVal = isOpen ? (curPx != null ? calcPnl(curPx) : null) : t.pnl;
+      const pnlCls = pnlVal != null ? (pnlVal >= 0 ? "up" : "down") : "";
+      return `
+        <div class="sym-row" style="cursor:default">
+          <div class="sym-row-main">
+            <div class="sym-row-title">
+              <span class="${t.side === "LONG" ? "up" : "down"}">${t.side}</span>
+              ${t.symbol} × ${t.qty} @ ₹${fmt(t.entry)}
+              ${isOpen ? `<span class="sym-badge remote" style="margin-left:6px">OPEN</span>` : `<span class="sym-badge loaded" style="margin-left:6px">EXIT ₹${fmt(t.exit)}</span>`}
+            </div>
+            <div class="sym-row-sub">${t.entryTs || ""}${t.note ? " • " + t.note : ""}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span class="${pnlCls}" style="font-family:ui-monospace,monospace;font-size:11.5px;font-weight:700">
+              ${pnlVal != null ? (pnlVal >= 0 ? "+" : "") + "₹" + fmt(pnlVal) : "—"}
+            </span>
+            ${isOpen ? `<button class="c-btn active-soft" data-jclose="${i}">Close</button>` : ""}
+            <button class="c-btn danger" data-jdel="${i}">×</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  if (journalBtn && journalModal) {
+    journalBtn.addEventListener("click", () => {
+      const c = api();
+      if (c && c.state.candles.length) {
+        jnPriceInput.value = c.state.candles[c.state.candles.length - 1].close.toFixed(2);
+      }
+      renderJournal();
+      journalModal.hidden = false;
+    });
+    closeJournalBtn.addEventListener("click", () => { journalModal.hidden = true; });
+    journalModal.addEventListener("click", (e) => { if (e.target === journalModal) journalModal.hidden = true; });
+
+    jnLogBtn.addEventListener("click", () => {
+      const c = api();
+      if (!c) return;
+      const entry = Number(jnPriceInput.value);
+      const qty = Math.max(1, Number(jnQtyInput.value || 1));
+      if (!Number.isFinite(entry) || entry <= 0) return;
+      const last = c.state.candles[c.state.candles.length - 1];
+      const list = getJournal();
+      list.unshift({
+        symbol: c.state.symbol,
+        side: jnSideSel.value,
+        qty,
+        entry,
+        entryTs: last ? last.ts : "",
+        note: (jnNoteInput.value || "").trim(),
+        status: "OPEN",
+        exit: null,
+        pnl: 0,
+      });
+      setJournal(list);
+      jnNoteInput.value = "";
+      renderJournal();
+      c.showToast(`Logged ${jnSideSel.value} ${c.state.symbol} @ ₹${fmt(entry)}`);
+    });
+
+    jnList.addEventListener("click", (e) => {
+      const cl = e.target.closest("[data-jclose]");
+      if (cl) {
+        const idx = Number(cl.dataset.jclose);
+        const list = getJournal();
+        const t = list[idx];
+        if (!t) return;
+        const autoPx = currentCandlePrice(t.symbol) ?? t.entry;
+        const input = window.prompt(`Exit price for ${t.symbol} (${t.side}):`, autoPx.toFixed(2));
+        if (input == null) return;
+        const exitPx = Number(input);
+        if (!Number.isFinite(exitPx) || exitPx <= 0) return;
+        t.status = "CLOSED";
+        t.exit = exitPx;
+        t.pnl = t.side === "LONG" ? (exitPx - t.entry) * t.qty : (t.entry - exitPx) * t.qty;
+        setJournal(list);
+        renderJournal();
+        return;
+      }
+      const del = e.target.closest("[data-jdel]");
+      if (del) {
+        const list = getJournal();
+        list.splice(Number(del.dataset.jdel), 1);
+        setJournal(list);
+        renderJournal();
+      }
     });
   }
 })();

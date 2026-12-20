@@ -1317,3 +1317,69 @@ html, body {
 [data-theme="light"] ::-webkit-scrollbar-track { background: #f1f5f9; }
 [data-theme="light"] ::-webkit-scrollbar-thumb { background: #94a3b8; }
 [data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+/* Collapsible Header Menu Dropdown */
+.hdr-dd-menu {
+  width: 205px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hdr-dd-menu[hidden] {
+  display: none;
+}
+
+.hdr-dd-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+.hdr-dd-item:hover {
+  background: #172338;
+  color: #fff;
+}
+
+.hdr-dd-item.active {
+  background: rgba(37, 99, 235, 0.24);
+  color: #93c5fd;
+}
+
+.hdr-dd-item.danger-item {
+  color: #fca5a5;
+}
+
+.hdr-dd-item.danger-item:hover {
+  background: #3b171b;
+  color: #fecaca;
+}
+
+[data-theme="light"] .hdr-dd-item {
+  color: #1e293b;
+}
+
+[data-theme="light"] .hdr-dd-item:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+[data-theme="light"] #jnQtyInput,
+[data-theme="light"] #jnPriceInput,
+[data-theme="light"] #jnNoteInput {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
