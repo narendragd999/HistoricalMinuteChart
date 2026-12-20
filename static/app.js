@@ -2288,6 +2288,116 @@
     runUpdateBtn.addEventListener("click", runDataUpdate);
   }
 
+  // Sync Latest (yfinance) button inside Update modal
+  const syncYfBtn = document.getElementById("syncYfBtn");
+  if (syncYfBtn) {
+    syncYfBtn.addEventListener("click", async () => {
+      if (updatingData) return;
+      updatingData = true;
+      updateProgressWrap.hidden = false;
+      syncYfBtn.disabled = true;
+      runUpdateBtn.disabled = true;
+      recheckUpdatesBtn.disabled = true;
+      const t0 = Date.now();
+      const tick = () => {
+        const sec = Math.floor((Date.now() - t0) / 1000);
+        updateModalStatus.textContent = `Syncing all loaded symbols from Yahoo Finance (yfinance)… (${sec}s elapsed)`;
+      };
+      tick();
+      const timer = setInterval(tick, 500);
+      try {
+        const res = await fetch("/api/sync-yf", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        await loadSymbolsMeta();
+        await loadData(true);
+        updateModalStatus.textContent = "All local databases synced with latest yfinance data!";
+        showToast("Synced latest data from yfinance");
+      } catch (e) {
+        updateModalStatus.textContent = `yfinance sync failed: ${e.message}`;
+      } finally {
+        clearInterval(timer);
+        updateProgressWrap.hidden = true;
+        syncYfBtn.disabled = false;
+        recheckUpdatesBtn.disabled = false;
+        updatingData = false;
+      }
+    });
+  }
+
+  // Smart Live Quote & Live Candle overlay (polls /api/live every 15s when enabled)
+  const liveToggleBtn = document.getElementById("liveToggleBtn");
+  let liveOn = false;
+  let liveTimer = null;
+
+  async function pollLiveQuote() {
+    if (!liveOn) return;
+    try {
+      const res = await fetch(`/api/live?symbol=${encodeURIComponent(state.symbol)}`);
+      const d = await res.json();
+      if (!res.ok || !d.ok) return;
+
+      liveToggleBtn.classList.toggle("on", Boolean(d.marketOpen));
+      liveToggleBtn.classList.toggle("closed", !d.marketOpen);
+      liveToggleBtn.textContent = d.marketOpen ? "● LIVE" : "● Closed";
+
+      // Update header price & change
+      if (d.prevClose != null) state.prevClose = d.prevClose;
+      lastPriceVal.textContent = fmtINR(d.close);
+      if (d.change != null && d.changePct != null) {
+        const sign = d.change >= 0 ? "+" : "";
+        changeVal.textContent = `${sign}${fmtNum(d.change)} (${sign}${d.changePct.toFixed(2)}%)`;
+        changeVal.className = `chg-pill ${d.change >= 0 ? "up" : "down"}`;
+      }
+
+      // Smartly update or append rightmost candle when viewing latest date
+      if (state.candles.length) {
+        const last = state.candles[state.candles.length - 1];
+        if (d.date >= last.date) {
+          if (d.ts === last.ts || (state.tf !== "1m" && d.date === last.date && state.tf === "1d")) {
+            last.close = d.close;
+            if (d.high > last.high) last.high = d.high;
+            if (d.low < last.low) last.low = d.low;
+            last.volume = Math.max(last.volume || 0, d.volume || 0);
+          } else if (d.ts > last.ts && ["1m", "5m"].includes(state.tf)) {
+            state.candles.push({
+              ts: d.ts,
+              date: d.date,
+              time: d.time,
+              open: d.open,
+              high: d.high,
+              low: d.low,
+              close: d.close,
+              volume: d.volume || 0,
+            });
+            state.viewEnd += 1;
+          }
+          recomputeIndicators();
+          render();
+        }
+      }
+    } catch {}
+  }
+
+  if (liveToggleBtn) {
+    liveToggleBtn.addEventListener("click", () => {
+      liveOn = !liveOn;
+      if (liveOn) {
+        liveToggleBtn.classList.add("on");
+        liveToggleBtn.textContent = "● Live…";
+        pollLiveQuote();
+        liveTimer = setInterval(pollLiveQuote, 15000);
+        showToast("Live quote polling ON (15s via yfinance)");
+      } else {
+        clearInterval(liveTimer);
+        liveTimer = null;
+        liveToggleBtn.classList.remove("on", "closed");
+        liveToggleBtn.textContent = "● Live: OFF";
+        showToast("Live quote polling OFF");
+      }
+    });
+  }
+
   // Boot
   (async () => {
     await loadSymbolsMeta();

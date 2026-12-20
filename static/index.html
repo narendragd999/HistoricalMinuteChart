@@ -30,7 +30,8 @@
         </label>
         <button class="hdr-btn" id="compareBtn" title="Overlay normalized % comparison">Compare</button>
         <a class="hdr-btn hdr-link" href="grid.html" title="Open synchronized multi-chart grid view (Indices &amp; Stocks)">Multi-Chart</a>
-        <button class="hdr-btn" id="updateDataBtn" title="Check Hugging Face for newer data &amp; update local databases">Update</button>
+        <button class="hdr-btn live-btn" id="liveToggleBtn" title="Stream latest Yahoo Finance candle &amp; quote onto the chart (every 15s)">● Live: OFF</button>
+        <button class="hdr-btn" id="updateDataBtn" title="Check Hugging Face or sync latest data from yfinance">Update</button>
         <button class="hdr-btn" id="statsToggleBtn" title="Toggle Analytics Panel">Stats</button>
         <button class="hdr-btn" id="lockAppBtn" title="Lock app (require PIN)">Lock</button>
       </div>
@@ -259,13 +260,14 @@
         <div class="sym-progress-bar"></div>
       </div>
       <div class="sym-results" id="updateResults"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid #1b2538;background:#0a0f18;">
-        <button class="tb-btn" id="recheckUpdatesBtn">Re-check</button>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid #1b2538;background:#0a0f18;flex-wrap:wrap;">
+        <button class="tb-btn" id="recheckUpdatesBtn">Check HF</button>
+        <button class="tb-btn ref-draw-btn" id="syncYfBtn" title="Update all loaded DBs up to today from Yahoo Finance (yfinance)">Sync Latest (yfinance)</button>
         <button class="tb-btn active" id="runUpdateBtn" disabled>Update Outdated</button>
       </div>
     </div>
   </div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

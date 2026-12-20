@@ -11,8 +11,10 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +28,80 @@ STATIC_DIR = BASE_DIR / "static"
 
 _CATALOG_CACHE: list[dict] | None = None
 _AUTH_SESSIONS: set[str] = set()
+_LIVE_CACHE: dict[str, tuple[float, dict]] = {}
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def is_nse_market_open() -> bool:
+    now = datetime.now(IST)
+    if now.weekday() >= 5:
+        return False
+    hm = now.hour * 60 + now.minute
+    return (9 * 60 + 15) <= hm <= (15 * 60 + 30)
+
+
+def fetch_live_quote(sym: str) -> dict:
+    now_ts = time.time()
+    cached = _LIVE_CACHE.get(sym)
+    if cached and (now_ts - cached[0]) < 12.0:
+        return cached[1]
+
+    import yfinance as yf
+    from fetch_yf import to_yf_ticker
+
+    yf_sym = to_yf_ticker(sym)
+    tkr = yf.Ticker(yf_sym)
+    df = tkr.history(period="2d", interval="1m", auto_adjust=False)
+    if df is None or df.empty:
+        return {"ok": False, "error": f"No live data for {yf_sym}"}
+
+    last_idx = df.index[-1]
+    dt = last_idx.to_pydatetime()
+    dt = dt.replace(tzinfo=IST) if dt.tzinfo is None else dt.astimezone(IST)
+
+    cols = df.columns
+    def g(row, name):
+        if hasattr(cols, "nlevels") and cols.nlevels > 1:
+            for c in cols:
+                if str(c[0]).lower() == name:
+                    return row[c]
+        return row[name.capitalize()]
+
+    row = df.iloc[-1]
+    o, h, l, c = float(g(row, "open")), float(g(row, "high")), float(g(row, "low")), float(g(row, "close"))
+    vol_raw = g(row, "volume")
+    vol = int(vol_raw) if vol_raw == vol_raw else 0
+
+    # Previous day close
+    prev_close = None
+    try:
+        fi = tkr.fast_info
+        prev_close = round(float(fi.get("previousClose") or fi.get("regularMarketPreviousClose")), 2)
+    except Exception:
+        pass
+
+    chg = round(c - prev_close, 2) if prev_close else None
+    chg_pct = round((c - prev_close) / prev_close * 100.0, 2) if prev_close else None
+
+    payload = {
+        "ok": True,
+        "symbol": sym,
+        "yfTicker": yf_sym,
+        "marketOpen": is_nse_market_open(),
+        "ts": dt.strftime("%Y-%m-%d %H:%M"),
+        "date": dt.strftime("%Y-%m-%d"),
+        "time": dt.strftime("%H:%M"),
+        "open": round(o, 2),
+        "high": round(max(o, h, l, c), 2),
+        "low": round(min(o, h, l, c), 2),
+        "close": round(c, 2),
+        "volume": max(0, vol),
+        "prevClose": prev_close,
+        "change": chg,
+        "changePct": chg_pct,
+    }
+    _LIVE_CACHE[sym] = (now_ts, payload)
+    return payload
 
 
 def load_pin() -> str:
@@ -457,6 +533,16 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json({"symbols": items})
             return
 
+        if path == "/api/live":
+            if not sym:
+                self._send_json({"ok": False, "error": "Missing symbol"}, status=400)
+                return
+            try:
+                self._send_json(fetch_live_quote(sym))
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=502)
+            return
+
         if path == "/api/catalog":
             q = (qs.get("q", [""])[0] or "").strip().upper()
             typ = (qs.get("type", ["ALL"])[0] or "ALL").strip().upper()
@@ -623,6 +709,24 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         symbols = load_symbols()
+        if parsed.path == "/api/sync-yf":
+            raw_syms = (qs.get("symbols", [""])[0] or "").strip()
+            cmd = [sys.executable, "-u", str(BASE_DIR / "fetch_yf.py")]
+            if raw_syms:
+                valid = [s.strip().upper() for s in raw_syms.split(",") if s.strip().upper() in symbols]
+                if valid:
+                    cmd += ["--symbols", *valid]
+            try:
+                proc = subprocess.run(cmd, cwd=str(BASE_DIR), capture_output=True, text=True, timeout=300)
+                if proc.returncode != 0:
+                    self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "yfinance sync failed")[-400:]}, status=500)
+                    return
+                _LIVE_CACHE.clear()
+                self._send_json({"ok": True, "output": (proc.stdout or "")[-600:]})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
         if parsed.path == "/api/update-data":
             raw_syms = (qs.get("symbols", [""])[0] or "").strip()
             target_syms = [s.strip().upper() for s in raw_syms.split(",") if s.strip() and s.strip().upper() in symbols]
