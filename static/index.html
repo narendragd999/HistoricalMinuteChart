@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <div class="app-shell">
@@ -475,8 +475,8 @@
   </div>
 
   <!-- Option Chain Modal (Manual refresh, respectful 5m cache) -->
-  <div class="sym-modal" id="ocModal" hidden>
-    <div class="sym-modal-card" style="width:min(860px, calc(100vw - 24px));">
+  <div class="sym-modal oc-modal" id="ocModal" hidden>
+    <div class="sym-modal-card oc-modal-card">
       <div class="sym-modal-head">
         <strong>NSE Option Chain <span id="ocStatusBadge" class="muted-label" style="margin-left:8px;font-weight:500;">Manual refresh • 5m cache</span></strong>
         <button class="close-x" id="closeOcBtn">×</button>

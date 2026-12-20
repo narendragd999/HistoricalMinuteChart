@@ -1448,16 +1448,29 @@ html, body {
 }
 
 /* Option Chain Modal Table */
+.oc-modal {
+  padding-top: 22px;
+  align-items: center;
+}
+
+.oc-modal-card {
+  width: min(1220px, calc(100vw - 32px));
+  height: calc(100vh - 44px);
+  max-height: calc(100vh - 44px);
+}
+
 .oc-table-wrap {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  max-height: 390px;
-  padding: 0 10px 12px;
+  max-height: none;
+  padding: 0 12px 14px;
 }
 
 .oc-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -1467,13 +1480,20 @@ html, body {
   background: var(--bg-panel);
   color: var(--text-muted);
   font-weight: 700;
-  padding: 6px 5px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--border);
   text-align: right;
-  z-index: 2;
+  z-index: 3;
 }
 
-.oc-table th.oc-k,
+.oc-table th.oc-k {
+  text-align: center;
+  font-weight: 800;
+  background: var(--bg-panel);
+  color: var(--text);
+  z-index: 5;
+}
+
 .oc-table td.oc-k {
   text-align: center;
   font-weight: 800;
@@ -1482,7 +1502,7 @@ html, body {
 }
 
 .oc-table td {
-  padding: 4px 5px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--border-soft);
   text-align: right;
   white-space: nowrap;
