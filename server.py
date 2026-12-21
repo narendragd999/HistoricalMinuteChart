@@ -60,6 +60,160 @@ def _compute_max_pain(rows: list[dict]) -> float | None:
     return best_strike
 
 
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _bs_implied_vol(spot: float, strike: float, t_years: float, price: float, is_call: bool, r: float = 0.065) -> float:
+    """Fast bisection Black-Scholes implied volatility (%). Returns 0.0 if out of bounds."""
+    if spot <= 0 or strike <= 0 or t_years <= 0 or price <= 0:
+        return 0.0
+    disc = math.exp(-r * t_years)
+    intrinsic = max(0.0, spot - strike * disc) if is_call else max(0.0, strike * disc - spot)
+    if price <= intrinsic + 0.05:
+        return 0.0
+    lo, hi = 0.01, 3.0
+    sqrt_t = math.sqrt(t_years)
+    for _ in range(28):
+        mid = 0.5 * (lo + hi)
+        d1 = (math.log(spot / strike) + (r + 0.5 * mid * mid) * t_years) / (mid * sqrt_t)
+        d2 = d1 - mid * sqrt_t
+        theo = (spot * _norm_cdf(d1) - strike * disc * _norm_cdf(d2)) if is_call else (strike * disc * _norm_cdf(-d2) - spot * _norm_cdf(-d1))
+        if theo > price:
+            hi = mid
+        else:
+            lo = mid
+    return round(0.5 * (lo + hi) * 100.0, 1)
+
+
+def fetch_bse_sensex_option_chain(expiry: str = "", force: bool = False) -> dict:
+    """Respectful, strictly cached (5 min) BSE SENSEX option-chain reader via Groww public endpoint."""
+    global _OC_LAST_FETCH
+    now_ts = time.time()
+    cache_key = f"SENSEX:{expiry or 'nearest'}"
+    cached = _OC_CACHE.get(cache_key)
+    raw_data = None
+    from_cache = False
+
+    if cached and (now_ts - cached[0]) < 300.0 and not force:
+        raw_data = cached[1]
+        from_cache = True
+    else:
+        if (now_ts - _OC_LAST_FETCH) < 5.0 and cached:
+            raw_data = cached[1]
+            from_cache = True
+        else:
+            _OC_LAST_FETCH = now_ts
+            url = "https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/sp-bse-sensex"
+            if expiry:
+                url += f"?expiry={quote(expiry)}"
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+                "Accept": "application/json",
+            }
+            try:
+                resp = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=12)
+                raw_data = json.loads(resp.read().decode("utf-8"))
+                oc = raw_data.get("optionChain") or {}
+                if not oc.get("optionChains"):
+                    return {"ok": False, "error": "No SENSEX option chain rows returned."}
+                exp_cur = (oc.get("expiryDetailsDto") or {}).get("currentExpiry") or expiry or "nearest"
+                _OC_CACHE[cache_key] = (now_ts, raw_data)
+                _OC_CACHE[f"SENSEX:{exp_cur}"] = (now_ts, raw_data)
+            except Exception as exc:
+                if cached:
+                    raw_data = cached[1]
+                    from_cache = True
+                else:
+                    return {"ok": False, "error": f"BSE SENSEX option chain unavailable ({exc})."}
+
+    oc = raw_data.get("optionChain") or {}
+    exp_dto = oc.get("expiryDetailsDto") or {}
+    expiries = exp_dto.get("expiryDates") or []
+    selected_exp = exp_dto.get("currentExpiry") or (expiry if expiry in expiries else (expiries[0] if expiries else ""))
+    live = raw_data.get("livePrice") or {}
+    underlying = float(live.get("value") or live.get("close") or 0)
+    raw_items = oc.get("optionChains") or []
+
+    # Time to expiry in years for Black-Scholes IV (expiry close 15:30 IST)
+    t_years = 0.0
+    try:
+        exp_dt = datetime.strptime(selected_exp, "%Y-%m-%d").replace(hour=15, minute=30, tzinfo=IST)
+        diff_sec = max(60.0, (exp_dt - datetime.now(IST)).total_seconds())
+        t_years = diff_sec / (365.0 * 86400.0)
+    except Exception:
+        t_years = 0.0
+
+    all_rows = []
+    tot_ce_oi = 0
+    tot_pe_oi = 0
+    for item in raw_items:
+        ce = item.get("callOption") or {}
+        pe = item.get("putOption") or {}
+        strike_raw = ce.get("strikePrice") or pe.get("strikePrice") or 0
+        k = float(strike_raw) / 100.0 if strike_raw else 0.0
+        if k <= 0:
+            continue
+        ce_oi = int(ce.get("openInterest") or 0)
+        pe_oi = int(pe.get("openInterest") or 0)
+        ce_prev_oi = int(ce.get("prevOpenInterest") or 0)
+        pe_prev_oi = int(pe.get("prevOpenInterest") or 0)
+        ce_ltp = round(float(ce.get("ltp") or 0), 2)
+        pe_ltp = round(float(pe.get("ltp") or 0), 2)
+        ce_iv_raw = float(ce.get("impliedVolatility") or 0)
+        pe_iv_raw = float(pe.get("impliedVolatility") or 0)
+        ce_iv = round(ce_iv_raw, 1) if ce_iv_raw > 0 else (_bs_implied_vol(underlying, k, t_years, ce_ltp, True) if t_years > 0 else 0.0)
+        pe_iv = round(pe_iv_raw, 1) if pe_iv_raw > 0 else (_bs_implied_vol(underlying, k, t_years, pe_ltp, False) if t_years > 0 else 0.0)
+        tot_ce_oi += ce_oi
+        tot_pe_oi += pe_oi
+        all_rows.append({
+            "strike": k,
+            "ceOi": ce_oi,
+            "ceChgOi": ce_oi - ce_prev_oi,
+            "ceIv": ce_iv,
+            "ceLtp": ce_ltp,
+            "peOi": pe_oi,
+            "peChgOi": pe_oi - pe_prev_oi,
+            "peIv": pe_iv,
+            "peLtp": pe_ltp,
+        })
+
+    all_rows.sort(key=lambda r: r["strike"])
+    if not all_rows:
+        return {"ok": False, "error": f"No SENSEX strike rows ({selected_exp})."}
+
+    atm_row = min(all_rows, key=lambda r: abs(r["strike"] - underlying)) if underlying else all_rows[len(all_rows) // 2]
+    atm_idx = all_rows.index(atm_row)
+    lo_i = max(0, atm_idx - 12)
+    hi_i = min(len(all_rows), atm_idx + 13)
+    window_rows = all_rows[lo_i:hi_i]
+
+    top_ce = max(all_rows, key=lambda r: r["ceOi"])
+    top_pe = max(all_rows, key=lambda r: r["peOi"])
+    pcr = round(tot_pe_oi / tot_ce_oi, 2) if tot_ce_oi > 0 else None
+    max_pain = _compute_max_pain(all_rows)
+    ts_in = live.get("tsInMillis")
+    ts_str = datetime.fromtimestamp(ts_in, tz=IST).strftime("%d-%b-%Y %H:%M:%S") if ts_in else datetime.now(IST).strftime("%d-%b-%Y %H:%M:%S")
+
+    return {
+        "ok": True,
+        "symbol": "SENSEX",
+        "cached": from_cache,
+        "underlying": round(underlying, 2),
+        "expiry": selected_exp,
+        "expiries": expiries[:8],
+        "atmStrike": atm_row["strike"],
+        "pcr": pcr,
+        "maxPain": max_pain,
+        "topCeOiStrike": top_ce["strike"],
+        "topPeOiStrike": top_pe["strike"],
+        "totalCeOi": tot_ce_oi,
+        "totalPeOi": tot_pe_oi,
+        "timestamp": ts_str,
+        "rows": window_rows,
+    }
+
+
 def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> dict:
     """Respectful, strictly cached (5 min) NSE public option-chain reader.
     Does not auto-poll, does not bypass blocks/challenges, and enforces a 5s global cooldown.
@@ -67,7 +221,7 @@ def fetch_nse_option_chain(sym: str, expiry: str = "", force: bool = False) -> d
     global _OC_LAST_FETCH
     sym_u = sym.strip().upper()
     if sym_u == "SENSEX":
-        return {"ok": False, "error": "SENSEX is a BSE index and is not available on NSE Option Chain."}
+        return fetch_bse_sensex_option_chain(expiry=expiry, force=force)
 
     now_ts = time.time()
     cache_key = f"{sym_u}:{expiry or 'nearest'}"
@@ -276,11 +430,11 @@ def is_nse_market_open() -> bool:
 def fetch_live_quote(sym: str) -> dict:
     now_ts = time.time()
     cached = _LIVE_CACHE.get(sym)
-    if cached and (now_ts - cached[0]) < 12.0:
+    if cached and (now_ts - cached[0]) < 2.5:
         return cached[1]
 
     import yfinance as yf
-    from fetch_yf import to_yf_ticker
+    from fetch_yf import clean_closing_spikes, to_yf_ticker
 
     yf_sym = to_yf_ticker(sym)
     tkr = yf.Ticker(yf_sym)
@@ -316,13 +470,51 @@ def fetch_live_quote(sym: str) -> dict:
     chg = round(c - prev_close, 2) if prev_close else None
     chg_pct = round((c - prev_close) / prev_close * 100.0, 2) if prev_close else None
 
+    # Include today's recent 1m bars so frontend can fill gaps & aggregate into 5m/15m/30m/1h properly
+    today_str = dt.strftime("%Y-%m-%d")
+    recent_bars = []
+    try:
+        for idx_i, r_i in df.iterrows():
+            dt_i = idx_i.to_pydatetime()
+            dt_i = dt_i.replace(tzinfo=IST) if dt_i.tzinfo is None else dt_i.astimezone(IST)
+            d_i = dt_i.strftime("%Y-%m-%d")
+            if d_i != today_str:
+                continue
+            oi = float(g(r_i, "open"))
+            hi = float(g(r_i, "high"))
+            li = float(g(r_i, "low"))
+            ci = float(g(r_i, "close"))
+            vi_raw = g(r_i, "volume")
+            vi = int(vi_raw) if vi_raw == vi_raw else 0
+            if not (oi == oi and hi == hi and li == li and ci == ci):
+                continue
+            recent_bars.append({
+                "ts": dt_i.strftime("%Y-%m-%d %H:%M"),
+                "date": d_i,
+                "time": dt_i.strftime("%H:%M"),
+                "open": round(oi, 2),
+                "high": round(max(oi, hi, li, ci), 2),
+                "low": round(min(oi, hi, li, ci), 2),
+                "close": round(ci, 2),
+                "volume": max(0, vi),
+            })
+        if sym.strip().upper() == "SENSEX" and recent_bars:
+            tuples = [(b["ts"], b["date"], b["time"], b["open"], b["high"], b["low"], b["close"], b["volume"]) for b in recent_bars]
+            tuples, _ = clean_closing_spikes(tuples, sym)
+            recent_bars = [
+                {"ts": t[0], "date": t[1], "time": t[2], "open": t[3], "high": t[4], "low": t[5], "close": t[6], "volume": t[7]}
+                for t in tuples
+            ]
+    except Exception:
+        recent_bars = []
+
     payload = {
         "ok": True,
         "symbol": sym,
         "yfTicker": yf_sym,
         "marketOpen": is_nse_market_open(),
         "ts": dt.strftime("%Y-%m-%d %H:%M"),
-        "date": dt.strftime("%Y-%m-%d"),
+        "date": today_str,
         "time": dt.strftime("%H:%M"),
         "open": round(o, 2),
         "high": round(max(o, h, l, c), 2),
@@ -332,6 +524,7 @@ def fetch_live_quote(sym: str) -> dict:
         "prevClose": prev_close,
         "change": chg,
         "changePct": chg_pct,
+        "recentBars": recent_bars,
     }
     _LIVE_CACHE[sym] = (now_ts, payload)
     return payload
@@ -1175,6 +1368,10 @@ class NSEHandler(BaseHTTPRequestHandler):
         self.send_error(404, "Not Found")
 
 
+class ExclusiveHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="HistoricalNSEData Chart Server")
     parser.add_argument("--host", default="127.0.0.1")
@@ -1190,7 +1387,7 @@ def main() -> None:
     port = args.port
     for candidate in [port, 8061, 8062, 8070, 0]:
         try:
-            server = ThreadingHTTPServer((args.host, candidate), NSEHandler)
+            server = ExclusiveHTTPServer((args.host, candidate), NSEHandler)
             port = server.server_address[1]
             break
         except OSError:

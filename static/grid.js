@@ -784,25 +784,97 @@
       }
     }
 
-    // X-axis labels
-    ctx.font = "10px ui-monospace, monospace";
+    // Latest candle price tag on right Y-axis
+    const lastBar = p.candles[p.candles.length - 1];
+    if (lastBar) {
+      const ly = pToY(lastBar.close);
+      if (ly >= MARGIN.top && ly <= MARGIN.top + plotH) {
+        ctx.fillStyle = lastBar.close >= lastBar.open ? "#16a34a" : "#dc2626";
+        ctx.beginPath();
+        ctx.roundRect(MARGIN.left + plotW + 2, ly - 8, MARGIN.right - 5, 16, 3);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 9.5px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lastBar.close.toFixed(1), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ly);
+      }
+    }
+
+    // X-axis labels (show day boundary dates + intraday times in between)
+    ctx.font = "9.5px ui-monospace, monospace";
     ctx.fillStyle = "#6e809d";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    if (intraday && dayMarks.length) {
-      for (const m of dayMarks) {
-        if (m.x > MARGIN.left + 26 && m.x < MARGIN.left + plotW - 26) {
-          ctx.fillText(fmtShortDate(m.date), m.x, MARGIN.top + plotH + 4);
+    if (intraday) {
+      const dayXs = dayMarks.map((m) => m.x);
+      if (dayMarks.length) {
+        ctx.fillStyle = "#94a3b8";
+        for (const m of dayMarks) {
+          if (m.x > MARGIN.left + 30 && m.x < MARGIN.left + plotW - 30) {
+            ctx.fillText(fmtShortDate(m.date), m.x, MARGIN.top + plotH + 4);
+          }
         }
+      }
+      ctx.fillStyle = "#6e809d";
+      const minSpacing = 62;
+      const step = Math.max(1, Math.ceil((visCount * minSpacing) / Math.max(1, plotW)));
+      let lastDrawnX = -999;
+      for (let i = i0; i <= i1; i += step) {
+        const x = idxToX(i);
+        if (x < MARGIN.left + 26 || x > MARGIN.left + plotW - 26) continue;
+        if (x - lastDrawnX < minSpacing - 6) continue;
+        if (dayXs.some((dx) => Math.abs(dx - x) < 42)) continue;
+        ctx.fillText(p.candles[i].time, x, MARGIN.top + plotH + 4);
+        lastDrawnX = x;
       }
     } else {
       const step = Math.max(1, Math.floor(visCount / 5));
       for (let i = i0; i <= i1; i += step) {
         const x = idxToX(i);
         if (x > MARGIN.left + 28 && x < MARGIN.left + plotW - 28) {
-          ctx.fillText(intraday ? p.candles[i].time : p.candles[i].date, x, MARGIN.top + plotH + 4);
+          ctx.fillText(p.candles[i].date, x, MARGIN.top + plotH + 4);
         }
       }
+    }
+
+    // Synced crosshair X-axis timestamp pill
+    if (shared.syncedTs && p.tsIndex.has(shared.syncedTs)) {
+      const sc = p.candles[activeIdx];
+      if (sc) {
+        const sx = idxToX(activeIdx);
+        if (sx >= MARGIN.left && sx <= MARGIN.left + plotW) {
+          const tLabel = intraday ? `${fmtShortDate(sc.date).replace(/\s+\d{4}$/, "")} • ${sc.time}` : sc.date;
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          const tw = ctx.measureText(tLabel).width + 10;
+          const bx = Math.max(MARGIN.left, Math.min(MARGIN.left + plotW - tw, sx - tw / 2));
+          ctx.fillStyle = "#1e293b";
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(bx, MARGIN.top + plotH + 1, tw, 16, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#f1f5f9";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tLabel, bx + tw / 2, MARGIN.top + plotH + 9);
+        }
+      }
+    }
+
+    // Hover crosshair Y-axis price pill
+    if (p.hoverY >= MARGIN.top && p.hoverY <= MARGIN.top + plotH) {
+      const hp = yMin + (1 - (p.hoverY - MARGIN.top) / plotH) * (yMax - yMin);
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.roundRect(MARGIN.left + plotW + 2, p.hoverY - 8, MARGIN.right - 5, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(hp.toFixed(1), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, p.hoverY);
     }
 
     // Update compact OHLC line
@@ -990,11 +1062,13 @@
         const price = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
         if (p.tool === "hline") {
           p.drawings.push({ type: "hline", price, color: "#38bdf8" });
+          setPanelTool(p, "crosshair");
           drawPanel(p);
           return;
         }
         if (p.tool === "vline") {
           p.drawings.push({ type: "vline", idx: idxF, color: "#c084fc" });
+          setPanelTool(p, "crosshair");
           drawPanel(p);
           return;
         }
@@ -1002,8 +1076,9 @@
           const note = window.prompt(`Note for ${p.cfg.label}:`);
           if (note && note.trim()) {
             p.drawings.push({ type: "text", idx: idxF, price, text: note.trim() });
-            drawPanel(p);
           }
+          setPanelTool(p, "crosshair");
+          drawPanel(p);
           return;
         }
         p.dragging = true;
@@ -1023,6 +1098,7 @@
       if (p.dragging && p.dragMode === "draw" && p.activeDrawing) {
         p.drawings.push(p.activeDrawing);
         p.activeDrawing = null;
+        setPanelTool(p, "crosshair");
         drawPanel(p);
       }
       p.dragging = false;
@@ -1259,6 +1335,102 @@
     });
   }
 
+  function isMarketTimeIST() {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(new Date());
+      const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+      if (map.weekday === "Sat" || map.weekday === "Sun") return false;
+      const hm = Number(map.hour) * 60 + Number(map.minute);
+      return hm >= 9 * 60 + 15 && hm <= 15 * 60 + 30;
+    } catch {
+      return false;
+    }
+  }
+
+  let gridLiveInFlight = false;
+  async function pollGridLive() {
+    if (document.hidden || gridLiveInFlight || !panels.length) return;
+    gridLiveInFlight = true;
+    try {
+      await Promise.all(
+        panels.map(async (p) => {
+          if (!p.candles.length) return;
+          try {
+            const res = await fetch(`/api/live?symbol=${encodeURIComponent(p.cfg.id)}`);
+            const d = await res.json();
+            if (!res.ok || !d.ok) return;
+
+            if (p.priceEl) p.priceEl.textContent = `₹${Number(d.close).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            if (p.chgEl && d.changePct != null) {
+              const sgn = d.changePct >= 0 ? "+" : "";
+              p.chgEl.textContent = `${sgn}${d.changePct.toFixed(2)}%`;
+              p.chgEl.className = `p-chg ${d.changePct >= 0 ? "up" : "down"}`;
+            }
+
+            const last = p.candles[p.candles.length - 1];
+            if (d.date < last.date) return;
+
+            const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
+            const stepMin = tfStepMap[p.tf];
+            if (stepMin) {
+              const bars = Array.isArray(d.recentBars) && d.recentBars.length
+                ? d.recentBars
+                : [{ ts: d.ts, date: d.date, time: d.time, open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume || 0 }];
+              const aggMap = new Map();
+              for (const b of bars) {
+                const hr = Number(b.time.slice(0, 2));
+                const mn = Number(b.time.slice(3, 5));
+                const bTime = stepMin === 60
+                  ? `${String(hr).padStart(2, "0")}:00`
+                  : `${String(hr).padStart(2, "0")}:${String(Math.floor(mn / stepMin) * stepMin).padStart(2, "0")}`;
+                const bTs = `${b.date} ${bTime}`;
+                const cur = aggMap.get(bTs);
+                if (!cur) {
+                  aggMap.set(bTs, { ts: bTs, date: b.date, time: bTime, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 });
+                } else {
+                  if (b.high > cur.high) cur.high = b.high;
+                  if (b.low < cur.low) cur.low = b.low;
+                  cur.close = b.close;
+                  cur.volume += b.volume || 0;
+                }
+              }
+              const aggBars = Array.from(aggMap.values()).sort((a, b) => a.ts.localeCompare(b.ts));
+              let added = 0;
+              for (const ab of aggBars) {
+                const exIdx = p.tsIndex.get(ab.ts);
+                if (exIdx != null) {
+                  p.candles[exIdx] = ab;
+                } else if (ab.ts > p.candles[p.candles.length - 1].ts) {
+                  p.tsIndex.set(ab.ts, p.candles.length);
+                  p.candles.push(ab);
+                  added += 1;
+                }
+              }
+              if (added > 0) p.viewEnd += added;
+              recomputePanel(p);
+              drawPanel(p);
+            } else if (p.tf === "1d" && d.date === last.date) {
+              last.close = d.close;
+              if (d.high > last.high) last.high = d.high;
+              if (d.low < last.low) last.low = d.low;
+              last.volume = Math.max(last.volume || 0, d.volume || 0);
+              recomputePanel(p);
+              drawPanel(p);
+            }
+          } catch {}
+        })
+      );
+    } finally {
+      gridLiveInFlight = false;
+    }
+  }
+
   // Boot: fetch available symbols from API, build 2-per-row grid, and sync all to latest common date
   (async () => {
     try {
@@ -1274,6 +1446,10 @@
         sharedDateInput.max = maxDates[maxDates.length - 1];
         sharedDateInput.value = shared.commonLatest;
         rebuildGridPanels();
+        if (isMarketTimeIST()) {
+          setTimeout(pollGridLive, 1500);
+          setInterval(pollGridLive, 5000);
+        }
       }
     } catch (e) {
       console.error(e);

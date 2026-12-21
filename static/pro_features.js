@@ -965,7 +965,7 @@
     try {
       const res = await fetch("/api/symbols");
       const data = await res.json();
-      const syms = (data.symbols || []).filter((s) => s.symbol !== "SENSEX");
+      const syms = data.symbols || [];
       const cur = api()?.state.symbol;
       if (ocSymbolSel) {
         ocSymbolSel.innerHTML = syms
@@ -979,7 +979,7 @@
     const sym = ocSymbolSel?.value;
     if (!sym) return;
     const exp = ocExpirySel?.value || "";
-    ocStatusBadge.textContent = "Fetching from NSE…";
+    ocStatusBadge.textContent = sym === "SENSEX" ? "Fetching SENSEX chain…" : "Fetching from NSE…";
     ocRefreshBtn.disabled = true;
     try {
       const qs = new URLSearchParams({ symbol: sym });

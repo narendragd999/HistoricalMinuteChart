@@ -2008,6 +2008,7 @@
     if (state.tool === "hline") {
       getDrawings().push({ type: "hline", price, color: "#38bdf8" });
       showToast(`H-Line at ${price.toFixed(2)}`);
+      setTool("crosshair");
       render();
       return;
     }
@@ -2015,6 +2016,7 @@
     if (state.tool === "vline") {
       getDrawings().push({ type: "vline", idx: idxF, color: "#c084fc" });
       showToast("Vertical line added");
+      setTool("crosshair");
       render();
       return;
     }
@@ -2024,8 +2026,9 @@
       if (note && note.trim()) {
         getDrawings().push({ type: "text", idx: idxF, price, text: note.trim() });
         showToast("Note added");
-        render();
       }
+      setTool("crosshair");
+      render();
       return;
     }
 
@@ -2045,6 +2048,7 @@
     if (state.dragging && state.dragMode === "draw" && state.activeDrawing) {
       getDrawings().push(state.activeDrawing);
       state.activeDrawing = null;
+      setTool("crosshair");
       render();
     }
     state.dragging = false;
@@ -2719,8 +2723,49 @@
   let liveOn = false;
   let liveTimer = null;
 
+  function isMarketTimeIST() {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(new Date());
+      const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+      if (map.weekday === "Sat" || map.weekday === "Sun") return false;
+      const hm = Number(map.hour) * 60 + Number(map.minute);
+      return hm >= 9 * 60 + 15 && hm <= 15 * 60 + 30;
+    } catch {
+      return false;
+    }
+  }
+
+  function setLiveMode(on, notify = true) {
+    if (!liveToggleBtn) return;
+    liveOn = Boolean(on);
+    if (liveTimer) {
+      clearInterval(liveTimer);
+      liveTimer = null;
+    }
+    if (liveOn) {
+      liveToggleBtn.classList.remove("closed");
+      liveToggleBtn.classList.add("on");
+      liveToggleBtn.textContent = "● Live…";
+      pollLiveQuote();
+      liveTimer = setInterval(pollLiveQuote, 3000);
+      if (notify) showToast("Live quote polling ON (3s via yfinance)");
+    } else {
+      liveToggleBtn.classList.remove("on", "closed");
+      liveToggleBtn.textContent = "● Live: OFF";
+      if (notify) showToast("Live quote polling OFF");
+    }
+  }
+
+  let liveInFlight = false;
   async function pollLiveQuote() {
-    if (!liveOn) return;
+    if (!liveOn || document.hidden || liveInFlight) return;
+    liveInFlight = true;
     try {
       const res = await fetch(`/api/live?symbol=${encodeURIComponent(state.symbol)}`);
       const d = await res.json();
@@ -2740,52 +2785,75 @@
         changeVal.className = `chg-pill ${d.change >= 0 ? "up" : "down"}`;
       }
 
-      // Smartly update or append rightmost candle when viewing latest date
+      // Smartly merge & aggregate today's live bars into the active timeframe (no gaps or 1m-in-5m mismatch)
       if (state.candles.length) {
         const last = state.candles[state.candles.length - 1];
         if (d.date >= last.date) {
-          if (d.ts === last.ts || (state.tf !== "1m" && d.date === last.date && state.tf === "1d")) {
+          const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
+          const stepMin = tfStepMap[state.tf];
+          if (stepMin) {
+            const bars = Array.isArray(d.recentBars) && d.recentBars.length
+              ? d.recentBars
+              : [{ ts: d.ts, date: d.date, time: d.time, open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume || 0 }];
+            const aggMap = new Map();
+            for (const b of bars) {
+              const hr = Number(b.time.slice(0, 2));
+              const mn = Number(b.time.slice(3, 5));
+              const bTime = stepMin === 60
+                ? `${String(hr).padStart(2, "0")}:00`
+                : `${String(hr).padStart(2, "0")}:${String(Math.floor(mn / stepMin) * stepMin).padStart(2, "0")}`;
+              const bTs = `${b.date} ${bTime}`;
+              const cur = aggMap.get(bTs);
+              if (!cur) {
+                aggMap.set(bTs, {
+                  ts: bTs,
+                  date: b.date,
+                  time: bTime,
+                  open: b.open,
+                  high: b.high,
+                  low: b.low,
+                  close: b.close,
+                  volume: b.volume || 0,
+                });
+              } else {
+                if (b.high > cur.high) cur.high = b.high;
+                if (b.low < cur.low) cur.low = b.low;
+                cur.close = b.close;
+                cur.volume += b.volume || 0;
+              }
+            }
+            const aggBars = Array.from(aggMap.values()).sort((a, b) => a.ts.localeCompare(b.ts));
+            const idxByTs = new Map(state.candles.map((c, i) => [c.ts, i]));
+            let added = 0;
+            for (const ab of aggBars) {
+              const exIdx = idxByTs.get(ab.ts);
+              if (exIdx != null) {
+                state.candles[exIdx] = ab;
+              } else if (ab.ts > state.candles[state.candles.length - 1].ts) {
+                idxByTs.set(ab.ts, state.candles.length);
+                state.candles.push(ab);
+                added += 1;
+              }
+            }
+            if (added > 0) state.viewEnd += added;
+          } else if (state.tf === "1d" && d.date === last.date) {
             last.close = d.close;
             if (d.high > last.high) last.high = d.high;
             if (d.low < last.low) last.low = d.low;
             last.volume = Math.max(last.volume || 0, d.volume || 0);
-          } else if (d.ts > last.ts && ["1m", "5m"].includes(state.tf)) {
-            state.candles.push({
-              ts: d.ts,
-              date: d.date,
-              time: d.time,
-              open: d.open,
-              high: d.high,
-              low: d.low,
-              close: d.close,
-              volume: d.volume || 0,
-            });
-            state.viewEnd += 1;
           }
           recomputeIndicators();
           render();
         }
       }
     } catch {}
+    finally {
+      liveInFlight = false;
+    }
   }
 
   if (liveToggleBtn) {
-    liveToggleBtn.addEventListener("click", () => {
-      liveOn = !liveOn;
-      if (liveOn) {
-        liveToggleBtn.classList.add("on");
-        liveToggleBtn.textContent = "● Live…";
-        pollLiveQuote();
-        liveTimer = setInterval(pollLiveQuote, 15000);
-        showToast("Live quote polling ON (15s via yfinance)");
-      } else {
-        clearInterval(liveTimer);
-        liveTimer = null;
-        liveToggleBtn.classList.remove("on", "closed");
-        liveToggleBtn.textContent = "● Live: OFF";
-        showToast("Live quote polling OFF");
-      }
-    });
+    liveToggleBtn.addEventListener("click", () => setLiveMode(!liveOn, true));
   }
 
   // Clean bridge for modular Pro features (Watchlist, Bar Replay, Layouts, Backtest, Screenshot, Alerts)
@@ -2814,5 +2882,8 @@
     await loadSymbolsMeta();
     await loadDrawings(state.symbol);
     await loadData(true);
+    if (isMarketTimeIST()) {
+      setLiveMode(true, false);
+    }
   })();
 })();
