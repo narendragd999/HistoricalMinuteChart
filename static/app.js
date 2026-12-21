@@ -1857,18 +1857,15 @@
       const d = list[di];
       const isSel = di === state.selectedDrawIdx && !state.activeDrawing;
       ctx.save();
-      if (d.dashed) ctx.setLineDash([6, 4]);
-      const lwCustom = d.lineWidth ? Number(d.lineWidth) : 0;
       if (d.type === "hline") {
         const y = priceToY(d.price, yMin, yMax, plotH);
         ctx.strokeStyle = d.color || "#38bdf8";
-        ctx.lineWidth = lwCustom || 1.6;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(MARGIN.left, y);
         ctx.lineTo(MARGIN.left + plotW, y);
         ctx.stroke();
         if (isSel) {
-          ctx.setLineDash([]);
           ctx.fillStyle = "#fff";
           ctx.strokeStyle = d.color || "#38bdf8";
           ctx.lineWidth = 2;
@@ -1882,12 +1879,11 @@
         const x2 = idxToX(d.i2, plotW);
         const y2 = priceToY(d.p2, yMin, yMax, plotH);
         ctx.strokeStyle = d.color || "#facc15";
-        ctx.lineWidth = lwCustom || 1.8;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
         ctx.stroke();
-        ctx.setLineDash([]);
         ctx.fillStyle = isSel ? "#fff" : (d.color || "#facc15");
         ctx.strokeStyle = d.color || "#facc15";
         ctx.lineWidth = isSel ? 2 : 1;
@@ -2172,40 +2168,11 @@
     return null;
   }
 
-  function snapPriceIfMagnet(idxF, price) {
-    if (!state.magnet || !state.candles.length) return price;
-    const idx = Math.max(0, Math.min(state.candles.length - 1, Math.round(idxF)));
-    const c = state.candles[idx];
-    if (!c) return price;
-    const cands = [c.open, c.high, c.low, c.close];
-    let best = price, bestD = Infinity;
-    for (const v of cands) {
-      const dd = Math.abs(v - price);
-      if (dd < bestD) { bestD = dd; best = v; }
-    }
-    return best;
-  }
-
-  function syncDrawStyleBar() {
-    const bar = document.getElementById("drawStyleBar");
-    if (!bar) return;
-    const list = getDrawings();
-    const sel = state.selectedDrawIdx >= 0 && state.selectedDrawIdx < list.length ? list[state.selectedDrawIdx] : null;
-    bar.hidden = !sel;
-    if (!sel) return;
-    const dashBtn = document.getElementById("dsDashBtn");
-    if (dashBtn) dashBtn.classList.toggle("active-soft", Boolean(sel.dashed));
-    bar.querySelectorAll(".ds-lw").forEach((b) => {
-      b.classList.toggle("active-soft", Number(b.dataset.lw) === Number(sel.lineWidth || 2));
-    });
-  }
-
   function deleteSelectedDrawing() {
     const arr = getDrawings();
     if (state.selectedDrawIdx >= 0 && state.selectedDrawIdx < arr.length) {
       arr.splice(state.selectedDrawIdx, 1);
       state.selectedDrawIdx = -1;
-      syncDrawStyleBar();
       render();
       showToast("Selected drawing deleted");
       return true;
@@ -2272,14 +2239,11 @@
         state.autoScale = false;
         autoScaleBtn.classList.remove("active-soft");
       } else if (state.dragMode === "draw" && state.activeDrawing) {
-        const p = snapPriceIfMagnet(idxF, yToPrice(y, state.yMin, state.yMax, plotH));
+        const p = yToPrice(y, state.yMin, state.yMax, plotH);
         state.activeDrawing.i2 = idxF;
         state.activeDrawing.p2 = p;
       } else if (state.dragMode === "editDraw" && state.editDraw) {
-        const rawP = yToPrice(y, state.yMin, state.yMax, plotH);
-        const curP = (state.editDraw.mode === "p1" || state.editDraw.mode === "p2")
-          ? snapPriceIfMagnet(idxF, rawP)
-          : rawP;
+        const curP = yToPrice(y, state.yMin, state.yMax, plotH);
         const { drawing, mode, startIdx, startPrice, orig } = state.editDraw;
         const dIdx = idxF - startIdx;
         const dP = curP - startPrice;
@@ -2339,7 +2303,6 @@
         const hit = hitTestDrawing(drawings, x, y, plotW, plotH);
         if (hit) {
           state.selectedDrawIdx = hit.index;
-          syncDrawStyleBar();
           const target = drawings[hit.index];
           state.dragging = true;
           state.dragMode = "editDraw";
@@ -2356,7 +2319,6 @@
         }
       }
       state.selectedDrawIdx = -1;
-      syncDrawStyleBar();
       state.dragging = true;
       state.dragMode = "pan";
       state.dragOrigStart = state.viewStart;
@@ -2366,7 +2328,7 @@
     }
 
     const idxF = xToIdx(x, plotW);
-    const price = snapPriceIfMagnet(idxF, yToPrice(y, state.yMin, state.yMax, plotH));
+    const price = yToPrice(y, state.yMin, state.yMax, plotH);
 
     if (state.tool === "hline") {
       getDrawings().push({ type: "hline", price, color: "#38bdf8" });
@@ -2714,49 +2676,6 @@
       deleteSelectedDrawing();
     }
   });
-
-  // Magnet OHLC snap toggle
-  const magnetBtn = document.getElementById("magnetBtn");
-  if (magnetBtn) {
-    magnetBtn.addEventListener("click", () => {
-      state.magnet = !state.magnet;
-      magnetBtn.classList.toggle("active", state.magnet);
-      showToast(state.magnet ? "Magnet ON (snaps to candle OHLC)" : "Magnet OFF");
-    });
-  }
-
-  // Drawing Style Bar wiring
-  const drawStyleBar = document.getElementById("drawStyleBar");
-  if (drawStyleBar) {
-    drawStyleBar.querySelectorAll(".ds-col").forEach((b) => {
-      b.addEventListener("click", () => {
-        const arr = getDrawings();
-        const sel = arr[state.selectedDrawIdx];
-        if (!sel) return;
-        sel.color = b.dataset.color;
-        render();
-      });
-    });
-    drawStyleBar.querySelectorAll(".ds-lw").forEach((b) => {
-      b.addEventListener("click", () => {
-        const arr = getDrawings();
-        const sel = arr[state.selectedDrawIdx];
-        if (!sel) return;
-        sel.lineWidth = Number(b.dataset.lw);
-        syncDrawStyleBar();
-        render();
-      });
-    });
-    document.getElementById("dsDashBtn")?.addEventListener("click", () => {
-      const arr = getDrawings();
-      const sel = arr[state.selectedDrawIdx];
-      if (!sel) return;
-      sel.dashed = !sel.dashed;
-      syncDrawStyleBar();
-      render();
-    });
-    document.getElementById("dsDelBtn")?.addEventListener("click", () => deleteSelectedDrawing());
-  }
 
   document.getElementById("saveDrawingsBtn").addEventListener("click", async () => {
     try {

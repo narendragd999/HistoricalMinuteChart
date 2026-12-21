@@ -187,9 +187,6 @@
           <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.9" fill="none"><polyline points="5 7 5 5 19 5 19 7"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
         </button>
         <div class="dt-spacer"></div>
-        <button class="dt-btn" id="magnetBtn" title="Magnet Mode: snap drawings to candle OHLC">
-          <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="1.9" fill="none"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><line x1="6" y1="8" x2="10" y2="8"/><line x1="14" y1="8" x2="18" y2="8"/></svg>
-        </button>
         <button class="dt-btn" id="undoBtn" title="Undo Last Drawing (Z / Ctrl+Z)">
           <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
         </button>
@@ -203,19 +200,6 @@
         <canvas id="chartCanvas"></canvas>
         <div class="ohlc-legend" id="ohlcLegend">Loading data…</div>
         <div class="compare-legend" id="compareLegend"></div>
-        <div class="draw-style-bar" id="drawStyleBar" hidden style="position:absolute;top:10px;right:92px;z-index:20;display:flex;align-items:center;gap:5px;padding:4px 7px;border-radius:7px;background:rgba(13,19,31,0.94);border:1px solid #2b3c57;box-shadow:0 6px 18px rgba(0,0,0,0.4);">
-          <button class="ds-col" data-color="#38bdf8" title="Cyan" style="width:15px;height:15px;border-radius:50%;border:1px solid #fff3;background:#38bdf8;cursor:pointer;"></button>
-          <button class="ds-col" data-color="#facc15" title="Yellow" style="width:15px;height:15px;border-radius:50%;border:1px solid #fff3;background:#facc15;cursor:pointer;"></button>
-          <button class="ds-col" data-color="#22c55e" title="Green" style="width:15px;height:15px;border-radius:50%;border:1px solid #fff3;background:#22c55e;cursor:pointer;"></button>
-          <button class="ds-col" data-color="#ef4444" title="Red" style="width:15px;height:15px;border-radius:50%;border:1px solid #fff3;background:#ef4444;cursor:pointer;"></button>
-          <button class="ds-col" data-color="#f8fafc" title="White" style="width:15px;height:15px;border-radius:50%;border:1px solid #fff3;background:#f8fafc;cursor:pointer;"></button>
-          <span style="width:1px;height:14px;background:#2b3c57;margin:0 2px;"></span>
-          <button class="tb-btn ds-lw" data-lw="1" style="padding:2px 6px;font-size:10px;">1px</button>
-          <button class="tb-btn ds-lw" data-lw="2" style="padding:2px 6px;font-size:10px;">2px</button>
-          <button class="tb-btn ds-lw" data-lw="3" style="padding:2px 6px;font-size:10px;">3px</button>
-          <button class="tb-btn" id="dsDashBtn" title="Toggle Dashed / Solid" style="padding:2px 7px;font-size:11px;">┄</button>
-          <button class="tb-btn action-btn danger" id="dsDelBtn" title="Delete Selected Drawing (Del / Right-click)" style="padding:2px 7px;font-size:11px;">🗑</button>
-        </div>
         <div class="toast" id="toast"></div>
       </div>
 
