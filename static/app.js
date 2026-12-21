@@ -2895,7 +2895,8 @@
       // Smartly merge & aggregate today's live bars into the active timeframe (no gaps or 1m-in-5m mismatch)
       if (state.candles.length) {
         const last = state.candles[state.candles.length - 1];
-        if (d.date >= last.date) {
+        const gapDays = (Date.parse(d.date) - Date.parse(last.date)) / 86400000;
+        if (d.date >= last.date && gapDays <= 10) {
           const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
           const stepMin = tfStepMap[state.tf];
           if (stepMin) {

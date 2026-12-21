@@ -1409,6 +1409,17 @@ class NSEHandler(BaseHTTPRequestHandler):
                 if proc.returncode != 0:
                     self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Fetch failed")[-400:]}, status=500)
                     return
+                # Immediately top up recent candles to today via yfinance so newly added symbols have no gap
+                try:
+                    subprocess.run(
+                        [sys.executable, "-u", str(BASE_DIR / "fetch_yf.py"), "--symbols", target],
+                        cwd=str(BASE_DIR),
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                    )
+                except Exception:
+                    pass
                 updated = load_symbols()
                 meta = fetch_symbol_meta(updated, target) if target in updated else None
                 if not meta:
