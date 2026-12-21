@@ -263,6 +263,23 @@
     p.autoBtn.classList.add("active-soft");
   }
 
+  let _rafDrawAll = 0;
+  function scheduleDrawAll() {
+    if (_rafDrawAll) return;
+    _rafDrawAll = requestAnimationFrame(() => {
+      _rafDrawAll = 0;
+      panels.forEach(drawPanel);
+    });
+  }
+
+  function recomputePanel(p) {
+    const closes = p.candles.map((c) => c.close);
+    p.ema9 = calcEMA(closes, 9);
+    p.ema21 = calcEMA(closes, 21);
+    p.vwap = calcSessionVwap(p.candles);
+    p.sr = calcSR(p.candles);
+  }
+
   async function loadPanel(p) {
     const qs = new URLSearchParams({
       symbol: p.cfg.id,
@@ -277,11 +294,7 @@
       p.prevClose = d.prevClose;
       p.tsIndex = new Map();
       p.candles.forEach((c, i) => p.tsIndex.set(c.ts, i));
-      const closes = p.candles.map((c) => c.close);
-      p.ema9 = calcEMA(closes, 9);
-      p.ema21 = calcEMA(closes, 21);
-      p.vwap = calcSessionVwap(p.candles);
-      p.sr = calcSR(p.candles);
+      recomputePanel(p);
       try {
         const dr = await fetch(`/api/drawings?symbol=${encodeURIComponent(p.cfg.id)}`);
         const dj = await dr.json();
@@ -1033,7 +1046,7 @@
       const idx = Math.max(0, Math.min(p.candles.length - 1, Math.round(p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart))));
       if (p.candles[idx]) {
         shared.syncedTs = p.candles[idx].ts;
-        panels.forEach(drawPanel);
+        scheduleDrawAll();
       }
     });
 
@@ -1041,7 +1054,7 @@
       p.hoverX = -1;
       p.hoverY = -1;
       shared.syncedTs = null;
-      panels.forEach(drawPanel);
+      scheduleDrawAll();
     });
 
     p.canvas.addEventListener("mousedown", (e) => {
