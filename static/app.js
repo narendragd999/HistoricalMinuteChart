@@ -3074,10 +3074,13 @@
   async function pollLiveQuote(forceOnce = false) {
     if ((!liveOn && !forceOnce) || document.hidden || liveInFlight) return;
     liveInFlight = true;
+    const reqSym = state.symbol;
     try {
-      const res = await fetch(`/api/live?symbol=${encodeURIComponent(state.symbol)}`);
+      const res = await fetch(`/api/live?symbol=${encodeURIComponent(reqSym)}`);
       const d = await res.json();
       if (!res.ok || !d.ok) return;
+      // Guard against async race if user switched symbols while request was in flight
+      if (reqSym !== state.symbol || (d.symbol && d.symbol !== state.symbol)) return;
 
       liveToggleBtn.classList.toggle("on", Boolean(d.marketOpen));
       liveToggleBtn.classList.toggle("closed", !d.marketOpen);

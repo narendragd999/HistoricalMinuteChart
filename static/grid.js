@@ -1476,10 +1476,12 @@
       await Promise.all(
         panels.map(async (p) => {
           if (!p.candles.length) return;
+          const reqSym = p.cfg.id;
           try {
-            const res = await fetch(`/api/live?symbol=${encodeURIComponent(p.cfg.id)}`);
+            const res = await fetch(`/api/live?symbol=${encodeURIComponent(reqSym)}`);
             const d = await res.json();
             if (!res.ok || !d.ok) return;
+            if (reqSym !== p.cfg.id || (d.symbol && d.symbol !== p.cfg.id)) return;
 
             if (p.priceEl) p.priceEl.textContent = `₹${Number(d.close).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
             if (p.chgEl && d.changePct != null) {
