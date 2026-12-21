@@ -263,6 +263,56 @@
     p.autoBtn.classList.add("active-soft");
   }
 
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function hitTestPanelDrawing(p, x, y, plotW, plotH) {
+    const left = MARGIN.left, right = MARGIN.left + plotW;
+    const top = MARGIN.top, bottom = MARGIN.top + plotH;
+    const span = (p.viewEnd - p.viewStart) || 1;
+    const ySpan = (p.yMax - p.yMin) || 1;
+    const toX = (i) => MARGIN.left + ((i - p.viewStart) / span) * plotW;
+    const toY = (pr) => MARGIN.top + (1 - (pr - p.yMin) / ySpan) * plotH;
+    for (let i = p.drawings.length - 1; i >= 0; i--) {
+      const d = p.drawings[i];
+      if (!d) continue;
+      if (d.type === "hline") {
+        if (Math.abs(y - toY(d.price)) <= 7 && x >= left && x <= right) return { index: i, mode: "move", cursor: "ns-resize" };
+      } else if (d.type === "vline") {
+        if (Math.abs(x - toX(d.idx)) <= 7 && y >= top && y <= bottom) return { index: i, mode: "move", cursor: "ew-resize" };
+      } else if (d.type === "text") {
+        const tx = toX(d.idx), ty = toY(d.price);
+        const tw = Math.max(48, (d.text || "Note").length * 7 + 14);
+        if (x >= tx - 8 && x <= tx + tw && y >= ty - 14 && y <= ty + 14) return { index: i, mode: "move", cursor: "move" };
+      } else if (d.i1 != null && d.p1 != null && d.i2 != null && d.p2 != null) {
+        const x1 = toX(d.i1), y1 = toY(d.p1), x2 = toX(d.i2), y2 = toY(d.p2);
+        if (Math.hypot(x - x1, y - y1) <= 10) return { index: i, mode: "p1", cursor: "grab" };
+        if (Math.hypot(x - x2, y - y2) <= 10) return { index: i, mode: "p2", cursor: "grab" };
+        if (d.type === "trend") {
+          if (distToSegment(x, y, x1, y1, x2, y2) <= 7) return { index: i, mode: "move", cursor: "move" };
+        } else if (d.type === "ray") {
+          const dx = x2 - x1, dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          if (len > 1) {
+            const ex = x1 + (dx / len) * (plotW * 2);
+            const ey = y1 + (dy / len) * (plotW * 2);
+            if (distToSegment(x, y, x1, y1, ex, ey) <= 7) return { index: i, mode: "move", cursor: "move" };
+          }
+        } else {
+          const minX = Math.min(x1, x2) - 4, maxX = Math.max(x1, x2) + 4;
+          const minY = Math.min(y1, y2) - 4, maxY = Math.max(y1, y2) + 4;
+          if (x >= minX && x <= maxX && y >= minY && y <= maxY) return { index: i, mode: "move", cursor: "move" };
+        }
+      }
+    }
+    return null;
+  }
+
   let _rafDrawAll = 0;
   function scheduleDrawAll() {
     if (_rafDrawAll) return;
@@ -1037,12 +1087,44 @@
         } else if (p.dragMode === "draw" && p.activeDrawing) {
           p.activeDrawing.i2 = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
           p.activeDrawing.p2 = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+        } else if (p.dragMode === "editDraw" && p.editDraw) {
+          const idxF = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          const curP = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+          const { drawing, mode, startIdx, startPrice, orig } = p.editDraw;
+          const dIdx = idxF - startIdx;
+          const dP = curP - startPrice;
+          if (mode === "p1") {
+            drawing.i1 = idxF;
+            drawing.p1 = curP;
+          } else if (mode === "p2") {
+            drawing.i2 = idxF;
+            drawing.p2 = curP;
+          } else if (drawing.type === "hline") {
+            drawing.price = orig.price + dP;
+          } else if (drawing.type === "vline") {
+            drawing.idx = orig.idx + dIdx;
+          } else if (drawing.type === "text") {
+            drawing.idx = orig.idx + dIdx;
+            drawing.price = orig.price + dP;
+          } else {
+            drawing.i1 = orig.i1 + dIdx;
+            drawing.p1 = orig.p1 + dP;
+            drawing.i2 = orig.i2 + dIdx;
+            drawing.p2 = orig.p2 + dP;
+          }
         }
         drawPanel(p);
         return;
       }
 
-      p.canvas.style.cursor = x > MARGIN.left + plotW ? "ns-resize" : p.tool === "crosshair" ? "crosshair" : "cell";
+      if (x > MARGIN.left + plotW) {
+        p.canvas.style.cursor = "ns-resize";
+      } else if (p.tool === "crosshair") {
+        const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+        p.canvas.style.cursor = hit ? hit.cursor : "crosshair";
+      } else {
+        p.canvas.style.cursor = "cell";
+      }
       const idx = Math.max(0, Math.min(p.candles.length - 1, Math.round(p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart))));
       if (p.candles[idx]) {
         shared.syncedTs = p.candles[idx].ts;
@@ -1099,6 +1181,21 @@
         p.activeDrawing = { type: p.tool, i1: idxF, p1: price, i2: idxF, p2: price };
         drawPanel(p);
       } else {
+        const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+        if (hit) {
+          const target = p.drawings[hit.index];
+          p.dragging = true;
+          p.dragMode = "editDraw";
+          p.editDraw = {
+            drawing: target,
+            mode: hit.mode,
+            startIdx: p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart),
+            startPrice: p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin),
+            orig: { ...target },
+          };
+          p.canvas.style.cursor = "grabbing";
+          return;
+        }
         p.dragging = true;
         p.dragMode = "pan";
         p.origStart = p.viewStart;
@@ -1112,6 +1209,10 @@
         p.drawings.push(p.activeDrawing);
         p.activeDrawing = null;
         setPanelTool(p, "crosshair");
+        drawPanel(p);
+      } else if (p.dragging && p.dragMode === "editDraw") {
+        p.editDraw = null;
+        p.canvas.style.cursor = "crosshair";
         drawPanel(p);
       }
       p.dragging = false;
