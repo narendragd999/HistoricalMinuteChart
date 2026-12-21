@@ -460,3 +460,113 @@ html, body {
 .grid-shortcuts strong {
   color: #9fb0c9;
 }
+
+/* Light Theme (Soft Low-Glare Daylight Palette, synced with single chart via hnse_theme) */
+[data-theme="light"] {
+  --bg: #eef2f6;
+  --panel: #f8fafc;
+  --chart: #f7f9fc;
+  --btn: #e8edf4;
+  --btn-hover: #dbe4ef;
+  --border: #cfd8e3;
+  --border-soft: #dde5ef;
+  --text: #0f172a;
+  --muted: #526277;
+}
+
+[data-theme="light"] .grid-header,
+[data-theme="light"] .chart-card,
+[data-theme="light"] .card-head,
+[data-theme="light"] .card-tools,
+[data-theme="light"] .card-ov-bar,
+[data-theme="light"] .g-date-wrap,
+[data-theme="light"] .ref-line-box {
+  background: #f8fafc;
+  border-color: #cfd8e3;
+  color: #0f172a;
+}
+
+[data-theme="light"] .g-btn,
+[data-theme="light"] .c-btn,
+[data-theme="light"] .ct-btn,
+[data-theme="light"] .g-select,
+[data-theme="light"] .c-select,
+[data-theme="light"] .sym-pick {
+  background: #e8edf4;
+  border-color: #cfd8e3;
+  color: #1e293b;
+}
+
+[data-theme="light"] .g-btn:hover,
+[data-theme="light"] .c-btn:hover,
+[data-theme="light"] .ct-btn:hover {
+  background: #dbe4ef;
+  color: #0f172a;
+}
+
+[data-theme="light"] .g-btn.primary {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+[data-theme="light"] .g-btn.active-soft,
+[data-theme="light"] .c-btn.active-soft,
+[data-theme="light"] .ct-btn.active {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+}
+
+[data-theme="light"] .g-btn.danger,
+[data-theme="light"] .c-btn.danger {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+[data-theme="light"] .g-btn.danger:hover,
+[data-theme="light"] .c-btn.danger:hover {
+  background: #fecaca;
+  color: #991b1b;
+}
+
+[data-theme="light"] .g-date-wrap input[type="date"],
+[data-theme="light"] .ref-line-box input[type="text"],
+[data-theme="light"] .g-lbl,
+[data-theme="light"] .gh-hint,
+[data-theme="light"] .gov-chk,
+[data-theme="light"] .card-ohlc,
+[data-theme="light"] .grid-shortcuts {
+  color: #334155;
+}
+
+[data-theme="light"] .card-price,
+[data-theme="light"] .grid-shortcuts strong {
+  color: #0f172a;
+}
+
+[data-theme="light"] .card-ohlc .up,
+[data-theme="light"] .card-chg.up {
+  color: #15803d;
+}
+
+[data-theme="light"] .card-ohlc .down,
+[data-theme="light"] .card-chg.down {
+  color: #b91c1c;
+}
+
+[data-theme="light"] .g-btn.psych-btn.on {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #d97706;
+  color: #92400e;
+}
+
+[data-theme="light"] .chart-card.focused {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.3);
+}
+
+[data-theme="light"] .gh-row {
+  scrollbar-color: #b6c4d6 #f8fafc;
+}

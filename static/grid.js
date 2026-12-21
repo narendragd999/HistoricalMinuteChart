@@ -390,11 +390,12 @@
     const ctx = p.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#0b1019";
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.fillStyle = isLight ? "#f7f9fc" : "#0b1019";
     ctx.fillRect(0, 0, w, h);
 
     if (!p.candles.length) {
-      ctx.fillStyle = "#64748b";
+      ctx.fillStyle = isLight ? "#64748b" : "#64748b";
       ctx.font = "12px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("No data", w / 2, h / 2);
@@ -433,13 +434,13 @@
     for (let k = 0; k <= 4; k++) {
       const v = yMin + (k / 4) * (yMax - yMin);
       const y = Math.round(pToY(v)) + 0.5;
-      ctx.strokeStyle = "#141d2c";
+      ctx.strokeStyle = isLight ? "#e2e8f0" : "#141d2c";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(MARGIN.left, y);
       ctx.lineTo(MARGIN.left + plotW, y);
       ctx.stroke();
-      ctx.fillStyle = "#7b8ca6";
+      ctx.fillStyle = isLight ? "#475569" : "#7b8ca6";
       ctx.fillText(v.toFixed(1), MARGIN.left + plotW + 6, y);
     }
 
@@ -458,7 +459,7 @@
           const x = Math.round(idxToX(i)) + 0.5;
           ctx.save();
           ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = "#223047";
+          ctx.strokeStyle = isLight ? "#cbd5e1" : "#223047";
           ctx.beginPath();
           ctx.moveTo(x, MARGIN.top);
           ctx.lineTo(x, MARGIN.top + plotH);
@@ -580,7 +581,7 @@
         const top = Math.min(yO, yC);
         const bh = Math.max(1.2, Math.abs(yC - yO));
         if (p.chartType === "hollow" && up) {
-          ctx.fillStyle = "#0b1019";
+          ctx.fillStyle = isLight ? "#f7f9fc" : "#0b1019";
           ctx.fillRect(x - bw / 2, top, bw, bh);
           ctx.strokeRect(x - bw / 2, top, bw, bh);
         } else {
@@ -866,20 +867,20 @@
 
     // X-axis labels (show day boundary dates + intraday times in between)
     ctx.font = "9.5px ui-monospace, monospace";
-    ctx.fillStyle = "#6e809d";
+    ctx.fillStyle = isLight ? "#475569" : "#6e809d";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     if (intraday) {
       const dayXs = dayMarks.map((m) => m.x);
       if (dayMarks.length) {
-        ctx.fillStyle = "#94a3b8";
+        ctx.fillStyle = isLight ? "#1e293b" : "#94a3b8";
         for (const m of dayMarks) {
           if (m.x > MARGIN.left + 30 && m.x < MARGIN.left + plotW - 30) {
             ctx.fillText(fmtShortDate(m.date), m.x, MARGIN.top + plotH + 4);
           }
         }
       }
-      ctx.fillStyle = "#6e809d";
+      ctx.fillStyle = isLight ? "#64748b" : "#6e809d";
       const minSpacing = 62;
       const step = Math.max(1, Math.ceil((visCount * minSpacing) / Math.max(1, plotW)));
       let lastDrawnX = -999;
@@ -1484,7 +1485,7 @@
             if (p.chgEl && d.changePct != null) {
               const sgn = d.changePct >= 0 ? "+" : "";
               p.chgEl.textContent = `${sgn}${d.changePct.toFixed(2)}%`;
-              p.chgEl.className = `p-chg ${d.changePct >= 0 ? "up" : "down"}`;
+              p.chgEl.className = `card-chg ${d.changePct >= 0 ? "up" : "down"}`;
             }
 
             const last = p.candles[p.candles.length - 1];
@@ -1543,6 +1544,28 @@
     } finally {
       gridLiveInFlight = false;
     }
+  }
+
+  // Light / Dark Theme toggle (synced with single chart via localStorage "hnse_theme")
+  const gridThemeToggleBtn = document.getElementById("gridThemeToggleBtn");
+  function applyGridTheme(theme) {
+    if (theme === "light") {
+      document.documentElement.dataset.theme = "light";
+      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☾ Dark"; gridThemeToggleBtn.title = "Switch to Dark Theme"; }
+    } else {
+      delete document.documentElement.dataset.theme;
+      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☀ Light"; gridThemeToggleBtn.title = "Switch to Light Theme"; }
+    }
+    try { localStorage.setItem("hnse_theme", theme); } catch {}
+    scheduleDrawAll();
+  }
+  try {
+    applyGridTheme(localStorage.getItem("hnse_theme") || "dark");
+  } catch {}
+  if (gridThemeToggleBtn) {
+    gridThemeToggleBtn.addEventListener("click", () => {
+      applyGridTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    });
   }
 
   // Boot: fetch available symbols from API, build 2-per-row grid, and sync all to latest common date
