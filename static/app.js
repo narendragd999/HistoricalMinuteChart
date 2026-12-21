@@ -3,6 +3,7 @@
   "use strict";
 
   const SYMBOL_INFO = {
+    SENSEX: { label: "BSE SENSEX", name: "BSE SENSEX", color: "#ef4444" },
     NIFTY: { label: "NIFTY 50", name: "NIFTY 50", color: "#38bdf8" },
     BANKNIFTY: { label: "BANKNIFTY", name: "NIFTY BANK", color: "#4ade80" },
     FINNIFTY: { label: "FINNIFTY", name: "NIFTY FIN SERVICE", color: "#f59e0b" },
@@ -10,7 +11,7 @@
   };
 
   const state = {
-    symbol: "NIFTY",
+    symbol: "SENSEX",
     tf: "5m",
     range: "Max",
     endDate: "",
