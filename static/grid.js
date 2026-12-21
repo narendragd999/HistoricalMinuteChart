@@ -1551,10 +1551,10 @@
   function applyGridTheme(theme) {
     if (theme === "light") {
       document.documentElement.dataset.theme = "light";
-      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☾ Dark"; gridThemeToggleBtn.title = "Switch to Dark Theme"; }
+      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☾ Dark Theme"; gridThemeToggleBtn.title = "Switch to Dark Theme"; }
     } else {
       delete document.documentElement.dataset.theme;
-      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☀ Light"; gridThemeToggleBtn.title = "Switch to Light Theme"; }
+      if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☀ Light Theme"; gridThemeToggleBtn.title = "Switch to Light Theme"; }
     }
     try { localStorage.setItem("hnse_theme", theme); } catch {}
     scheduleDrawAll();
@@ -1565,6 +1565,127 @@
   if (gridThemeToggleBtn) {
     gridThemeToggleBtn.addEventListener("click", () => {
       applyGridTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    });
+  }
+
+  // Common Header Menu (☰ Menu ▾) + Settings & Telegram Modal + Sync + Lock
+  const gridMenuBtn = document.getElementById("gridMenuBtn");
+  const gridMenu = document.getElementById("gridMenu");
+  if (gridMenuBtn && gridMenu) {
+    gridMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = gridMenu.hidden;
+      gridMenu.hidden = !willOpen;
+      if (willOpen) {
+        const r = gridMenuBtn.getBoundingClientRect();
+        gridMenu.style.top = `${Math.round(r.bottom + 5)}px`;
+        gridMenu.style.left = `${Math.max(8, Math.round(r.right - 210))}px`;
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!gridMenu.hidden && !gridMenu.contains(e.target) && e.target !== gridMenuBtn) {
+        gridMenu.hidden = true;
+      }
+    });
+    gridMenu.addEventListener("click", () => { gridMenu.hidden = true; });
+  }
+
+  const gridSyncDataBtn = document.getElementById("gridSyncDataBtn");
+  if (gridSyncDataBtn) {
+    gridSyncDataBtn.addEventListener("click", async () => {
+      const orig = gridSyncDataBtn.textContent;
+      gridSyncDataBtn.textContent = "⟳ Syncing…";
+      try {
+        await fetch("/api/sync-yf", { method: "POST" });
+        loadAll();
+      } catch {}
+      finally {
+        gridSyncDataBtn.textContent = orig;
+      }
+    });
+  }
+
+  const gridLockAppBtn = document.getElementById("gridLockAppBtn");
+  if (gridLockAppBtn) {
+    gridLockAppBtn.addEventListener("click", async () => {
+      try { await fetch("/api/logout", { method: "POST" }); } catch {}
+      window.location.reload();
+    });
+  }
+
+  const gridSettingsBtn = document.getElementById("gridSettingsBtn");
+  const gridSettingsModal = document.getElementById("gridSettingsModal");
+  const gridCloseSettingsBtn = document.getElementById("gridCloseSettingsBtn");
+  const gridTgEnabledChk = document.getElementById("gridTgEnabledChk");
+  const gridTgTokenInput = document.getElementById("gridTgTokenInput");
+  const gridTgTokenState = document.getElementById("gridTgTokenState");
+  const gridTgChatIdInput = document.getElementById("gridTgChatIdInput");
+  const gridTgStatusMsg = document.getElementById("gridTgStatusMsg");
+  const gridTgSaveBtn = document.getElementById("gridTgSaveBtn");
+  const gridTgTestBtn = document.getElementById("gridTgTestBtn");
+
+  async function loadGridSettingsUI() {
+    try {
+      const res = await fetch("/api/settings");
+      const d = await res.json();
+      gridTgEnabledChk.checked = Boolean(d.telegramEnabled);
+      gridTgChatIdInput.value = d.telegramChatId || "";
+      gridTgTokenInput.value = "";
+      gridTgTokenState.textContent = d.hasBotToken ? `(Saved: ${d.botTokenMasked})` : "(Not set)";
+      gridTgStatusMsg.textContent = "";
+    } catch {
+      gridTgStatusMsg.textContent = "Failed to load settings.";
+    }
+  }
+
+  if (gridSettingsBtn && gridSettingsModal) {
+    gridSettingsBtn.addEventListener("click", () => {
+      gridSettingsModal.hidden = false;
+      loadGridSettingsUI();
+    });
+    gridCloseSettingsBtn?.addEventListener("click", () => { gridSettingsModal.hidden = true; });
+    gridSettingsModal.addEventListener("click", (e) => {
+      if (e.target === gridSettingsModal) gridSettingsModal.hidden = true;
+    });
+    gridTgSaveBtn?.addEventListener("click", async () => {
+      gridTgStatusMsg.style.color = "#60a5fa";
+      gridTgStatusMsg.textContent = "Saving…";
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            telegramEnabled: gridTgEnabledChk.checked,
+            telegramChatId: gridTgChatIdInput.value.trim(),
+            telegramBotToken: gridTgTokenInput.value.trim(),
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || "Save failed");
+        await loadGridSettingsUI();
+        gridTgStatusMsg.style.color = "#4ade80";
+        gridTgStatusMsg.textContent = "Settings saved locally!";
+      } catch (err) {
+        gridTgStatusMsg.style.color = "#f87171";
+        gridTgStatusMsg.textContent = "Error: " + err.message;
+      }
+    });
+    gridTgTestBtn?.addEventListener("click", async () => {
+      gridTgStatusMsg.style.color = "#60a5fa";
+      gridTgStatusMsg.textContent = "Sending test message…";
+      try {
+        const res = await fetch("/api/telegram/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "✅ Test alert from HistoricalNSEData Multi-Chart Grid" }),
+        });
+        const d = await res.json();
+        gridTgStatusMsg.style.color = d.ok ? "#4ade80" : "#f87171";
+        gridTgStatusMsg.textContent = d.ok ? "Test alert sent!" : (d.error || d.message || "Failed");
+      } catch (err) {
+        gridTgStatusMsg.style.color = "#f87171";
+        gridTgStatusMsg.textContent = "Error: " + err.message;
+      }
     });
   }
 

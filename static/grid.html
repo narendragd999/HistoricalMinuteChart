@@ -80,8 +80,18 @@
 
         <span class="ref-status" id="refStatus"></span>
         <button class="g-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (500/1000 for SENSEX &amp; BANKNIFTY, 100/500 for NIFTY 50)">Psych Levels: OFF</button>
-        <button class="g-btn" id="gridThemeToggleBtn" title="Toggle Light / Dark Theme">☀ Light</button>
-        <button class="g-btn" id="gridFullscreenBtn" title="Toggle Fullscreen">⛶ Full</button>
+        <div class="g-dd-wrap" id="gridMenuWrap">
+          <button class="g-btn" id="gridMenuBtn" title="Open Menu">☰ Menu ▾</button>
+          <div class="g-dd-menu" id="gridMenu" hidden>
+            <a class="g-dd-item" href="index.html" title="Back to single chart view (G)">← Single Chart</a>
+            <button class="g-dd-item" id="gridSyncDataBtn" title="Sync latest data from yfinance">⟳ Sync Live Data</button>
+            <div class="g-dd-section">App</div>
+            <button class="g-dd-item" id="gridFullscreenBtn" title="Toggle Fullscreen">⛶ Fullscreen</button>
+            <button class="g-dd-item" id="gridThemeToggleBtn" title="Toggle Light / Dark Theme">☀ Light Theme</button>
+            <button class="g-dd-item" id="gridSettingsBtn" title="Settings &amp; Telegram Alert Config">⚙ Settings &amp; Telegram</button>
+            <button class="g-dd-item danger-item" id="gridLockAppBtn" title="Lock app (require PIN)">🔒 Lock App</button>
+          </div>
+        </div>
       </div>
 
       <div class="gh-row gh-sub">
@@ -103,6 +113,39 @@
     <footer class="grid-shortcuts">
       <strong>Active Chart Tools:</strong> C/1 Cross • M/2 Range • T/3 Trend • H/4 H-Line • R/5 Rect • F/6 Fib • V/7 V-Line • E/8 Ray • L/9 R:R • N/0 Note • Z/Ctrl+Z Undo • X/Del Delete • Ctrl+S Save • <strong>Global:</strong> P Psych • S S/R • ←/→ Pan • +/− Zoom • Esc Reset
     </footer>
+  </div>
+
+  <!-- Settings & Telegram Alert Config Modal (shared with single chart) -->
+  <div class="g-modal" id="gridSettingsModal" hidden>
+    <div class="g-modal-card">
+      <div class="g-modal-head">
+        <strong>⚙ Settings &amp; Telegram Alerts</strong>
+        <button class="g-close-x" id="gridCloseSettingsBtn">×</button>
+      </div>
+      <div class="g-modal-body">
+        <label class="g-chk-row">
+          <input type="checkbox" id="gridTgEnabledChk" />
+          Enable Telegram Alerts (forwards triggered price alerts to Telegram)
+        </label>
+        <div class="g-field">
+          <label class="g-field-lbl">Telegram Bot Token <span id="gridTgTokenState" style="color:#4ade80;"></span></label>
+          <input type="password" id="gridTgTokenInput" placeholder="Paste BotFather token (leave blank to keep existing)" autocomplete="off" />
+        </div>
+        <div class="g-field">
+          <label class="g-field-lbl">Telegram Chat ID</label>
+          <input type="text" id="gridTgChatIdInput" placeholder="e.g. 123456789 or -1001234567890" autocomplete="off" />
+        </div>
+        <div class="g-note-box">
+          <strong>Daily Auto-Sync:</strong> Active inside <code>server.py</code> (Mon–Fri at <strong>15:45 IST</strong> via yfinance).<br/>
+          <strong>Security:</strong> Telegram credentials are stored locally in gitignored <code>data/settings.json</code>.
+        </div>
+        <div id="gridTgStatusMsg" class="g-status-msg"></div>
+      </div>
+      <div class="g-modal-foot">
+        <button class="g-btn" id="gridTgTestBtn">Send Test Alert</button>
+        <button class="g-btn primary" id="gridTgSaveBtn">Save Settings</button>
+      </div>
+    </div>
   </div>
 
   <script src="grid.js?v=10"></script>
