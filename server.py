@@ -453,12 +453,15 @@ def fetch_live_sensex_groww() -> dict | None:
             d_i = dt_i.strftime("%Y-%m-%d")
             if d_i != today_str:
                 continue
+            t_i = dt_i.strftime("%H:%M")
+            if not ("09:15" <= t_i <= "15:29"):
+                continue
             o_f, h_f, l_f, c_f = float(o), float(h), float(l), float(c)
             v_f = int(row[5]) if len(row) > 5 and row[5] is not None else 0
             recent_bars.append({
                 "ts": dt_i.strftime("%Y-%m-%d %H:%M"),
                 "date": d_i,
-                "time": dt_i.strftime("%H:%M"),
+                "time": t_i,
                 "open": round(o_f, 2),
                 "high": round(max(o_f, h_f, l_f, c_f), 2),
                 "low": round(min(o_f, h_f, l_f, c_f), 2),
