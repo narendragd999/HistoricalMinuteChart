@@ -1468,6 +1468,35 @@
     }
   }
 
+  function checkGridAlerts(sym, price) {
+    try {
+      const raw = localStorage.getItem("hnse_alerts");
+      const list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list) || !list.length) return;
+      let changed = false;
+      for (const a of list) {
+        if (a.triggered || a.symbol !== sym) continue;
+        if ((a.cond === "above" && price >= a.price) || (a.cond === "below" && price <= a.price)) {
+          a.triggered = true;
+          changed = true;
+          const pStr = Number(price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const tStr = Number(a.price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          if ("Notification" in window && Notification.permission === "granted") {
+            new Notification(`Price Alert: ${sym}`, { body: `Current: ₹${pStr} (${a.cond} ₹${tStr})` });
+          }
+          fetch("/api/telegram/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: `<b>🔔 Price Alert: ${sym}</b>\nCondition: ${String(a.cond).toUpperCase()} ₹${tStr}\nCurrent: <b>₹${pStr}</b>`,
+            }),
+          }).catch(() => {});
+        }
+      }
+      if (changed) localStorage.setItem("hnse_alerts", JSON.stringify(list));
+    } catch {}
+  }
+
   let gridLiveInFlight = false;
   async function pollGridLive() {
     if (document.hidden || gridLiveInFlight || !panels.length) return;
@@ -1484,6 +1513,7 @@
             if (reqSym !== p.cfg.id || (d.symbol && d.symbol !== p.cfg.id)) return;
 
             if (p.priceEl) p.priceEl.textContent = `₹${Number(d.close).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            checkGridAlerts(reqSym, d.close);
             if (p.chgEl && d.changePct != null) {
               const sgn = d.changePct >= 0 ? "+" : "";
               p.chgEl.textContent = `${sgn}${d.changePct.toFixed(2)}%`;
