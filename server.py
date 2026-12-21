@@ -1281,7 +1281,7 @@ class NSEHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/logout":
             tok = self._get_session_token()
             _AUTH_SESSIONS.discard(tok)
-            body = json.dumps({"ok": True}).encode("utf-8")
+            body = json.dumps({"ok": True, "pinConfigured": bool(APP_PIN)}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Set-Cookie", "nse_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")

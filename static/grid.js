@@ -1616,8 +1616,15 @@
   const gridLockAppBtn = document.getElementById("gridLockAppBtn");
   if (gridLockAppBtn) {
     gridLockAppBtn.addEventListener("click", async () => {
-      try { await fetch("/api/logout", { method: "POST" }); } catch {}
-      window.location.reload();
+      try {
+        const res = await fetch("/api/logout", { method: "POST" });
+        const d = await res.json().catch(() => ({}));
+        if (d.pinConfigured === false) {
+          alert("No APP_PIN configured yet. Create a .env file with APP_PIN=your_pin and restart server.py to enable Lock App.");
+          return;
+        }
+      } catch {}
+      window.location.href = "/login";
     });
   }
 

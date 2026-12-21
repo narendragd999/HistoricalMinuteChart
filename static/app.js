@@ -2356,7 +2356,14 @@
   const lockAppBtn = document.getElementById("lockAppBtn");
   if (lockAppBtn) {
     lockAppBtn.addEventListener("click", async () => {
-      try { await fetch("/api/logout", { method: "POST" }); } catch {}
+      try {
+        const res = await fetch("/api/logout", { method: "POST" });
+        const d = await res.json().catch(() => ({}));
+        if (d.pinConfigured === false) {
+          showToast("No APP_PIN set — create .env with APP_PIN=your_pin and restart server");
+          return;
+        }
+      } catch {}
       window.location.href = "/login";
     });
   }
