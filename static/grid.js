@@ -1184,6 +1184,7 @@
       } else {
         const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
         if (hit) {
+          p.selectedDrawIdx = hit.index;
           const target = p.drawings[hit.index];
           p.dragging = true;
           p.dragMode = "editDraw";
@@ -1195,13 +1196,31 @@
             orig: { ...target },
           };
           p.canvas.style.cursor = "grabbing";
+          drawPanel(p);
           return;
         }
+        p.selectedDrawIdx = -1;
         p.dragging = true;
         p.dragMode = "pan";
         p.origStart = p.viewStart;
         p.origEnd = p.viewEnd;
         p.origYPan = p.yPan;
+      }
+    });
+
+    // Right-click drawing on grid card deletes just that drawing
+    p.canvas.addEventListener("contextmenu", (e) => {
+      const rect = p.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+      const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+      if (hit) {
+        e.preventDefault();
+        p.drawings.splice(hit.index, 1);
+        p.selectedDrawIdx = -1;
+        drawPanel(p);
       }
     });
 
@@ -1378,7 +1397,14 @@
     else if (k === "l" || k === "9") setPanelTool(p, "position");
     else if (k === "n" || k === "0") setPanelTool(p, "text");
     else if (k === "z" || k === "x" || k === "delete" || k === "backspace") {
-      if (p.drawings.length) { p.drawings.pop(); drawPanel(p); }
+      if (p.selectedDrawIdx != null && p.selectedDrawIdx >= 0 && p.selectedDrawIdx < p.drawings.length) {
+        p.drawings.splice(p.selectedDrawIdx, 1);
+        p.selectedDrawIdx = -1;
+        drawPanel(p);
+      } else if (p.drawings.length) {
+        p.drawings.pop();
+        drawPanel(p);
+      }
     } else if (k === "p") {
       psychBtn.click();
     } else if (k === "s") {

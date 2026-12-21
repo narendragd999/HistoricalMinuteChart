@@ -1138,4 +1138,78 @@
       c.showToast(`Plotted CE OI (${d.topCeOiStrike}), PE OI (${d.topPeOiStrike}), Max Pain (${d.maxPain})`);
     });
   }
+  // ================= 15. Pattern Scanner (1D patterns across all loaded symbols) =================
+  const psBtn = document.getElementById("patternScannerBtn");
+  const psModal = document.getElementById("patternScannerModal");
+  const closePsBtn = document.getElementById("closePsBtn");
+  const psRefreshBtn = document.getElementById("psRefreshBtn");
+  const psStatusBadge = document.getElementById("psStatusBadge");
+  const psBody = document.getElementById("psBody");
+
+  async function runPatternScanner() {
+    if (!psBody) return;
+    if (psStatusBadge) psStatusBadge.textContent = "Scanning…";
+    if (psRefreshBtn) psRefreshBtn.disabled = true;
+    try {
+      const res = await fetch("/api/pattern-scanner");
+      const d = await res.json();
+      if (!res.ok || !d.ok) throw new Error(d.error || "Scan failed");
+      const rows = d.rows || [];
+      if (psStatusBadge) psStatusBadge.textContent = `${rows.length} symbol(s)`;
+      if (!rows.length) {
+        psBody.innerHTML = `<div class="muted-label">No loaded symbols found.</div>`;
+        return;
+      }
+      psBody.innerHTML = rows.map((r) => {
+        const badges = (r.patterns || []).length
+          ? r.patterns.map((pt) => {
+              const bg = pt.dir === "bull" ? "rgba(34,197,94,0.18)" : pt.dir === "bear" ? "rgba(239,68,68,0.18)" : "rgba(148,163,184,0.2)";
+              const fg = pt.dir === "bull" ? "#4ade80" : pt.dir === "bear" ? "#f87171" : "#cbd5e1";
+              return `<span style="background:${bg};color:${fg};border:1px solid ${fg}44;border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:700;white-space:nowrap;">${pt.name}</span>`;
+            }).join(" ")
+          : `<span class="muted-label" style="font-size:11px;">No pattern today</span>`;
+        const chgCls = r.changePct >= 0 ? "up" : "down";
+        const sgn = r.changePct >= 0 ? "+" : "";
+        return `
+          <div class="sym-row ps-row" data-sym="${r.symbol}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;">
+            <div style="min-width:140px;">
+              <div class="sym-row-title">${r.label} <span class="${chgCls}" style="font-size:11px;margin-left:4px;">${sgn}${r.changePct.toFixed(2)}%</span></div>
+              <div class="sym-row-sub">₹${fmt(r.close)} • ${r.date}</div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;">${badges}</div>
+          </div>`;
+      }).join("");
+      psBody.querySelectorAll(".ps-row").forEach((el) => {
+        el.addEventListener("click", async () => {
+          const sym = el.dataset.sym;
+          const c = api();
+          if (!c || !sym) return;
+          psModal.hidden = true;
+          const tfSel = document.getElementById("tfSelect");
+          if (tfSel) tfSel.value = "1d";
+          c.state.tf = "1d";
+          c.state.ov.patterns = true;
+          const patChk = document.getElementById("ovPatterns");
+          if (patChk) patChk.checked = true;
+          await c.switchSymbol(sym);
+          c.showToast(`Opened ${sym} on 1D with Chart Patterns ON`);
+        });
+      });
+    } catch (e) {
+      if (psStatusBadge) psStatusBadge.textContent = "Error";
+      psBody.innerHTML = `<div class="muted-label" style="color:#f87171;">${e.message}</div>`;
+    } finally {
+      if (psRefreshBtn) psRefreshBtn.disabled = false;
+    }
+  }
+
+  if (psBtn && psModal) {
+    psBtn.addEventListener("click", () => {
+      psModal.hidden = false;
+      runPatternScanner();
+    });
+    closePsBtn?.addEventListener("click", () => { psModal.hidden = true; });
+    psModal.addEventListener("click", (e) => { if (e.target === psModal) psModal.hidden = true; });
+    psRefreshBtn?.addEventListener("click", runPatternScanner);
+  }
 })();

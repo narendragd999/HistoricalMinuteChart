@@ -1065,6 +1065,85 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json(fetch_nse_option_chain(sym, expiry=exp, force=force))
             return
 
+        if path == "/api/pattern-scanner":
+            req_date = (qs.get("date", [""])[0] or "").strip()
+            results = []
+            for s_key, cfg in symbols.items():
+                conn = get_conn(symbols, s_key)
+                try:
+                    if req_date:
+                        raw = conn.execute(
+                            "SELECT date, open, high, low, close, volume FROM candles_1d WHERE date <= ? ORDER BY date DESC LIMIT 90",
+                            (req_date,),
+                        ).fetchall()
+                    else:
+                        raw = conn.execute(
+                            "SELECT date, open, high, low, close, volume FROM candles_1d ORDER BY date DESC LIMIT 90"
+                        ).fetchall()
+                finally:
+                    conn.close()
+                if len(raw) < 5:
+                    continue
+                bars = [{"date": r[0], "open": float(r[1]), "high": float(r[2]), "low": float(r[3]), "close": float(r[4]), "volume": int(r[5] or 0)} for r in reversed(raw)]
+                c, p1, p2 = bars[-1], bars[-2], bars[-3]
+                body = lambda b: abs(b["close"] - b["open"])
+                rng = lambda b: max(0.0001, b["high"] - b["low"])
+                is_bull = lambda b: b["close"] > b["open"]
+                is_bear = lambda b: b["close"] < b["open"]
+                uw = lambda b: b["high"] - max(b["open"], b["close"])
+                lw = lambda b: min(b["open"], b["close"]) - b["low"]
+
+                patterns = []
+                # Gap Up / Down
+                gap_pct = (c["open"] - p1["close"]) / p1["close"] * 100.0 if p1["close"] else 0.0
+                if abs(gap_pct) >= 0.6:
+                    patterns.append({"name": f"Gap {'Up' if gap_pct > 0 else 'Down'} ({gap_pct:+.2f}%)", "dir": "bull" if gap_pct > 0 else "bear"})
+                # Candlestick patterns on latest bar
+                if is_bear(p2) and body(p2) / rng(p2) > 0.5 and body(p1) / rng(p1) < 0.35 and is_bull(c) and c["close"] > (p2["open"] + p2["close"]) / 2:
+                    patterns.append({"name": "Morning Star", "dir": "bull"})
+                if is_bull(p2) and body(p2) / rng(p2) > 0.5 and body(p1) / rng(p1) < 0.35 and is_bear(c) and c["close"] < (p2["open"] + p2["close"]) / 2:
+                    patterns.append({"name": "Evening Star", "dir": "bear"})
+                if is_bear(p1) and is_bull(c) and c["open"] <= p1["close"] and c["close"] >= p1["open"] and body(c) > body(p1) * 1.1:
+                    patterns.append({"name": "Bullish Engulfing", "dir": "bull"})
+                if is_bull(p1) and is_bear(c) and c["open"] >= p1["close"] and c["close"] <= p1["open"] and body(c) > body(p1) * 1.1:
+                    patterns.append({"name": "Bearish Engulfing", "dir": "bear"})
+                if lw(c) >= body(c) * 2.0 and uw(c) <= body(c) * 0.6 and body(c) / rng(c) >= 0.12:
+                    patterns.append({"name": "Hammer", "dir": "bull"})
+                if uw(c) >= body(c) * 2.0 and lw(c) <= body(c) * 0.6 and body(c) / rng(c) >= 0.12:
+                    patterns.append({"name": "Shooting Star", "dir": "bear"})
+                if body(c) / rng(c) <= 0.08:
+                    patterns.append({"name": "Doji", "dir": "neutral"})
+
+                # Recent Double Top (M) / Double Bottom (W) from swing pivots
+                lb = 4
+                piv_hi, piv_lo = [], []
+                for i in range(lb, len(bars) - lb):
+                    if all(bars[j]["high"] < bars[i]["high"] for j in range(i - lb, i + lb + 1) if j != i):
+                        piv_hi.append((i, bars[i]["high"]))
+                    if all(bars[j]["low"] > bars[i]["low"] for j in range(i - lb, i + lb + 1) if j != i):
+                        piv_lo.append((i, bars[i]["low"]))
+                if len(piv_hi) >= 2:
+                    (i1, h1), (i2, h2) = piv_hi[-2], piv_hi[-1]
+                    if 8 <= (i2 - i1) <= 75 and (len(bars) - 1 - i2) <= 15 and abs(h1 - h2) / max(h1, h2) <= 0.015:
+                        patterns.append({"name": "Double Top (M)", "dir": "bear"})
+                if len(piv_lo) >= 2:
+                    (i1, l1), (i2, l2) = piv_lo[-2], piv_lo[-1]
+                    if 8 <= (i2 - i1) <= 75 and (len(bars) - 1 - i2) <= 15 and abs(l1 - l2) / max(l1, l2) <= 0.015:
+                        patterns.append({"name": "Double Bottom (W)", "dir": "bull"})
+
+                chg_pct = round((c["close"] - p1["close"]) / p1["close"] * 100.0, 2) if p1["close"] else 0.0
+                results.append({
+                    "symbol": s_key,
+                    "label": cfg.get("label", s_key),
+                    "date": c["date"],
+                    "close": round(c["close"], 2),
+                    "changePct": chg_pct,
+                    "gapPct": round(gap_pct, 2),
+                    "patterns": patterns,
+                })
+            self._send_json({"ok": True, "count": len(results), "rows": results})
+            return
+
         if path == "/api/scanner":
             req_date = (qs.get("date", [""])[0] or "").strip()
             rows_out = []
