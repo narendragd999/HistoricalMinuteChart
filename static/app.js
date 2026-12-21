@@ -2489,7 +2489,11 @@
       state.yZoom = 1.0;
       state.yPan = 0.0;
       render();
-      showToast(`Jumped to ${state.candles[idx].date}`);
+      if (state.candles.length && target < state.candles[0].date) {
+        showToast(`${state.symbol} ${state.tf} starts ${state.candles[0].date} — switch to 1D for earlier history`);
+      } else {
+        showToast(`Jumped to ${state.candles[idx].date}`);
+      }
     });
   }
 
