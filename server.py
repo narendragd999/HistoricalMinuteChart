@@ -427,11 +427,94 @@ def is_nse_market_open() -> bool:
     return (9 * 60 + 15) <= hm <= (15 * 60 + 30)
 
 
+def fetch_live_sensex_groww() -> dict | None:
+    """Real-time (0-delay) BSE SENSEX 1m candles from Groww public charting endpoint."""
+    try:
+        end_ms = int(time.time() * 1000)
+        start_ms = end_ms - 8 * 3600 * 1000
+        url = (
+            f"https://groww.in/v1/api/charting_service/v2/chart/exchange/BSE/segment/CASH/SENSEX"
+            f"?endTimeInMillis={end_ms}&intervalInMinutes=1&startTimeInMillis={start_ms}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        data = json.loads(urllib.request.urlopen(req, timeout=8).read().decode("utf-8"))
+        candles = data.get("candles") or []
+        if not candles:
+            return None
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        recent_bars = []
+        for row in candles:
+            if not row or len(row) < 5:
+                continue
+            ts_sec, o, h, l, c = row[0], row[1], row[2], row[3], row[4]
+            if o is None or h is None or l is None or c is None:
+                continue
+            dt_i = datetime.fromtimestamp(float(ts_sec), tz=IST)
+            d_i = dt_i.strftime("%Y-%m-%d")
+            if d_i != today_str:
+                continue
+            o_f, h_f, l_f, c_f = float(o), float(h), float(l), float(c)
+            v_f = int(row[5]) if len(row) > 5 and row[5] is not None else 0
+            recent_bars.append({
+                "ts": dt_i.strftime("%Y-%m-%d %H:%M"),
+                "date": d_i,
+                "time": dt_i.strftime("%H:%M"),
+                "open": round(o_f, 2),
+                "high": round(max(o_f, h_f, l_f, c_f), 2),
+                "low": round(min(o_f, h_f, l_f, c_f), 2),
+                "close": round(c_f, 2),
+                "volume": max(0, v_f),
+            })
+        if not recent_bars:
+            return None
+        last = recent_bars[-1]
+        prev_close = None
+        db_path = DATA_DIR / "sensex.db"
+        if db_path.exists():
+            conn = sqlite3.connect(db_path)
+            r_prev = conn.execute(
+                "SELECT close FROM candles_1d WHERE date < ? ORDER BY date DESC LIMIT 1",
+                (today_str,),
+            ).fetchone()
+            conn.close()
+            if r_prev and r_prev[0] is not None:
+                prev_close = round(float(r_prev[0]), 2)
+        chg = round(last["close"] - prev_close, 2) if prev_close else None
+        chg_pct = round((last["close"] - prev_close) / prev_close * 100.0, 2) if prev_close else None
+        return {
+            "ok": True,
+            "symbol": "SENSEX",
+            "yfTicker": "^BSESN",
+            "source": "groww",
+            "marketOpen": is_nse_market_open(),
+            "ts": last["ts"],
+            "date": last["date"],
+            "time": last["time"],
+            "open": last["open"],
+            "high": last["high"],
+            "low": last["low"],
+            "close": last["close"],
+            "volume": last["volume"],
+            "prevClose": prev_close,
+            "change": chg,
+            "changePct": chg_pct,
+            "recentBars": recent_bars,
+        }
+    except Exception:
+        return None
+
+
 def fetch_live_quote(sym: str) -> dict:
     now_ts = time.time()
     cached = _LIVE_CACHE.get(sym)
     if cached and (now_ts - cached[0]) < 2.5:
         return cached[1]
+
+    if sym.strip().upper() == "SENSEX":
+        g_payload = fetch_live_sensex_groww()
+        if g_payload:
+            _LIVE_CACHE[sym] = (now_ts, g_payload)
+            return g_payload
 
     import yfinance as yf
     from fetch_yf import clean_closing_spikes, to_yf_ticker
