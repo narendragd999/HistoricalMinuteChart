@@ -43,6 +43,7 @@
       cpr: false,
       orb: false,
       sr: false,
+      patterns: false,
       rsi: false,
       macd: false,
       vol: true,
@@ -431,6 +432,158 @@
     state.haCandles = calcHeikinAshi(state.candles);
     state.rsi14 = calcRSI(closes, 14);
     state.srLevels = calcSRLevels(state.candles);
+    state.patterns = calcChartPatterns(state.candles);
+  }
+
+  function calcChartPatterns(candles) {
+    const out = { markers: [], structures: [] };
+    if (!candles || candles.length < 5) return out;
+    const body = (c) => Math.abs(c.close - c.open);
+    const rng = (c) => Math.max(0.0001, c.high - c.low);
+    const isBull = (c) => c.close > c.open;
+    const isBear = (c) => c.close < c.open;
+    const upperWick = (c) => c.high - Math.max(c.open, c.close);
+    const lowerWick = (c) => Math.min(c.open, c.close) - c.low;
+
+    // 1. Candlestick patterns
+    for (let i = 2; i < candles.length; i++) {
+      const c = candles[i];
+      const p1 = candles[i - 1];
+      const p2 = candles[i - 2];
+      const b = body(c), r = rng(c);
+      const uw = upperWick(c), lw = lowerWick(c);
+
+      // Morning Star (3-candle bullish reversal)
+      if (isBear(p2) && body(p2) / rng(p2) > 0.5 && body(p1) / rng(p1) < 0.35 && isBull(c) && c.close > (p2.open + p2.close) / 2) {
+        out.markers.push({ idx: i, price: c.low, label: "M-Star", dir: "bull", title: "Morning Star" });
+        continue;
+      }
+      // Evening Star (3-candle bearish reversal)
+      if (isBull(p2) && body(p2) / rng(p2) > 0.5 && body(p1) / rng(p1) < 0.35 && isBear(c) && c.close < (p2.open + p2.close) / 2) {
+        out.markers.push({ idx: i, price: c.high, label: "E-Star", dir: "bear", title: "Evening Star" });
+        continue;
+      }
+      // Bullish Engulfing
+      if (isBear(p1) && isBull(c) && c.open <= p1.close && c.close >= p1.open && b > body(p1) * 1.15) {
+        out.markers.push({ idx: i, price: c.low, label: "B-Eng", dir: "bull", title: "Bullish Engulfing" });
+        continue;
+      }
+      // Bearish Engulfing
+      if (isBull(p1) && isBear(c) && c.open >= p1.close && c.close <= p1.open && b > body(p1) * 1.15) {
+        out.markers.push({ idx: i, price: c.high, label: "S-Eng", dir: "bear", title: "Bearish Engulfing" });
+        continue;
+      }
+      // Hammer (bullish reversal after dip)
+      if (lw >= b * 2.0 && uw <= b * 0.6 && b / r >= 0.12 && c.close <= p1.high && p1.close <= p2.close) {
+        out.markers.push({ idx: i, price: c.low, label: "Hammer", dir: "bull", title: "Hammer" });
+        continue;
+      }
+      // Shooting Star (bearish reversal after rise)
+      if (uw >= b * 2.0 && lw <= b * 0.6 && b / r >= 0.12 && c.high >= p1.high && p1.close >= p2.close) {
+        out.markers.push({ idx: i, price: c.high, label: "Star", dir: "bear", title: "Shooting Star" });
+        continue;
+      }
+      // Doji (indecision)
+      if (b / r <= 0.08 && r > 0) {
+        out.markers.push({ idx: i, price: c.high, label: "Doji", dir: "neutral", title: "Doji" });
+      }
+    }
+
+    // 2. Swing Double Top (M) & Double Bottom (W) structures
+    const lb = 4;
+    const pivotHighs = [], pivotLows = [];
+    for (let i = lb; i < candles.length - lb; i++) {
+      let isHi = true, isLo = true;
+      for (let j = i - lb; j <= i + lb; j++) {
+        if (j === i) continue;
+        if (candles[j].high >= candles[i].high) isHi = false;
+        if (candles[j].low <= candles[i].low) isLo = false;
+      }
+      if (isHi) pivotHighs.push({ idx: i, price: candles[i].high });
+      if (isLo) pivotLows.push({ idx: i, price: candles[i].low });
+    }
+    for (let a = 1; a < pivotHighs.length; a++) {
+      const h1 = pivotHighs[a - 1], h2 = pivotHighs[a];
+      const gap = h2.idx - h1.idx;
+      if (gap >= 8 && gap <= 80) {
+        const diff = Math.abs(h1.price - h2.price) / Math.max(h1.price, h2.price);
+        if (diff <= 0.015) {
+          out.structures.push({ type: "DT", i1: h1.idx, p1: h1.price, i2: h2.idx, p2: h2.price, label: "D-Top (M)", dir: "bear" });
+        }
+      }
+    }
+    for (let a = 1; a < pivotLows.length; a++) {
+      const l1 = pivotLows[a - 1], l2 = pivotLows[a];
+      const gap = l2.idx - l1.idx;
+      if (gap >= 8 && gap <= 80) {
+        const diff = Math.abs(l1.price - l2.price) / Math.max(l1.price, l2.price);
+        if (diff <= 0.015) {
+          out.structures.push({ type: "DB", i1: l1.idx, p1: l1.price, i2: l2.idx, p2: l2.price, label: "D-Bot (W)", dir: "bull" });
+        }
+      }
+    }
+    return out;
+  }
+
+  function drawChartPatterns(plotW, plotH, yMin, yMax, i0, i1) {
+    if (!state.ov.patterns || !state.patterns) return;
+    if (!["1d", "1w", "1mo"].includes(state.tf)) return;
+    const visCount = i1 - i0 + 1;
+    const { markers, structures } = state.patterns;
+
+    // Double Top / Double Bottom lines
+    for (const s of structures) {
+      if (s.i2 < i0 || s.i1 > i1) continue;
+      const x1 = idxToX(s.i1, plotW), y1 = priceToY(s.p1, yMin, yMax, plotH);
+      const x2 = idxToX(s.i2, plotW), y2 = priceToY(s.p2, yMin, yMax, plotH);
+      const col = s.dir === "bull" ? "#22c55e" : "#ef4444";
+      ctx.save();
+      ctx.setLineDash([5, 3]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
+      const mx = (x1 + x2) / 2, my = Math.min(y1, y2) + (s.dir === "bull" ? 16 : -14);
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      const tw = ctx.measureText(s.label).width + 8;
+      ctx.fillStyle = s.dir === "bull" ? "rgba(22,163,74,0.9)" : "rgba(220,38,38,0.9)";
+      ctx.beginPath();
+      ctx.roundRect(mx - tw / 2, my - 7, tw, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(s.label, mx, my);
+    }
+
+    // Candlestick markers (hide when zoomed way out to avoid clutter)
+    if (visCount <= 350) {
+      let lastX = -999;
+      ctx.font = "bold 9px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const m of markers) {
+        if (m.idx < i0 || m.idx > i1) continue;
+        const x = idxToX(m.idx, plotW);
+        if (x - lastX < 34) continue;
+        const y = priceToY(m.price, yMin, yMax, plotH) + (m.dir === "bull" ? 14 : -14);
+        const tw = ctx.measureText(m.label).width + 6;
+        ctx.fillStyle = m.dir === "bull"
+          ? "rgba(22, 163, 74, 0.88)"
+          : m.dir === "bear"
+          ? "rgba(220, 38, 38, 0.88)"
+          : "rgba(100, 116, 139, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(x - tw / 2, y - 6.5, tw, 13, 3);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(m.label, x, y);
+        lastX = x;
+      }
+    }
   }
 
   let allSymbolsList = [];
@@ -1206,6 +1359,9 @@
         ctx.fillText(`L ${state.candles[loIdx].low.toFixed(2)}`, lx, Math.min(MARGIN.top + plotH - 14, ly + 4));
         ctx.restore();
       }
+
+      // Auto-detected Daily Chart Patterns
+      drawChartPatterns(plotW, plotH, yMin, yMax, i0, i1);
 
       // Saved & active drawings
       drawUserDrawings(plotW, plotH, yMin, yMax);
@@ -2397,6 +2553,7 @@
     ovCpr: "cpr",
     ovOrb: "orb",
     ovSr: "sr",
+    ovPatterns: "patterns",
     ovRsi: "rsi",
     ovMacd: "macd",
     ovVol: "vol",
@@ -2408,6 +2565,9 @@
       state.ov[key] = e.target.checked;
       if (key === "vol" && e.target.checked && !state.metaBySymbol[state.symbol]?.hasVolume) {
         showToast("Indices have Volume = 0 (real bars appear on stocks/ETFs)");
+      }
+      if (key === "patterns" && e.target.checked && !["1d", "1w", "1mo"].includes(state.tf)) {
+        showToast("Switch Timeframe to 1D (or 1W/1Mo) to view Chart Patterns");
       }
       render();
     });
