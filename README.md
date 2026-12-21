@@ -23,6 +23,9 @@ echo APP_PIN=your_pin_here > .env
 # Download default 4 NSE indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY)
 python fetch_hf.py
 
+# Download BSE SENSEX (1997+ daily, 2018+ 1m/5m intraday, placed #1 in grid)
+python fetch_sensex.py
+
 # Top up recent candles to today via Yahoo Finance
 python fetch_yf.py
 
