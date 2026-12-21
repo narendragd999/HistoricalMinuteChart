@@ -136,6 +136,21 @@
   let replayFullCandles = null;
   let replayIdx = 0;
   let replayTimer = null;
+  let replayPicking = false;
+
+  function cancelReplayPick() {
+    replayPicking = false;
+    const c = api();
+    if (c) {
+      c.state.replayPicking = false;
+      c.canvas.style.cursor = "crosshair";
+      c.render();
+    }
+    if (!replayFullCandles) {
+      if (replayBar) replayBar.hidden = true;
+      if (replayBtn) replayBtn.classList.remove("active");
+    }
+  }
 
   function applyReplaySlice() {
     const c = api();
@@ -166,6 +181,7 @@
 
   function exitReplay() {
     stopReplayPlay();
+    cancelReplayPick();
     if (replayFullCandles && api()) {
       api().state.candles = replayFullCandles;
       api().recomputeIndicators();
@@ -177,6 +193,23 @@
     if (replayBtn) replayBtn.classList.remove("active");
   }
 
+  function startReplayAtIndex(idx) {
+    const c = api();
+    if (!c || c.state.candles.length < 30) return;
+    replayFullCandles = [...c.state.candles];
+    replayPicking = false;
+    c.state.replayPicking = false;
+    c.canvas.style.cursor = "crosshair";
+    replayIdx = Math.max(20, Math.min(replayFullCandles.length, idx + 1));
+    rpSlider.min = "20";
+    rpSlider.max = String(replayFullCandles.length);
+    replayBar.hidden = false;
+    replayBtn.classList.add("active");
+    applyReplaySlice();
+    const bar = replayFullCandles[replayIdx - 1];
+    c.showToast(`Bar Replay started at ${bar ? bar.ts : ""}`);
+  }
+
   if (replayBtn && replayBar) {
     replayBtn.addEventListener("click", () => {
       const c = api();
@@ -184,18 +217,38 @@
         c?.showToast("Need at least 30 candles for replay");
         return;
       }
-      if (replayFullCandles) { exitReplay(); return; }
-      replayFullCandles = [...c.state.candles];
-      const startAt = Math.max(25, replayFullCandles.length - Math.min(100, Math.floor(replayFullCandles.length * 0.25)));
-      replayIdx = startAt;
-      rpSlider.min = "20";
-      rpSlider.max = String(replayFullCandles.length);
+      if (replayFullCandles || replayPicking) { exitReplay(); return; }
+      replayPicking = true;
+      c.state.replayPicking = true;
+      c.canvas.style.cursor = "col-resize";
       replayBar.hidden = false;
       replayBtn.classList.add("active");
-      applyReplaySlice();
-      c.showToast("Bar Replay ON — step or press Play");
+      rpLabel.textContent = "Move & click a vertical line on chart to start (Esc to cancel)";
+      c.render();
+      c.showToast("Click any candle to set Replay start date");
     });
+
+    // Capture canvas click while picking Replay start bar
+    document.addEventListener("mousedown", (e) => {
+      const c = api();
+      if (!replayPicking || !c || e.target !== c.canvas || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const idx = c.state.hoverIdx;
+      if (idx >= 0 && idx < c.state.candles.length) {
+        startReplayAtIndex(idx);
+      }
+    }, true);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && replayPicking) {
+        cancelReplayPick();
+        api()?.showToast("Replay selection cancelled");
+      }
+    });
+
     rpPlayBtn.addEventListener("click", () => {
+      if (replayPicking) { api()?.showToast("Click a candle on the chart first to start Replay"); return; }
       if (replayTimer) { stopReplayPlay(); return; }
       const speed = Number(rpSpeedSel.value || 2);
       const ms = Math.max(80, Math.floor(700 / speed));
@@ -209,9 +262,9 @@
         applyReplaySlice();
       }, ms);
     });
-    rpStepBtn.addEventListener("click", () => { replayIdx += 1; applyReplaySlice(); });
-    rpBackBtn.addEventListener("click", () => { replayIdx -= 1; applyReplaySlice(); });
-    rpSlider.addEventListener("input", () => { replayIdx = Number(rpSlider.value); applyReplaySlice(); });
+    rpStepBtn.addEventListener("click", () => { if (!replayPicking) { replayIdx += 1; applyReplaySlice(); } });
+    rpBackBtn.addEventListener("click", () => { if (!replayPicking) { replayIdx -= 1; applyReplaySlice(); } });
+    rpSlider.addEventListener("input", () => { if (!replayPicking) { replayIdx = Number(rpSlider.value); applyReplaySlice(); } });
     rpSpeedSel.addEventListener("change", () => { if (replayTimer) { stopReplayPlay(); rpPlayBtn.click(); } });
     rpExitBtn.addEventListener("click", exitReplay);
   }

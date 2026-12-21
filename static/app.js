@@ -1365,6 +1365,39 @@
 
       // Saved & active drawings
       drawUserDrawings(plotW, plotH, yMin, yMax);
+
+      // Bar Replay vertical cutoff picker (TradingView-style)
+      if (state.replayPicking && state.hoverIdx >= 0 && state.hoverIdx < state.candles.length) {
+        const px = Math.round(idxToX(state.hoverIdx, plotW)) + 0.5;
+        if (px >= MARGIN.left && px <= MARGIN.left + plotW) {
+          ctx.save();
+          // Shade future candles that will be hidden
+          ctx.fillStyle = isLight ? "rgba(37, 99, 235, 0.08)" : "rgba(59, 130, 246, 0.12)";
+          ctx.fillRect(px, MARGIN.top, MARGIN.left + plotW - px, plotH);
+          // Bold vertical blue cutoff line
+          ctx.strokeStyle = "#3b82f6";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(px, MARGIN.top);
+          ctx.lineTo(px, MARGIN.top + plotH);
+          ctx.stroke();
+          // Top floating label
+          const bar = state.candles[state.hoverIdx];
+          const lbl = `✂ Replay from ${bar ? bar.ts : ""}`;
+          ctx.font = "bold 10.5px ui-monospace, monospace";
+          const tw = ctx.measureText(lbl).width + 12;
+          const bx = Math.max(MARGIN.left + 4, Math.min(MARGIN.left + plotW - tw - 4, px - tw / 2));
+          ctx.fillStyle = "#2563eb";
+          ctx.beginPath();
+          ctx.roundRect(bx, MARGIN.top + 6, tw, 20, 4);
+          ctx.fill();
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(lbl, bx + tw / 2, MARGIN.top + 16);
+          ctx.restore();
+        }
+      }
     }
 
     // Crosshair lines inside plot
