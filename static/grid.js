@@ -140,7 +140,7 @@
           <button class="c-btn" data-act="save" title="Save drawings for this symbol">Save</button>
           <button class="c-btn danger" data-act="cleard" title="Clear drawings for this symbol">Del</button>
           <button class="c-btn active-soft" data-act="auto" title="Auto Y-Scale">Auto</button>
-          <button class="c-btn" data-act="reset" title="Reset View">↺</button>
+          <button class="c-btn" data-act="reset" title="Reset chart zoom, pan &amp; Y-scale">↺ Reset</button>
         </div>
       </div>
       <div class="card-sub">

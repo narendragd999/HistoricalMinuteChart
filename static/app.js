@@ -2275,6 +2275,7 @@
   document.getElementById("resetViewBtn").addEventListener("click", () => {
     resetView();
     render();
+    showToast("Chart view reset");
   });
 
   autoScaleBtn.addEventListener("click", () => {
