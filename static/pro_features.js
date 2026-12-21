@@ -713,24 +713,34 @@
     syncIndBadge();
   }
   // ================= 11. Light / Dark Theme Toggle =================
+  // ================= 7. Light / Dark Theme (shared plain string "light"/"dark" across all pages) =================
+  function readTheme() {
+    try {
+      const raw = localStorage.getItem("hnse_theme") || "dark";
+      return raw.replace(/^"+|"+$/g, "") === "light" ? "light" : "dark";
+    } catch { return "dark"; }
+  }
   const themeToggleBtn = document.getElementById("themeToggleBtn");
   function applyTheme(theme) {
-    if (theme === "light") {
+    const t = theme === "light" ? "light" : "dark";
+    if (t === "light") {
       document.documentElement.dataset.theme = "light";
-      if (themeToggleBtn) { themeToggleBtn.textContent = "☾"; themeToggleBtn.title = "Switch to Dark Theme"; }
+      if (themeToggleBtn) { themeToggleBtn.textContent = "☾ Dark Theme"; themeToggleBtn.title = "Switch to Dark Theme"; }
     } else {
       delete document.documentElement.dataset.theme;
-      if (themeToggleBtn) { themeToggleBtn.textContent = "☀"; themeToggleBtn.title = "Switch to Light Theme"; }
+      if (themeToggleBtn) { themeToggleBtn.textContent = "☀ Light Theme"; themeToggleBtn.title = "Switch to Light Theme"; }
     }
-    lsSet("hnse_theme", theme);
+    try { localStorage.setItem("hnse_theme", t); } catch {}
     api()?.render();
   }
-  applyTheme(lsGet("hnse_theme", "dark"));
+  applyTheme(readTheme());
+  window.addEventListener("storage", (e) => {
+    if (e.key === "hnse_theme") applyTheme(readTheme());
+  });
   if (themeToggleBtn) {
     themeToggleBtn.addEventListener("click", () => {
       const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
       applyTheme(next);
-      themeToggleBtn.textContent = next === "light" ? "☾ Dark Theme" : "☀ Light Theme";
     });
   }
 

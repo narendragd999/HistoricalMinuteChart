@@ -1546,22 +1546,30 @@
     }
   }
 
-  // Light / Dark Theme toggle (synced with single chart via localStorage "hnse_theme")
+  // Light / Dark Theme toggle (synced with all pages via plain localStorage "hnse_theme")
+  function readGridTheme() {
+    try {
+      const raw = localStorage.getItem("hnse_theme") || "dark";
+      return raw.replace(/^"+|"+$/g, "") === "light" ? "light" : "dark";
+    } catch { return "dark"; }
+  }
   const gridThemeToggleBtn = document.getElementById("gridThemeToggleBtn");
   function applyGridTheme(theme) {
-    if (theme === "light") {
+    const t = theme === "light" ? "light" : "dark";
+    if (t === "light") {
       document.documentElement.dataset.theme = "light";
       if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☾ Dark Theme"; gridThemeToggleBtn.title = "Switch to Dark Theme"; }
     } else {
       delete document.documentElement.dataset.theme;
       if (gridThemeToggleBtn) { gridThemeToggleBtn.textContent = "☀ Light Theme"; gridThemeToggleBtn.title = "Switch to Light Theme"; }
     }
-    try { localStorage.setItem("hnse_theme", theme); } catch {}
+    try { localStorage.setItem("hnse_theme", t); } catch {}
     scheduleDrawAll();
   }
-  try {
-    applyGridTheme(localStorage.getItem("hnse_theme") || "dark");
-  } catch {}
+  applyGridTheme(readGridTheme());
+  window.addEventListener("storage", (e) => {
+    if (e.key === "hnse_theme") applyGridTheme(readGridTheme());
+  });
   if (gridThemeToggleBtn) {
     gridThemeToggleBtn.addEventListener("click", () => {
       applyGridTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");

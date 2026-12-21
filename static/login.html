@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HistoricalNSEData • Enter PIN</title>
+  <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -98,6 +99,14 @@
     }
     .key:hover { background: #1d2940; }
     .key:active { background: #2563eb; color: #fff; }
+    [data-theme="light"], [data-theme="light"] body { background: #eef2f6; color: #0f172a; }
+    [data-theme="light"] .card { background: #f8fafc; border-color: #cfd8e3; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12); }
+    [data-theme="light"] .brand { color: #0f172a; }
+    [data-theme="light"] .sub { color: #475569; }
+    [data-theme="light"] .dot { border-color: #94a3b8; }
+    [data-theme="light"] .pin-input { background: #fff; border-color: #cfd8e3; color: #0f172a; }
+    [data-theme="light"] .key { background: #e8edf4; border-color: #cfd8e3; color: #0f172a; }
+    [data-theme="light"] .key:hover { background: #dbe4ef; }
     .unlock-btn {
       width: 100%;
       background: #2563eb;
