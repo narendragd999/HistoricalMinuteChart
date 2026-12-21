@@ -1722,6 +1722,9 @@
         if (isMarketTimeIST()) {
           setTimeout(pollGridLive, 1500);
           setInterval(pollGridLive, 5000);
+        } else {
+          // After market close: do a one-time fetch so today's full session (09:15–15:30) is shown
+          setTimeout(pollGridLive, 800);
         }
       }
     } catch (e) {

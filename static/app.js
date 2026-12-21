@@ -3071,8 +3071,8 @@
   }
 
   let liveInFlight = false;
-  async function pollLiveQuote() {
-    if (!liveOn || document.hidden || liveInFlight) return;
+  async function pollLiveQuote(forceOnce = false) {
+    if ((!liveOn && !forceOnce) || document.hidden || liveInFlight) return;
     liveInFlight = true;
     try {
       const res = await fetch(`/api/live?symbol=${encodeURIComponent(state.symbol)}`);
@@ -3193,6 +3193,9 @@
     await loadData(true);
     if (isMarketTimeIST()) {
       setLiveMode(true, false);
+    } else {
+      // After market close: do a one-time fetch so today's full session (09:15–15:30) is shown
+      pollLiveQuote(true);
     }
   })();
 })();
