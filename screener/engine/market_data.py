@@ -278,16 +278,20 @@ def fetch_latest_intraday_5m(
         return {}
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if not force_refresh and NIFTY50_LATEST_5M_CACHE_PATH.exists():
+    min_healthy = min(10, len(symbols))
+    prev_cached: Dict[str, pd.DataFrame] = {}
+    if NIFTY50_LATEST_5M_CACHE_PATH.exists():
+        try:
+            with open(NIFTY50_LATEST_5M_CACHE_PATH, "rb") as f:
+                loaded = pickle.load(f)
+            if isinstance(loaded, dict):
+                prev_cached = loaded
+        except Exception:
+            prev_cached = {}
+    if not force_refresh and prev_cached and len(prev_cached) >= min_healthy:
         age = time.time() - NIFTY50_LATEST_5M_CACHE_PATH.stat().st_mtime
         if age < INTRADAY_LATEST_TTL_SECONDS:
-            try:
-                with open(NIFTY50_LATEST_5M_CACHE_PATH, "rb") as f:
-                    cached = pickle.load(f)
-                if isinstance(cached, dict) and len(cached) > 0:
-                    return {s: cached[s] for s in symbols if s in cached}
-            except Exception:
-                pass
+            return {s: prev_cached[s] for s in symbols if s in prev_cached}
 
     yf_tickers = [f"{s}.NS" for s in symbols]
     result: Dict[str, pd.DataFrame] = {}
@@ -309,13 +313,15 @@ def fetch_latest_intraday_5m(
         pass
 
     if result:
+        merged = {**prev_cached, **result}
         try:
             with open(NIFTY50_LATEST_5M_CACHE_PATH, "wb") as f:
-                pickle.dump(result, f)
+                pickle.dump(merged, f)
         except Exception:
             pass
+        return {s: merged[s] for s in symbols if s in merged}
 
-    return result
+    return {s: prev_cached[s] for s in symbols if s in prev_cached} if prev_cached else result
 
 
 def get_latest_intraday_cache_meta() -> Dict[str, object]:
