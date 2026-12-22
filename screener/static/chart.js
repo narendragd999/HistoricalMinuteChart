@@ -28,6 +28,49 @@
   // Drawing tools state
   // "crosshair" | "measure" | "trendline" | "hline" | "rect" | "fib"
   let activeTool = "crosshair";
+  let selectedDrawIdx = -1;
+  let editDrawState = null;
+
+  function distToSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function hitTestScreenerDrawing(pt) {
+    if (!candles.length || !drawings.length) return null;
+    const visStart = Math.max(0, Math.floor(viewStart));
+    const visEnd = Math.min(candles.length - 1, Math.ceil(viewStart + viewCount - 1));
+    const bounds = getPriceBounds(visStart, visEnd, pt.layout);
+    const toX = (idx) => pt.layout.padL + ((idx - viewStart) / Math.max(1e-6, viewCount)) * pt.layout.plotW;
+    const toY = (pr) => pt.layout.padT + (1 - (pr - bounds.min) / Math.max(1e-6, bounds.span)) * pt.layout.plotH;
+    const mx = pt.relX;
+    const my = pt.relY != null ? pt.relY : toY(pt.price);
+    for (let i = drawings.length - 1; i >= 0; i--) {
+      const d = drawings[i];
+      if (!d || !d.p1) continue;
+      if (d.type === "hline") {
+        if (Math.abs(my - toY(d.p1.price)) <= 8) return { index: i, mode: "move", cursor: "ns-resize" };
+      } else if (d.p2) {
+        const x1 = toX(d.p1.idx), y1 = toY(d.p1.price);
+        const x2 = toX(d.p2.idx), y2 = toY(d.p2.price);
+        if (Math.hypot(mx - x1, my - y1) <= 10) return { index: i, mode: "p1", cursor: "grab" };
+        if (Math.hypot(mx - x2, my - y2) <= 10) return { index: i, mode: "p2", cursor: "grab" };
+        if (d.type === "trendline") {
+          if (distToSeg(mx, my, x1, y1, x2, y2) <= 8) return { index: i, mode: "move", cursor: "move" };
+        } else {
+          const minX = Math.min(x1, x2) - 5, maxX = Math.max(x1, x2) + 5;
+          const minY = Math.min(y1, y2) - 5, maxY = Math.max(y1, y2) + 5;
+          if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
+            return { index: i, mode: "move", cursor: "move" };
+          }
+        }
+      }
+    }
+    return null;
+  }
   let drawings = []; // { type, p1: {idx, price}, p2: {idx, price} }
   let draftDrawing = null;
 
@@ -691,6 +734,7 @@
       const col = hc.close >= hc.open ? "#22c55e" : "#ef4444";
       const hud = document.getElementById("chartOhlcHud");
       if (hud) {
+        const closeHm = hc.hm || (hc.time || "").slice(-5);
         const timeText = isHigherTf ? hc.time : `${hc.time} → ${closeHm} <span style="color:#94a3b8;">(Close: ${closeHm})</span>`;
         hud.innerHTML =
           `<span style="color:#e2e8f0;font-weight:700;">${timeText}</span> · ` +
@@ -1055,9 +1099,14 @@
       if (toolMap[k]) {
         e.preventDefault();
         setActiveTool(toolMap[k]);
-      } else if (k === "z") {
+      } else if (k === "z" || k === "x" || k === "delete" || k === "backspace") {
         e.preventDefault();
-        drawings.pop();
+        if (selectedDrawIdx >= 0 && selectedDrawIdx < drawings.length) {
+          drawings.splice(selectedDrawIdx, 1);
+          selectedDrawIdx = -1;
+        } else if (drawings.length) {
+          drawings.pop();
+        }
         draftDrawing = null;
         drawChart();
       } else if (k === "x" || e.key === "Delete" || e.key === "Backspace") {
@@ -1193,6 +1242,24 @@
       }
 
       if (activeTool === "crosshair") {
+        const hit = hitTestScreenerDrawing(pt);
+        if (hit) {
+          selectedDrawIdx = hit.index;
+          const target = drawings[hit.index];
+          dragMode = "editDraw";
+          editDrawState = {
+            drawing: target,
+            mode: hit.mode,
+            startIdx: pt.idx,
+            startPrice: pt.price,
+            origP1: { ...target.p1 },
+            origP2: target.p2 ? { ...target.p2 } : { ...target.p1 },
+          };
+          canvas.style.cursor = "grabbing";
+          drawChart();
+          return;
+        }
+        selectedDrawIdx = -1;
         dragMode = "pan";
         dragStartX = e.clientX;
         dragStartY = e.clientY;
@@ -1240,14 +1307,33 @@
       } else if (dragMode === "yscale") {
         const dy = e.clientY - dragStartY;
         yScaleMult = Math.max(0.3, Math.min(4.0, dragStartYScale * (1 + dy / 180)));
+      } else if (dragMode === "editDraw" && editDrawState) {
+        const dIdx = pt.idx - editDrawState.startIdx;
+        const dP = pt.price - editDrawState.startPrice;
+        const dr = editDrawState.drawing;
+        if (editDrawState.mode === "p1") {
+          dr.p1 = { idx: pt.idx, price: pt.price };
+        } else if (editDrawState.mode === "p2") {
+          dr.p2 = { idx: pt.idx, price: pt.price };
+        } else if (dr.type === "hline") {
+          dr.p1 = { idx: editDrawState.origP1.idx, price: editDrawState.origP1.price + dP };
+          dr.p2 = { idx: editDrawState.origP2.idx, price: editDrawState.origP2.price + dP };
+        } else {
+          dr.p1 = { idx: editDrawState.origP1.idx + dIdx, price: editDrawState.origP1.price + dP };
+          dr.p2 = { idx: editDrawState.origP2.idx + dIdx, price: editDrawState.origP2.price + dP };
+        }
       } else if (draftDrawing) {
         draftDrawing.p2 = { idx: pt.idx, price: pt.price };
+      } else if (!dragMode && activeTool === "crosshair") {
+        const hit = hitTestScreenerDrawing(pt);
+        canvas.style.cursor = hit ? hit.cursor : "grab";
       }
       drawChart();
     });
 
     window.addEventListener("mouseup", (e) => {
-      if (dragMode === "pan") {
+      if (dragMode === "pan" || dragMode === "editDraw") {
+        editDrawState = null;
         canvas.style.cursor = activeTool === "crosshair" ? "grab" : "crosshair";
       } else if (dragMode === "draw" && draftDrawing) {
         const pt = pointerToData(e);
@@ -1262,6 +1348,18 @@
       }
       dragMode = null;
       if (candles.length && document.getElementById("chartModal").style.display !== "none") {
+        drawChart();
+      }
+    });
+
+    canvas.addEventListener("contextmenu", (e) => {
+      if (!candles.length) return;
+      const pt = pointerToData(e);
+      const hit = hitTestScreenerDrawing(pt);
+      if (hit) {
+        e.preventDefault();
+        drawings.splice(hit.index, 1);
+        selectedDrawIdx = -1;
         drawChart();
       }
     });
