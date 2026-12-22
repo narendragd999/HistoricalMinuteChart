@@ -20,3 +20,8 @@ Thumbs.db
 .vscode/
 .idea/
 .env
+
+# Screener runtime caches
+screener/data/*.pkl
+screener/data/cache_intraday/
+screener/data/telegram_config.json

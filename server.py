@@ -1031,10 +1031,14 @@ class NSEHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/"):
                 self._send_json({"error": "PIN required"}, status=401)
                 return
-            if path in ("", "/", "/index.html", "/grid.html"):
+            if path in ("", "/", "/index.html", "/grid.html") or path in _SCREENER_HTML_ROUTES:
                 self._redirect("/login")
                 return
             self._send_json({"error": "PIN required"}, status=401)
+            return
+
+        if _is_screener_route(path):
+            self._proxy_screener("GET", path, parsed.query)
             return
 
         symbols = load_symbols()
@@ -1335,6 +1339,36 @@ class NSEHandler(BaseHTTPRequestHandler):
 
         self._serve_static(path)
 
+    def _proxy_screener(self, method: str, path: str, query: str = "", body: bytes | None = None) -> None:
+        if not _SCREENER_PORT:
+            self._send_json({"ok": False, "error": "Screener backend not running"}, status=503)
+            return
+        target_path = "/" if path in ("/screener", "/screener/") else path
+        url = f"http://127.0.0.1:{_SCREENER_PORT}{target_path}" + (f"?{query}" if query else "")
+        headers = {}
+        ct_in = self.headers.get("Content-Type")
+        if ct_in:
+            headers["Content-Type"] = ct_in
+        req = urllib.request.Request(url, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = resp.read()
+                self.send_response(resp.status)
+                self.send_header("Content-Type", resp.headers.get("Content-Type", "application/octet-stream"))
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        except Exception as exc:
+            if hasattr(exc, "code") and hasattr(exc, "read"):
+                data = exc.read()
+                self.send_response(exc.code)
+                self.send_header("Content-Type", exc.headers.get("Content-Type", "application/json") if getattr(exc, "headers", None) else "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self._send_json({"ok": False, "error": f"Screener proxy error: {exc}"}, status=502)
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
@@ -1374,6 +1408,12 @@ class NSEHandler(BaseHTTPRequestHandler):
 
         if not self._is_authenticated():
             self._send_json({"ok": False, "error": "PIN required"}, status=401)
+            return
+
+        if _is_screener_route(parsed.path):
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b""
+            self._proxy_screener("POST", parsed.path, parsed.query, body=raw)
             return
 
         symbols = load_symbols()
@@ -1533,6 +1573,9 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "PIN required"}, status=401)
             return
         parsed = urlparse(self.path)
+        if _is_screener_route(parsed.path):
+            self._proxy_screener("DELETE", parsed.path, parsed.query)
+            return
         qs = parse_qs(parsed.query)
         symbols = load_symbols()
         sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
@@ -1542,6 +1585,76 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "symbol": sym, "count": 0})
             return
         self.send_error(404, "Not Found")
+
+
+# ---------- Embedded Nifty50 S/R Screener (single-server proxy) ----------
+SCREENER_DIR = BASE_DIR / "screener"
+_SCREENER_PROC: subprocess.Popen | None = None
+_SCREENER_PORT: int | None = None
+_SCREENER_HTML_ROUTES = {"/screener", "/screener/", "/backtest", "/tradelog", "/movers", "/near-sr", "/indices"}
+_SCREENER_API_EXACT = {
+    "/api/universe",
+    "/api/trading-dates",
+    "/api/suggestions",
+    "/api/backtest",
+    "/api/cache/refresh",
+    "/api/telegram/config",
+    "/api/telegram/test",
+}
+
+
+def _is_screener_route(path: str) -> bool:
+    return (
+        path in _SCREENER_HTML_ROUTES
+        or path.startswith("/static/")
+        or path.startswith("/api/nifty50/")
+        or path in _SCREENER_API_EXACT
+    )
+
+
+def _pick_free_port(preferred: int = 8099) -> int:
+    import socket
+    for p in (preferred, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return s.getsockname()[1]
+            except OSError:
+                continue
+    return preferred
+
+
+def _start_screener() -> None:
+    global _SCREENER_PROC, _SCREENER_PORT
+    if not (SCREENER_DIR / "app.py").exists():
+        return
+    if _SCREENER_PROC and _SCREENER_PROC.poll() is None:
+        return
+    _SCREENER_PORT = _pick_free_port(8099)
+    try:
+        _SCREENER_PROC = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", str(_SCREENER_PORT), "--log-level", "warning"],
+            cwd=str(SCREENER_DIR),
+        )
+        print(f"Embedded Nifty50 S/R Screener active (internal port {_SCREENER_PORT}) -> /screener")
+    except Exception as exc:
+        print(f"[WARN] Could not start embedded Screener: {exc}")
+        _SCREENER_PROC = None
+        _SCREENER_PORT = None
+
+
+def _stop_screener() -> None:
+    global _SCREENER_PROC
+    if _SCREENER_PROC and _SCREENER_PROC.poll() is None:
+        try:
+            _SCREENER_PROC.terminate()
+            _SCREENER_PROC.wait(timeout=3)
+        except Exception:
+            try:
+                _SCREENER_PROC.kill()
+            except Exception:
+                pass
+    _SCREENER_PROC = None
 
 
 class ExclusiveHTTPServer(ThreadingHTTPServer):
@@ -1572,8 +1685,11 @@ def main() -> None:
         print("Could not bind to a local port.", file=sys.stderr)
         sys.exit(1)
 
+    _start_screener()
     threading.Thread(target=_auto_sync_loop, daemon=True).start()
     print(f"HistoricalNSEData running at http://{args.host}:{port}")
+    if _SCREENER_PORT:
+        print(f"Nifty50 S/R Screener running at http://{args.host}:{port}/screener")
     print(f"Loaded symbols: {', '.join(symbols.keys())}")
     print("Auto-sync scheduler active: runs yfinance update once daily after 15:45 IST (Mon-Fri)")
     try:
@@ -1581,6 +1697,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nStopping server...")
     finally:
+        _stop_screener()
         server.server_close()
 
 
