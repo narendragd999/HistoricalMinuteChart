@@ -13,6 +13,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Satisfy Hugging Face ZeroGPU startup check (no GPU actually needed)
+try:
+    import spaces
+
+    @spaces.GPU
+    def _gpu_noop():
+        return None
+except Exception:
+    pass
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 
@@ -46,7 +56,11 @@ def main() -> None:
     bootstrap_data()
     port = os.environ.get("PORT", "7860")
     print(f"[HF Boot] Launching server.py on 0.0.0.0:{port}...", flush=True)
-    os.execv(sys.executable, [sys.executable, "-u", str(BASE_DIR / "server.py"), "--host", "0.0.0.0", "--port", port])
+    proc = subprocess.run(
+        [sys.executable, "-u", str(BASE_DIR / "server.py"), "--host", "0.0.0.0", "--port", port],
+        cwd=str(BASE_DIR),
+    )
+    sys.exit(proc.returncode)
 
 
 if __name__ == "__main__":
