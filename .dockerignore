@@ -1,0 +1,14 @@
+.git
+.env
+__pycache__/
+*.py[cod]
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/registry.json
+data/drawings_*.json
+data/settings.json
+screener/data/*.pkl
+screener/data/trade_log.db
+screener/data/cache_intraday/
+screener/data/telegram_config.json

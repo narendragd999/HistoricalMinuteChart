@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -138,7 +139,12 @@ def main() -> None:
     print("[2/5] Fetching SENSEX 1m history (2018-2022) from GitHub...")
     tmp_csv = Path(tempfile.gettempdir()) / "sensex_2018_2024.csv"
     try:
-        subprocess.run(["curl.exe", "-sSL", "--max-time", "90", "-o", str(tmp_csv), GH_1M_2018_URL], check=True)
+        curl_bin = shutil.which("curl") or shutil.which("curl.exe")
+        if curl_bin:
+            subprocess.run([curl_bin, "-sSL", "--max-time", "90", "-o", str(tmp_csv), GH_1M_2018_URL], check=True)
+        else:
+            req = urllib.request.Request(GH_1M_2018_URL, headers={"User-Agent": "Mozilla/5.0"})
+            tmp_csv.write_bytes(urllib.request.urlopen(req, timeout=90).read())
         rows_18 = []
         with tmp_csv.open("r", encoding="utf-8", errors="ignore") as f:
             for r in csv.DictReader(f):
