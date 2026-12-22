@@ -1,3 +1,15 @@
+---
+title: HistoricalMinuteChart
+emoji: 📈
+colorFrom: blue
+colorTo: indigo
+sdk: gradio
+sdk_version: "5.23.0"
+app_file: app.py
+app_port: 7860
+pinned: false
+---
+
 # HistoricalMinuteChart (`HistoricalNSEData`)
 
 A private, TradingView-inspired multi-timeframe chart & market analysis terminal for Indian indices, ETFs, and stocks.
