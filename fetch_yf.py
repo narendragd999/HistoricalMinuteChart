@@ -38,6 +38,8 @@ INDEX_YF_MAP = {
     "NIFTY FMCG": "^CNXFMCG",
     "NIFTY METAL": "^CNXMETAL",
     "NIFTY ENERGY": "^CNXENERGY",
+    "CRUDEOIL": "CL=F",
+    "BRENT": "BZ=F",
 }
 
 
