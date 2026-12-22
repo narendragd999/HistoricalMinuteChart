@@ -1027,6 +1027,10 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._serve_static("/login.html")
             return
 
+        if path == "/health":
+            self._send_json({"ok": True})
+            return
+
         if not self._is_authenticated():
             if path.startswith("/api/"):
                 self._send_json({"error": "PIN required"}, status=401)
