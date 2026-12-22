@@ -775,7 +775,8 @@
     // Synced reference horizontal line (e.g. 09:25 Close)
     let refPrice = null;
     if (shared.refLine) {
-      const targetDate = shared.endDate || p.candles[p.candles.length - 1].date;
+      const latestDate = p.candles[p.candles.length - 1].date;
+      const targetDate = (shared.endDate && shared.endDate < latestDate) ? latestDate : (shared.endDate || latestDate);
       let match = null;
       for (let i = p.candles.length - 1; i >= 0; i--) {
         if (p.candles[i].date === targetDate && p.candles[i].time === shared.refLine.time) {
@@ -1548,6 +1549,15 @@
 
             const last = p.candles[p.candles.length - 1];
             if (d.date < last.date) return;
+            // Keep date picker & refLine synced when live feed moves into a new trading day
+            if (d.date > (shared.commonLatest || "")) {
+              shared.commonLatest = d.date;
+              shared.endDate = d.date;
+              if (sharedDateInput) {
+                if (!sharedDateInput.max || d.date > sharedDateInput.max) sharedDateInput.max = d.date;
+                sharedDateInput.value = d.date;
+              }
+            }
 
             const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
             const stepMin = tfStepMap[p.tf];

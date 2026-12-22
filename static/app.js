@@ -1306,7 +1306,7 @@
       // Synced 09:25 reference horizontal line
       let refPrice = null;
       if (state.refLine) {
-        const targetDate = state.sessionDate || state.candles[state.candles.length - 1].date;
+        const targetDate = state.candles[state.candles.length - 1].date;
         let match = null;
         for (let i = state.candles.length - 1; i >= 0; i--) {
           if (state.candles[i].date === targetDate && state.candles[i].time === state.refLine.time) {
@@ -3156,6 +3156,13 @@
         const last = state.candles[state.candles.length - 1];
         const gapDays = (Date.parse(d.date) - Date.parse(last.date)) / 86400000;
         if (d.date >= last.date && gapDays <= 10) {
+          if (d.date > (state.sessionDate || "")) {
+            state.sessionDate = d.date;
+            if (endDateInput) {
+              if (!endDateInput.max || d.date > endDateInput.max) endDateInput.max = d.date;
+              endDateInput.value = d.date;
+            }
+          }
           const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
           const stepMin = tfStepMap[state.tf];
           if (stepMin) {
