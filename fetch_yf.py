@@ -100,26 +100,32 @@ def _iter_df_rows(df, is_intraday: bool):
 
 
 def clean_closing_spikes(rows: list[tuple], symbol: str) -> tuple[list[tuple], int]:
-    """Scrub Yahoo Finance ^BSESN closing-auction stale-low/stale-high spikes (15:10-15:29 IST)."""
-    if symbol.upper() != "SENSEX" or not rows:
+    """Scrub Yahoo Finance closing-auction stale-low/stale-high spikes (15:10-15:29 IST) for ALL symbols."""
+    if not rows:
         return rows, 0
+    is_index = symbol.upper() in INDEX_YF_MAP
+    thr = 0.0035 if is_index else 0.006
     cleaned = []
     fixed = 0
     for i, r in enumerate(rows):
         ts, d_str, t_str, o, h, l, c, vol = r
-        if "15:10" <= t_str <= "15:29" and i >= 2:
+        if "15:10" <= t_str <= "15:29" and i >= 2 and cleaned[i - 1][1] == d_str:
             prev_c = cleaned[i - 1][6]
-            drop_close = abs(prev_c - c) / prev_c if prev_c else 0
-            drop_low = (prev_c - l) / prev_c if prev_c else 0
-            spike_high = (h - prev_c) / prev_c if prev_c else 0
-            # Detect stale prevClose leaked into low, high, or open (> 0.35% away) while close stayed intact
-            if drop_close < 0.0035 and (drop_low > 0.0035 or spike_high > 0.0035):
-                new_o = prev_c if abs(o - prev_c) / prev_c > 0.0035 else o
-                new_l = min(new_o, c, prev_c) if drop_low > 0.0035 else min(l, new_o, c)
-                new_h = max(new_o, c, prev_c) if spike_high > 0.0035 else max(h, new_o, c)
-                cleaned.append((ts, d_str, t_str, round(new_o, 2), round(new_h, 2), round(new_l, 2), round(c, 2), vol))
-                fixed += 1
+            if not prev_c:
+                cleaned.append(r)
                 continue
+            drop_close = abs(prev_c - c) / prev_c
+            drop_low = (prev_c - l) / prev_c
+            spike_high = (h - prev_c) / prev_c
+            # Detect stale prevClose leaked into low, high, or open (> thr away) while close stayed intact
+            if drop_close < thr and (drop_low > thr or spike_high > thr):
+                new_o = prev_c if abs(o - prev_c) / prev_c > thr else o
+                new_l = min(new_o, c, prev_c) if drop_low > thr else min(l, new_o, c)
+                new_h = max(new_o, c, prev_c) if spike_high > thr else max(h, new_o, c)
+                if (new_o, new_h, new_l) != (o, h, l):
+                    cleaned.append((ts, d_str, t_str, round(new_o, 2), round(new_h, 2), round(new_l, 2), round(c, 2), vol))
+                    fixed += 1
+                    continue
         cleaned.append(r)
     return cleaned, fixed
 
