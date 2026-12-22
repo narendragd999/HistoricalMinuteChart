@@ -911,9 +911,15 @@ def api_nifty50_pattern_alerts(
         coming_down = (ltp <= recent_ref) or (ltp <= today_open)
         going_up = (ltp >= recent_ref) or (ltp >= today_open)
 
-        # 3. Currently Taking Support RIGHT NOW (price coming DOWN from above into Prev Low zone)
+        # 3. Currently Taking Support RIGHT NOW:
+        #    (a) Intact Prev Low support (price coming DOWN from above, didn't break cleanly below PDL)
+        #    (b) Breakout-Retest Support at Prev High (already broke above PDH by >0.30% and pulled back onto PDH)
         ltp_vs_low_pct = (ltp - prev_low) / prev_low * 100.0
-        if -0.15 <= ltp_vs_low_pct <= tol_pct and today_open >= prev_low * (1.0 - 0.0015) and coming_down:
+        ltp_vs_high_pct = (ltp - prev_high) / prev_high * 100.0
+        broke_below_pdl = today_low < prev_low * 0.9970
+        broke_above_pdh = today_high > prev_high * 1.0025
+
+        if -0.15 <= ltp_vs_low_pct <= tol_pct and today_open >= prev_low * (1.0 - 0.0015) and not broke_below_pdl and coming_down:
             taking_support.append(
                 {
                     "symbol": sym,
@@ -921,7 +927,8 @@ def api_nifty50_pattern_alerts(
                     "sector": get_sector_for_symbol(sym),
                     "pattern": "TAKING_SUPPORT_NOW",
                     "signal": "BUY",
-                    "setup_type": f"Currently Taking Support @ Prev Low ({last_hm})",
+                    "level_tag": "PrevL",
+                    "setup_type": f"Taking Support @ Prev Low ({last_hm})",
                     "ref_level": prev_low,
                     "prev_high": prev_high,
                     "prev_low": prev_low,
@@ -937,10 +944,34 @@ def api_nifty50_pattern_alerts(
                     "last_bar_time": last_hm,
                 }
             )
+        elif broke_above_pdh and -0.15 <= ltp_vs_high_pct <= tol_pct and coming_down:
+            taking_support.append(
+                {
+                    "symbol": sym,
+                    "security": item.get("security", sym),
+                    "sector": get_sector_for_symbol(sym),
+                    "pattern": "PDH_RETEST_SUPPORT",
+                    "signal": "BUY",
+                    "level_tag": "PDH Retest",
+                    "setup_type": f"PDH Retest Support ({last_hm})",
+                    "ref_level": prev_high,
+                    "prev_high": prev_high,
+                    "prev_low": prev_low,
+                    "prev_close": prev_close,
+                    "touch_price": prev_high,
+                    "touch_time": last_hm,
+                    "dist_pct": round(ltp_vs_high_pct, 2),
+                    "bounce_pct": round(bounce_pct, 2),
+                    "recent_ref": recent_ref,
+                    "approach": "down",
+                    "ltp": ltp,
+                    "day_chg_pct": day_chg_pct,
+                    "last_bar_time": last_hm,
+                }
+            )
 
-        # 4. Currently Facing Resistance RIGHT NOW (price going UP from below into Prev High zone)
-        ltp_vs_high_pct = (ltp - prev_high) / prev_high * 100.0
-        if -tol_pct <= ltp_vs_high_pct <= 0.15 and today_open <= prev_high * (1.0 + 0.0015) and going_up:
+        # 4. Currently Facing Resistance RIGHT NOW (intact Prev High ONLY — skip stocks that already broke above PDH)
+        if -tol_pct <= ltp_vs_high_pct <= 0.15 and today_open <= prev_high * (1.0 + 0.0015) and not broke_above_pdh and going_up:
             taking_resistance.append(
                 {
                     "symbol": sym,
@@ -948,7 +979,8 @@ def api_nifty50_pattern_alerts(
                     "sector": get_sector_for_symbol(sym),
                     "pattern": "TAKING_RESISTANCE_NOW",
                     "signal": "SELL",
-                    "setup_type": f"Currently Facing Resistance @ Prev High ({last_hm})",
+                    "level_tag": "PrevH",
+                    "setup_type": f"Facing Resistance @ Prev High ({last_hm})",
                     "ref_level": prev_high,
                     "prev_high": prev_high,
                     "prev_low": prev_low,

@@ -914,7 +914,8 @@
             return;
           }
           el.innerHTML = items.map(it => {
-            const refLbl = isBuy ? `PrevL ${fmtPrice(it.prev_low)}` : `PrevH ${fmtPrice(it.prev_high)}`;
+            const tag = it.level_tag || (isBuy ? "PrevL" : "PrevH");
+            const refLbl = `${tag} ${fmtPrice(it.ref_level)}`;
             const dirTag = isBuy ? `↓ from ${fmtPrice(it.recent_ref)}` : `↑ from ${fmtPrice(it.recent_ref)}`;
             const distCls = isBuy ? "pos" : "neg";
             const distLbl = `${it.dist_pct >= 0 ? "+" : ""}${it.dist_pct.toFixed(2)}%`;
