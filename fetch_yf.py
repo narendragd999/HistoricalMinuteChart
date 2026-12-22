@@ -104,7 +104,8 @@ def clean_closing_spikes(rows: list[tuple], symbol: str) -> tuple[list[tuple], i
     if not rows:
         return rows, 0
     is_index = symbol.upper() in INDEX_YF_MAP
-    thr = 0.0035 if is_index else 0.006
+    # 0.18% catches ~150+ pt SENSEX / ~45+ pt NIFTY stale closing ticks cleanly while keeping real closes intact
+    thr = 0.0018 if is_index else 0.0045
     cleaned = []
     fixed = 0
     for i, r in enumerate(rows):
@@ -117,7 +118,6 @@ def clean_closing_spikes(rows: list[tuple], symbol: str) -> tuple[list[tuple], i
             drop_close = abs(prev_c - c) / prev_c
             drop_low = (prev_c - l) / prev_c
             spike_high = (h - prev_c) / prev_c
-            # Detect stale prevClose leaked into low, high, or open (> thr away) while close stayed intact
             if drop_close < thr and (drop_low > thr or spike_high > thr):
                 new_o = prev_c if abs(o - prev_c) / prev_c > thr else o
                 new_l = min(new_o, c, prev_c) if drop_low > thr else min(l, new_o, c)
