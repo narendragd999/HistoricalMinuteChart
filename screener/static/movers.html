@@ -165,6 +165,32 @@
       </div>
     </section>
 
+    <section id="liveSrSection" class="table-card" style="margin-bottom:14px;">
+      <div class="table-header" style="flex-wrap:wrap; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <h2 style="margin:0;">🎯 Currently Taking Support &amp; Facing Resistance (Live @ LTP)</h2>
+          <span class="table-sub" id="liveSrStatus">Scanning current LTP vs Prev Low / Prev High...</span>
+        </div>
+        <button type="button" class="btn btn-secondary" id="liveSrToggleBtn" style="padding:4px 10px; font-size:0.75rem;">Hide</button>
+      </div>
+      <div id="liveSrBody" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; padding:12px;">
+        <div style="background:rgba(34,197,94,0.06); border:1px solid rgba(34,197,94,0.28); border-radius:8px; padding:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <strong style="color:var(--green); font-size:0.84rem;">▲ Currently Taking Support (LTP Near Prev Low)</strong>
+            <span class="badge buy" id="liveSupBadge">0</span>
+          </div>
+          <div id="liveSupList" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
+        </div>
+        <div style="background:rgba(239,68,68,0.06); border:1px solid rgba(239,68,68,0.28); border-radius:8px; padding:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <strong style="color:var(--red); font-size:0.84rem;">▼ Currently Facing Resistance (LTP Near Prev High)</strong>
+            <span class="badge sell" id="liveResBadge">0</span>
+          </div>
+          <div id="liveResList" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
+        </div>
+      </div>
+    </section>
+
     <section id="multiChartSection" class="table-card" style="display:none; margin-bottom:14px;">
       <div class="table-header" style="flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -872,6 +898,43 @@
 
         renderList(sup, "paSupportList", true);
         renderList(resList, "paResList", false);
+
+        // Live "Currently Taking Support / Facing Resistance" panel (LTP inside Prev Low/High zone right now)
+        const liveSup = data.taking_support || [];
+        const liveRes = data.taking_resistance || [];
+        document.getElementById("liveSupBadge").textContent = liveSup.length;
+        document.getElementById("liveResBadge").textContent = liveRes.length;
+        document.getElementById("liveSrStatus").textContent = `${data.as_of_date || "Live"} · ${liveSup.length} at Support · ${liveRes.length} at Resistance (Zone ±${tol}%) · Click any stock to open chart`;
+
+        const renderLiveList = (items, containerId, isBuy) => {
+          const el = document.getElementById(containerId);
+          if (!el) return;
+          if (!items.length) {
+            el.innerHTML = `<div class="muted" style="font-size:0.76rem; padding:6px 0;">No stocks sitting inside this zone right now.</div>`;
+            return;
+          }
+          el.innerHTML = items.map(it => {
+            const refLbl = isBuy ? `PrevL ${fmtPrice(it.prev_low)}` : `PrevH ${fmtPrice(it.prev_high)}`;
+            const distCls = isBuy ? "pos" : "neg";
+            const distLbl = `${it.dist_pct >= 0 ? "+" : ""}${it.dist_pct.toFixed(2)}% from ${isBuy ? "PrevL" : "PrevH"}`;
+            const chgLbl = `${it.day_chg_pct >= 0 ? "+" : ""}${it.day_chg_pct.toFixed(2)}%`;
+            return `
+              <div class="pa-alert-item" onclick='openPatternAlertChart(${JSON.stringify(it).replace(/'/g, "&#39;")})' style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 9px; background:#0b101b; border:1px solid var(--border); border-radius:7px; cursor:pointer; font-size:0.75rem;">
+                <div style="display:flex; align-items:center; gap:7px; min-width:0;">
+                  <strong>${it.symbol}</strong>
+                  <span class="muted mono">${refLbl}</span>
+                  <span class="muted mono">@ ${it.last_bar_time}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;" class="mono">
+                  <strong class="${distCls}">${distLbl}</strong>
+                  <span>LTP ${fmtPrice(it.ltp)} (${chgLbl})</span>
+                </div>
+              </div>
+            `;
+          }).join("");
+        };
+        renderLiveList(liveSup, "liveSupList", true);
+        renderLiveList(liveRes, "liveResList", false);
       } catch (e) {
         document.getElementById("paStatus").textContent = `Error loading alerts: ${e.message}`;
       }
@@ -902,6 +965,13 @@
     document.getElementById("paToggleBtn").addEventListener("click", () => {
       const b = document.getElementById("patternAlertsBody");
       const btn = document.getElementById("paToggleBtn");
+      const hidden = b.style.display === "none";
+      b.style.display = hidden ? "grid" : "none";
+      btn.textContent = hidden ? "Hide" : "Show";
+    });
+    document.getElementById("liveSrToggleBtn").addEventListener("click", () => {
+      const b = document.getElementById("liveSrBody");
+      const btn = document.getElementById("liveSrToggleBtn");
       const hidden = b.style.display === "none";
       b.style.display = hidden ? "grid" : "none";
       btn.textContent = hidden ? "Hide" : "Show";

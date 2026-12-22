@@ -807,6 +807,8 @@ def api_nifty50_pattern_alerts(
 
     support_bounces = []
     resistance_reversals = []
+    taking_support = []
+    taking_resistance = []
     as_of_date = ""
 
     for item in universe:
@@ -903,15 +905,71 @@ def api_nifty50_pattern_alerts(
                 }
             )
 
+        # 3. Currently Taking Support RIGHT NOW (LTP sitting inside Prev Low zone)
+        ltp_vs_low_pct = (ltp - prev_low) / prev_low * 100.0
+        if -0.15 <= ltp_vs_low_pct <= tol_pct:
+            taking_support.append(
+                {
+                    "symbol": sym,
+                    "security": item.get("security", sym),
+                    "sector": get_sector_for_symbol(sym),
+                    "pattern": "TAKING_SUPPORT_NOW",
+                    "signal": "BUY",
+                    "setup_type": f"Currently Taking Support @ Prev Low ({last_hm})",
+                    "ref_level": prev_low,
+                    "prev_high": prev_high,
+                    "prev_low": prev_low,
+                    "prev_close": prev_close,
+                    "touch_price": today_low,
+                    "touch_time": last_hm,
+                    "dist_pct": round(ltp_vs_low_pct, 2),
+                    "bounce_pct": round(bounce_pct, 2),
+                    "ltp": ltp,
+                    "day_chg_pct": day_chg_pct,
+                    "last_bar_time": last_hm,
+                }
+            )
+
+        # 4. Currently Facing Resistance RIGHT NOW (LTP sitting inside Prev High zone)
+        ltp_vs_high_pct = (ltp - prev_high) / prev_high * 100.0
+        if -tol_pct <= ltp_vs_high_pct <= 0.15:
+            taking_resistance.append(
+                {
+                    "symbol": sym,
+                    "security": item.get("security", sym),
+                    "sector": get_sector_for_symbol(sym),
+                    "pattern": "TAKING_RESISTANCE_NOW",
+                    "signal": "SELL",
+                    "setup_type": f"Currently Facing Resistance @ Prev High ({last_hm})",
+                    "ref_level": prev_high,
+                    "prev_high": prev_high,
+                    "prev_low": prev_low,
+                    "prev_close": prev_close,
+                    "touch_price": today_high,
+                    "touch_time": last_hm,
+                    "dist_pct": round(ltp_vs_high_pct, 2),
+                    "rev_pct": round(rev_pct, 2),
+                    "ltp": ltp,
+                    "day_chg_pct": day_chg_pct,
+                    "last_bar_time": last_hm,
+                }
+            )
+
     support_bounces.sort(key=lambda r: (abs(r["touch_diff_pct"]), -r["move_pct"]))
     resistance_reversals.sort(key=lambda r: (abs(r["touch_diff_pct"]), -r["move_pct"]))
+    taking_support.sort(key=lambda r: abs(r["dist_pct"]))
+    taking_resistance.sort(key=lambda r: abs(r["dist_pct"]))
 
     return {
         "as_of_date": as_of_date,
         "support_count": len(support_bounces),
         "resistance_count": len(resistance_reversals),
+        "taking_support_count": len(taking_support),
+        "taking_resistance_count": len(taking_resistance),
         "support_bounces": support_bounces,
         "resistance_reversals": resistance_reversals,
+        "taking_support": taking_support,
+        "taking_resistance": taking_resistance,
     }
 
 
