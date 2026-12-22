@@ -817,6 +817,11 @@
 
     document.getElementById("chartTitle").textContent = `${row.symbol} · ${row.security || ""}`;
     document.getElementById("chartSignalBadge").innerHTML = row.signal ? signalBadge(row.signal) : "";
+    const fullBtn = document.getElementById("openMainChartBtn");
+    if (fullBtn) {
+      const tfParam = ["1m", "5m", "15m", "30m", "1h", "1d"].includes(activeInterval) ? activeInterval : "5m";
+      fullBtn.href = `/?symbol=${encodeURIComponent(row.symbol)}&tf=${encodeURIComponent(tfParam)}`;
+    }
     const chartDate = row.date || row.trade_date || row.as_of_date || "";
     document.getElementById("chartSetupBadge").textContent = row.setup_type
       ? `${row.setup_type}${chartDate ? ` · ${chartDate}` : ""}`
@@ -944,6 +949,7 @@
               <button type="button" class="btn btn-secondary" id="chartSaveDrawBtn" title="Save drawings for this stock" style="padding:4px 9px; font-size:0.76rem;">💾 Save</button>
               <button type="button" class="btn btn-secondary" id="chartDelDrawBtn" title="Remove saved drawings for this stock" style="padding:4px 9px; font-size:0.76rem; color:#f87171;">🗑 Del</button>
               <button type="button" class="btn btn-secondary" id="chartResetBtn" title="Reset View / Auto Fit" style="padding:4px 9px; font-size:0.76rem;">Auto</button>
+              <a id="openMainChartBtn" href="/" target="_blank" class="btn btn-primary" title="Open in full HistoricalMinuteChart (all 12+ indicators, drawings, replay, patterns, options &amp; alerts)" style="padding:4px 10px; font-size:0.76rem; text-decoration:none;">↗ Full Chart</a>
               <button type="button" class="btn btn-secondary" id="chartCloseBtn" style="padding:4px 10px;">✕</button>
             </div>
           </div>

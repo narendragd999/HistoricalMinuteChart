@@ -3251,9 +3251,42 @@
     getSymbols: () => allSymbolsList,
   };
 
-  // Boot
+  // Boot (supports deep-link query params from Screener: /?symbol=TCS&tf=5m&date=2026-12-22)
   (async () => {
     await loadSymbolsMeta();
+    const urlParams = new URLSearchParams(window.location.search);
+    const reqSym = (urlParams.get("symbol") || "").trim().toUpperCase();
+    const reqTf = (urlParams.get("tf") || "").trim().toLowerCase();
+    const reqDate = (urlParams.get("date") || "").trim();
+    if (reqTf && ["1m", "5m", "15m", "30m", "1h", "1d", "1w", "1mo"].includes(reqTf)) {
+      state.tf = reqTf;
+      if (tfSelect) tfSelect.value = reqTf;
+    }
+    if (reqSym) {
+      const exists = allSymbolsList.some((m) => m.symbol.toUpperCase() === reqSym);
+      if (exists) {
+        state.symbol = reqSym;
+      } else {
+        showToast(`Fetching ${reqSym} into full chart…`);
+        try {
+          const fr = await fetch(`/api/fetch?symbol=${encodeURIComponent(reqSym)}`, { method: "POST" });
+          const fd = await fr.json();
+          if (fr.ok && fd.ok) {
+            await loadSymbolsMeta();
+            state.symbol = reqSym;
+          } else {
+            showToast(fd.error || `${reqSym} not found in catalog`);
+          }
+        } catch {
+          showToast(`Could not fetch ${reqSym}`);
+        }
+      }
+      applyDateBounds();
+    }
+    if (reqDate && /^\d{4}-\d{2}-\d{2}$/.test(reqDate)) {
+      state.endDate = reqDate;
+      if (endDateInput) endDateInput.value = reqDate;
+    }
     await loadDrawings(state.symbol);
     await loadData(true);
     if (isMarketTimeIST()) {
