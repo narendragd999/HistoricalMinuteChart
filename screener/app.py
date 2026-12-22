@@ -905,9 +905,15 @@ def api_nifty50_pattern_alerts(
                 }
             )
 
-        # 3. Currently Taking Support RIGHT NOW (LTP sitting inside Prev Low zone)
+        # Approach direction from recent intraday candles (last ~15m = 3 bars ago, or today's open)
+        lookback_idx = max(0, len(today_bars) - 4)
+        recent_ref = round_tick(float(today_bars["Close"].iloc[lookback_idx]))
+        coming_down = (ltp <= recent_ref) or (ltp <= today_open)
+        going_up = (ltp >= recent_ref) or (ltp >= today_open)
+
+        # 3. Currently Taking Support RIGHT NOW (price coming DOWN from above into Prev Low zone)
         ltp_vs_low_pct = (ltp - prev_low) / prev_low * 100.0
-        if -0.15 <= ltp_vs_low_pct <= tol_pct:
+        if -0.15 <= ltp_vs_low_pct <= tol_pct and today_open >= prev_low * (1.0 - 0.0015) and coming_down:
             taking_support.append(
                 {
                     "symbol": sym,
@@ -924,15 +930,17 @@ def api_nifty50_pattern_alerts(
                     "touch_time": last_hm,
                     "dist_pct": round(ltp_vs_low_pct, 2),
                     "bounce_pct": round(bounce_pct, 2),
+                    "recent_ref": recent_ref,
+                    "approach": "down",
                     "ltp": ltp,
                     "day_chg_pct": day_chg_pct,
                     "last_bar_time": last_hm,
                 }
             )
 
-        # 4. Currently Facing Resistance RIGHT NOW (LTP sitting inside Prev High zone)
+        # 4. Currently Facing Resistance RIGHT NOW (price going UP from below into Prev High zone)
         ltp_vs_high_pct = (ltp - prev_high) / prev_high * 100.0
-        if -tol_pct <= ltp_vs_high_pct <= 0.15:
+        if -tol_pct <= ltp_vs_high_pct <= 0.15 and today_open <= prev_high * (1.0 + 0.0015) and going_up:
             taking_resistance.append(
                 {
                     "symbol": sym,
@@ -949,6 +957,8 @@ def api_nifty50_pattern_alerts(
                     "touch_time": last_hm,
                     "dist_pct": round(ltp_vs_high_pct, 2),
                     "rev_pct": round(rev_pct, 2),
+                    "recent_ref": recent_ref,
+                    "approach": "up",
                     "ltp": ltp,
                     "day_chg_pct": day_chg_pct,
                     "last_bar_time": last_hm,

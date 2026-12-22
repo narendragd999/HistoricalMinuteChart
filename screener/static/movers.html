@@ -915,15 +915,16 @@
           }
           el.innerHTML = items.map(it => {
             const refLbl = isBuy ? `PrevL ${fmtPrice(it.prev_low)}` : `PrevH ${fmtPrice(it.prev_high)}`;
+            const dirTag = isBuy ? `↓ from ${fmtPrice(it.recent_ref)}` : `↑ from ${fmtPrice(it.recent_ref)}`;
             const distCls = isBuy ? "pos" : "neg";
-            const distLbl = `${it.dist_pct >= 0 ? "+" : ""}${it.dist_pct.toFixed(2)}% from ${isBuy ? "PrevL" : "PrevH"}`;
+            const distLbl = `${it.dist_pct >= 0 ? "+" : ""}${it.dist_pct.toFixed(2)}%`;
             const chgLbl = `${it.day_chg_pct >= 0 ? "+" : ""}${it.day_chg_pct.toFixed(2)}%`;
             return `
               <div class="pa-alert-item" onclick='openPatternAlertChart(${JSON.stringify(it).replace(/'/g, "&#39;")})' style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 9px; background:#0b101b; border:1px solid var(--border); border-radius:7px; cursor:pointer; font-size:0.75rem;">
                 <div style="display:flex; align-items:center; gap:7px; min-width:0;">
                   <strong>${it.symbol}</strong>
                   <span class="muted mono">${refLbl}</span>
-                  <span class="muted mono">@ ${it.last_bar_time}</span>
+                  <span class="muted mono">${dirTag} @ ${it.last_bar_time}</span>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;" class="mono">
                   <strong class="${distCls}">${distLbl}</strong>
