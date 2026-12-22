@@ -171,7 +171,11 @@
           <h2 style="margin:0;">🎯 Currently Taking Support &amp; Facing Resistance (Live @ LTP)</h2>
           <span class="table-sub" id="liveSrStatus">Scanning current LTP vs Prev Low / Prev High...</span>
         </div>
-        <button type="button" class="btn btn-secondary" id="liveSrToggleBtn" style="padding:4px 10px; font-size:0.75rem;">Hide</button>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" id="liveSrAlertToggleBtn" title="Send Telegram &amp; browser notification once when a new stock enters Support/Resistance" style="padding:4px 10px; font-size:0.75rem;">🔔 Auto-Alert: ON</button>
+          <button type="button" class="btn btn-primary" id="liveSrFilterGridBtn" title="Filter the Multi-Chart Grid to ONLY the stocks currently taking Support or facing Resistance" style="padding:4px 10px; font-size:0.75rem;">📊 Show Only S/R in Grid</button>
+          <button type="button" class="btn btn-secondary" id="liveSrToggleBtn" style="padding:4px 10px; font-size:0.75rem;">Hide</button>
+        </div>
       </div>
       <div id="liveSrBody" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; padding:12px;">
         <div style="background:rgba(34,197,94,0.06); border:1px solid rgba(34,197,94,0.28); border-radius:8px; padding:10px;">
@@ -458,7 +462,29 @@
     let mcIndicesData = [];
     const mcStates = {}; // Per-chart independent pan/zoom/hover state
 
+    let liveSrFilterActive = false;
+    let lastLiveSrSymbols = new Set();
+    let lastLiveSrMap = {};
+    let liveSrAlertsOn = true;
+    try { liveSrAlertsOn = localStorage.getItem("n50_sr_alerts") !== "0"; } catch {}
+
     function getMcList() {
+      if (liveSrFilterActive && lastLiveSrSymbols.size > 0) {
+        const src = mcFullData || lastMoversData;
+        const pool = [];
+        if (src && src.valid) {
+          (src.gainers || []).forEach(r => pool.push({ ...r, _side: "GAINER" }));
+          (src.losers || []).forEach(r => pool.push({ ...r, _side: "LOSER" }));
+        }
+        const bySym = new Map(pool.map(r => [r.symbol, r]));
+        const out = [];
+        for (const sym of lastLiveSrSymbols) {
+          const info = lastLiveSrMap[sym];
+          const base = bySym.get(sym) || { symbol: sym, security: info?.security || sym, price: info?.ltp || 0, change_pct: info?.day_chg_pct || 0 };
+          out.push({ ...base, _side: info?.signal === "BUY" ? "GAINER" : "LOSER", ref_level: info?.ref_level, prev_high: info?.prev_high, prev_low: info?.prev_low });
+        }
+        return out;
+      }
       const uniFilter = document.getElementById("mcUniverseFilter").value;
       let niftyList = [];
       if (uniFilter !== "indices") {
@@ -854,6 +880,7 @@
       if (moversCountdownSec <= 0) {
         moversCountdownSec = 300;
         await loadMovers();
+        await loadPatternAlerts(false);
       }
       updateMoversCountdown();
     }, 1000);
@@ -902,6 +929,43 @@
         // Live "Currently Taking Support / Facing Resistance" panel (LTP inside Prev Low/High zone right now)
         const liveSup = data.taking_support || [];
         const liveRes = data.taking_resistance || [];
+        lastLiveSrSymbols = new Set([...liveSup, ...liveRes].map(x => x.symbol));
+        lastLiveSrMap = {};
+        [...liveSup, ...liveRes].forEach(x => { lastLiveSrMap[x.symbol] = x; });
+
+        // Send Telegram + Browser Notification once per (date, symbol, pattern) for new hits
+        if (liveSrAlertsOn && (liveSup.length || liveRes.length)) {
+          const todayKey = data.as_of_date || new Date().toISOString().slice(0, 10);
+          let sent = {};
+          try { sent = JSON.parse(localStorage.getItem("n50_sr_sent") || "{}"); } catch {}
+          if (!sent[todayKey]) sent[todayKey] = {};
+          const newlyTriggered = [];
+          for (const it of [...liveSup, ...liveRes]) {
+            const k = `${it.symbol}:${it.pattern}`;
+            if (!sent[todayKey][k]) {
+              sent[todayKey][k] = 1;
+              newlyTriggered.push(it);
+            }
+          }
+          if (newlyTriggered.length) {
+            try { localStorage.setItem("n50_sr_sent", JSON.stringify({ [todayKey]: sent[todayKey] })); } catch {}
+            for (const it of newlyTriggered.slice(0, 8)) {
+              const icon = it.signal === "BUY" ? "🟢" : "🔴";
+              const tag = it.level_tag || (it.signal === "BUY" ? "PrevL" : "PrevH");
+              const msg = `${icon} <b>${it.symbol}</b> — ${it.setup_type}\n${tag}: ₹${fmtPrice(it.ref_level)} | LTP: <b>₹${fmtPrice(it.ltp)}</b> (${it.dist_pct >= 0 ? "+" : ""}${it.dist_pct.toFixed(2)}%)`;
+              if ("Notification" in window && Notification.permission === "granted") {
+                new Notification(`${icon} ${it.symbol} · ${tag}`, { body: `${it.setup_type} · LTP ₹${fmtPrice(it.ltp)}` });
+              }
+              fetch("/api/telegram/send", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: msg }),
+              }).catch(() => {});
+            }
+          }
+        }
+        if (liveSrFilterActive) renderMultiChartPage();
+
         document.getElementById("liveSupBadge").textContent = liveSup.length;
         document.getElementById("liveResBadge").textContent = liveRes.length;
         document.getElementById("liveSrStatus").textContent = `${data.as_of_date || "Live"} · ${liveSup.length} at Support · ${liveRes.length} at Resistance (Zone ±${tol}%) · Click any stock to open chart`;
@@ -944,19 +1008,26 @@
 
     function openPatternAlertChart(it) {
       if (!window.openStockChart) return;
+      // Ensure S/R Levels checkbox is ON so the exact PDL/PDH level is highlighted immediately
+      const lvlChk = document.getElementById("ind_levels");
+      if (lvlChk && !lvlChk.checked) {
+        lvlChk.checked = true;
+        lvlChk.dispatchEvent(new Event("change"));
+      }
+      const refPx = Number(it.ref_level || it.touch_price || it.ltp);
       window.openStockChart({
         symbol: it.symbol,
         security: it.security,
         signal: it.signal,
         setup_type: it.setup_type,
-        ref_level: it.ref_level,
+        ref_level: refPx,
         prev_high: it.prev_high,
         prev_low: it.prev_low,
         prev_close: it.prev_close,
         ltp: it.ltp,
-        entry_price: it.touch_price,
-        target_price: it.signal === "BUY" ? +(it.touch_price * 1.005).toFixed(2) : +(it.touch_price * 0.995).toFixed(2),
-        stop_loss: it.signal === "BUY" ? +(it.touch_price * 0.995).toFixed(2) : +(it.touch_price * 1.005).toFixed(2),
+        entry_price: refPx,
+        target_price: it.signal === "BUY" ? +(refPx * 1.005).toFixed(2) : +(refPx * 0.995).toFixed(2),
+        stop_loss: it.signal === "BUY" ? +(refPx * 0.995).toFixed(2) : +(refPx * 1.005).toFixed(2),
         risk_reward: 1.0,
       });
     }
@@ -971,6 +1042,32 @@
       b.style.display = hidden ? "grid" : "none";
       btn.textContent = hidden ? "Hide" : "Show";
     });
+    const liveSrAlertBtn = document.getElementById("liveSrAlertToggleBtn");
+    const syncSrAlertBtn = () => {
+      if (liveSrAlertBtn) liveSrAlertBtn.textContent = liveSrAlertsOn ? "🔔 Auto-Alert: ON" : "🔕 Auto-Alert: OFF";
+    };
+    syncSrAlertBtn();
+    liveSrAlertBtn?.addEventListener("click", () => {
+      liveSrAlertsOn = !liveSrAlertsOn;
+      try { localStorage.setItem("n50_sr_alerts", liveSrAlertsOn ? "1" : "0"); } catch {}
+      syncSrAlertBtn();
+      if (liveSrAlertsOn && "Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+    });
+
+    const liveSrFilterBtn = document.getElementById("liveSrFilterGridBtn");
+    liveSrFilterBtn?.addEventListener("click", () => {
+      liveSrFilterActive = !liveSrFilterActive;
+      liveSrFilterBtn.textContent = liveSrFilterActive ? "✕ Show All 50+8 in Grid" : "📊 Show Only S/R in Grid";
+      const mcSec = document.getElementById("multiChartSection");
+      if (mcSec && liveSrFilterActive) {
+        mcSec.style.display = "block";
+        mcSec.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      renderMultiChartPage();
+    });
+
     document.getElementById("liveSrToggleBtn").addEventListener("click", () => {
       const b = document.getElementById("liveSrBody");
       const btn = document.getElementById("liveSrToggleBtn");
