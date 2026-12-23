@@ -1,8 +1,8 @@
 """Lightweight bootstrap for low-memory cloud hosts (e.g. Render 512 MB free tier).
 
-Builds data/{sensex,nifty,banknifty,finnifty,midcpnifty,crudeoil}.db using
+Builds data/{sensex,nifty,banknifty,midcpnifty}.db using
 yfinance (1d from 2022-01-03 + 60d 5m/15m/30m/1h + 7d 1m) with <40 MB RAM.
-Boots in ~15 seconds and keeps closing-auction spike cleaning enabled.
+Boots in ~10 seconds and keeps closing-auction spike cleaning enabled.
 """
 
 from __future__ import annotations
@@ -25,9 +25,7 @@ DEFAULT_LIST = [
     ("SENSEX", "sensex", "BSE SENSEX", "BSE SENSEX", "#ef4444", "^BSESN"),
     ("NIFTY", "nifty", "NIFTY 50", "NIFTY 50", "#38bdf8", "^NSEI"),
     ("BANKNIFTY", "banknifty", "BANKNIFTY", "NIFTY BANK", "#4ade80", "^NSEBANK"),
-    ("FINNIFTY", "finnifty", "FINNIFTY", "NIFTY FIN SERVICE", "#f59e0b", "NIFTY_FIN_SERVICE.NS"),
     ("MIDCPNIFTY", "midcpnifty", "MIDCPNIFTY", "NIFTY MID SELECT", "#a855f7", "NIFTY_MID_SELECT.NS"),
-    ("CRUDEOIL", "crudeoil", "CRUDEOIL ($)", "WTI Crude Oil Futures (CL=F)", "#f97316", "CL=F"),
 ]
 
 

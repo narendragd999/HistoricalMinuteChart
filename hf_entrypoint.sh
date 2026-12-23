@@ -6,7 +6,7 @@ mkdir -p data screener/data/cache_intraday
 
 # Lightweight first boot (<40 MB RAM, ~15s) so 512 MB cloud hosts (e.g. Render Free) never OOM
 if [ ! -f data/registry.json ]; then
-  echo "[Boot] Running fetch_lite.py (SENSEX, NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, CRUDEOIL)..."
+  echo "[Boot] Running fetch_lite.py (SENSEX, NIFTY, BANKNIFTY, MIDCPNIFTY)..."
   python -u fetch_lite.py || true
 fi
 
