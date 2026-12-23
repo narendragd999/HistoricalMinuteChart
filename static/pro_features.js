@@ -802,9 +802,24 @@
   const headerMenuBtn = document.getElementById("headerMenuBtn");
   const headerMenu = document.getElementById("headerMenu");
   if (headerMenuBtn && headerMenu && headerMenuWrap) {
+    const positionHeaderMenu = () => {
+      const r = headerMenuBtn.getBoundingClientRect();
+      headerMenu.style.position = "fixed";
+      headerMenu.style.zIndex = "999";
+      headerMenu.style.top = `${Math.round(r.bottom + 6)}px`;
+      const rightGap = Math.max(8, Math.round(window.innerWidth - r.right));
+      headerMenu.style.right = `${rightGap}px`;
+      headerMenu.style.left = "auto";
+      headerMenu.style.maxHeight = `${Math.max(180, Math.round(window.innerHeight - r.bottom - 18))}px`;
+    };
     headerMenuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      headerMenu.hidden = !headerMenu.hidden;
+      const willOpen = headerMenu.hidden;
+      headerMenu.hidden = !willOpen;
+      if (willOpen) positionHeaderMenu();
+    });
+    window.addEventListener("resize", () => {
+      if (!headerMenu.hidden) positionHeaderMenu();
     });
     headerMenu.addEventListener("click", (e) => {
       if (e.target.closest(".hdr-dd-item")) headerMenu.hidden = true;

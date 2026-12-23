@@ -3359,7 +3359,10 @@
       liveToggleBtn.textContent = d.marketOpen ? "● LIVE" : "● Closed";
 
       // Update header price & change
-      if (d.prevClose != null) state.prevClose = d.prevClose;
+      if (d.prevClose != null) {
+        state.prevClose = d.prevClose;
+        if (prevCloseVal) prevCloseVal.textContent = fmtINR(d.prevClose);
+      }
       lastPriceVal.textContent = fmtINR(d.close);
       if (window.HNSE_CHECK_ALERTS) window.HNSE_CHECK_ALERTS(state.symbol, d.close);
       if (d.change != null && d.changePct != null) {
@@ -3378,6 +3381,10 @@
             if (endDateInput) {
               if (!endDateInput.max || d.date > endDateInput.max) endDateInput.max = d.date;
               endDateInput.value = d.date;
+            }
+            if (headerPill) {
+              const kind = state.symbol === "SENSEX" || state.symbol.includes("NIFTY") ? "Index" : "Stock";
+              headerPill.textContent = `${state.name || state.symbol} ${kind} • ${d.date}`;
             }
           }
           const tfStepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };

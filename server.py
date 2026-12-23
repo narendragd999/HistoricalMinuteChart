@@ -475,13 +475,22 @@ def fetch_live_sensex_groww() -> dict | None:
         db_path = DATA_DIR / "sensex.db"
         if db_path.exists():
             conn = sqlite3.connect(db_path)
-            r_prev = conn.execute(
-                "SELECT close FROM candles_1d WHERE date < ? ORDER BY date DESC LIMIT 1",
+            r_1d = conn.execute(
+                "SELECT date, close FROM candles_1d WHERE date < ? ORDER BY date DESC LIMIT 1",
+                (today_str,),
+            ).fetchone()
+            r_5m = conn.execute(
+                "SELECT date, close FROM candles_5m WHERE date < ? ORDER BY ts DESC LIMIT 1",
                 (today_str,),
             ).fetchone()
             conn.close()
-            if r_prev and r_prev[0] is not None:
-                prev_close = round(float(r_prev[0]), 2)
+            best = None
+            if r_1d and r_1d[1] is not None:
+                best = (r_1d[0], float(r_1d[1]))
+            if r_5m and r_5m[1] is not None and (best is None or r_5m[0] > best[0]):
+                best = (r_5m[0], float(r_5m[1]))
+            if best:
+                prev_close = round(best[1], 2)
         chg = round(last["close"] - prev_close, 2) if prev_close else None
         chg_pct = round((last["close"] - prev_close) / prev_close * 100.0, 2) if prev_close else None
         return {
@@ -584,7 +593,7 @@ def fetch_live_quote(sym: str) -> dict:
                 "close": round(ci, 2),
                 "volume": max(0, vi),
             })
-        if sym.strip().upper() == "SENSEX" and recent_bars:
+        if recent_bars:
             tuples = [(b["ts"], b["date"], b["time"], b["open"], b["high"], b["low"], b["close"], b["volume"]) for b in recent_bars]
             tuples, _ = clean_closing_spikes(tuples, sym)
             recent_bars = [
