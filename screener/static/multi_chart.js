@@ -808,6 +808,108 @@
     window.addEventListener("mouseup", onWinUp);
     canvas.addEventListener("dblclick", resetView);
 
+    // Touch support for iPad / mobile (1-finger pan/draw/Y-scale, 2-finger pinch-zoom, double-tap reset)
+    canvas.style.touchAction = "none";
+    let pinchDist = null;
+    let pinchStartCount = 0;
+    let pinchCenterFrac = 0.5;
+    let pinchStartVS = 0;
+    let lastTapTime = 0;
+
+    canvas.addEventListener("touchstart", (e) => {
+      activeInstance = inst;
+      if (!candles.length) return;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        dragMode = null;
+        const t1 = e.touches[0], t2 = e.touches[1];
+        pinchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+        pinchStartCount = viewCount;
+        pinchStartVS = viewStart;
+        const rect = canvas.getBoundingClientRect();
+        const layout = getLayout(rect.width, rect.height);
+        const midX = (t1.clientX + t2.clientX) / 2 - rect.left - layout.padL;
+        pinchCenterFrac = Math.max(0, Math.min(1, midX / layout.plotW));
+        return;
+      }
+      if (e.touches.length !== 1) return;
+      const now = Date.now();
+      if (now - lastTapTime < 280) {
+        lastTapTime = 0;
+        e.preventDefault();
+        resetView();
+        return;
+      }
+      lastTapTime = now;
+      const t = e.touches[0];
+      const fakeE = { clientX: t.clientX, clientY: t.clientY };
+      const pt = pointerToData(fakeE);
+      if (pt.relX > pt.rect.width - pt.layout.padR) {
+        e.preventDefault();
+        dragMode = "yscale"; dragStartY = t.clientY; dragStartYScale = yScaleMult;
+        return;
+      }
+      if (activeTool === "crosshair") {
+        e.preventDefault();
+        dragMode = "pan"; dragStartX = t.clientX; dragStartY = t.clientY;
+        dragStartVS = viewStart; dragStartYP = yPanOffset;
+        const vs = Math.max(0, Math.floor(viewStart)), ve = Math.min(candles.length - 1, Math.ceil(viewStart + viewCount - 1));
+        dragStartSpan = getBounds(vs, ve, pt.layout).span;
+        hoverIdx = Math.round(pt.idx);
+        hoverYPrice = pt.price;
+        draw();
+        return;
+      }
+      e.preventDefault();
+      if (activeTool === "hline") {
+        drawings.push({ type: "hline", p1: { idx: pt.idx, price: pt.price }, p2: { idx: pt.idx, price: pt.price } });
+        setTool("crosshair");
+        return;
+      }
+      if (!draftDrawing) {
+        draftDrawing = { type: activeTool, p1: { idx: pt.idx, price: pt.price }, p2: { idx: pt.idx, price: pt.price } };
+        dragMode = "draw";
+      } else {
+        draftDrawing.p2 = { idx: pt.idx, price: pt.price };
+        drawings.push(draftDrawing);
+        draftDrawing = null; dragMode = null;
+        setTool("crosshair");
+      }
+      draw();
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (!candles.length) return;
+      if (e.touches.length === 2 && pinchDist) {
+        e.preventDefault();
+        const t1 = e.touches[0], t2 = e.touches[1];
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+        const nextCount = Math.max(12, Math.min(candles.length, pinchStartCount * (pinchDist / dist)));
+        viewStart = pinchStartVS + (pinchStartCount - nextCount) * pinchCenterFrac;
+        viewCount = nextCount;
+        draw();
+        return;
+      }
+      if (e.touches.length !== 1 || !dragMode) return;
+      e.preventDefault();
+      const t = e.touches[0];
+      onWinMove({ clientX: t.clientX, clientY: t.clientY });
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", (e) => {
+      if (e.touches.length < 2) pinchDist = null;
+      if (e.touches.length === 0 && dragMode) {
+        const t = e.changedTouches[0];
+        onWinUp(t ? { clientX: t.clientX, clientY: t.clientY } : { clientX: dragStartX, clientY: dragStartY });
+      }
+    });
+
+    canvas.addEventListener("touchcancel", () => {
+      pinchDist = null;
+      dragMode = null;
+      draw();
+    });
+
     const inst = {
       symbol: sym,
       setTool,
