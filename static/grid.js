@@ -1263,6 +1263,204 @@
       resetPanelView(p);
       drawPanel(p);
     });
+
+    // Touch Support (Mobile: 1-finger pan/Y-scale/draw/edit/crosshair, 2-finger pinch-zoom, double-tap reset)
+    let pPinchDist = 0;
+    let pPinchSpan = 0;
+    let pPinchMidIdx = 0;
+    let pLastTap = 0;
+
+    p.canvas.addEventListener("touchstart", (e) => {
+      if (!e.touches.length) return;
+      e.preventDefault();
+      setActivePanel(p);
+      const rect = p.canvas.getBoundingClientRect();
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+
+      if (e.touches.length === 2) {
+        if (p.dragMode === "draw") p.activeDrawing = null;
+        p.dragging = true;
+        p.dragMode = "pinch";
+        const x0 = e.touches[0].clientX - rect.left;
+        const y0 = e.touches[0].clientY - rect.top;
+        const x1 = e.touches[1].clientX - rect.left;
+        const y1 = e.touches[1].clientY - rect.top;
+        pPinchDist = Math.hypot(x1 - x0, y1 - y0) || 1;
+        pPinchSpan = p.viewEnd - p.viewStart;
+        const midX = (x0 + x1) / 2;
+        pPinchMidIdx = p.viewStart + ((midX - MARGIN.left) / plotW) * pPinchSpan;
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const now = Date.now();
+        const x = e.touches[0].clientX - rect.left;
+        const y = e.touches[0].clientY - rect.top;
+
+        if (now - pLastTap < 280 && p.tool === "crosshair" && x <= MARGIN.left + plotW) {
+          pLastTap = 0;
+          resetPanelView(p);
+          drawPanel(p);
+          return;
+        }
+        pLastTap = now;
+
+        p.hoverX = x;
+        p.hoverY = y;
+        p.dragStartX = x;
+        p.dragStartY = y;
+        const idx = Math.max(0, Math.min(p.candles.length - 1, Math.round(p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart))));
+        if (p.candles[idx]) shared.syncedTs = p.candles[idx].ts;
+
+        if (x > MARGIN.left + plotW) {
+          p.dragging = true;
+          p.dragMode = "yscale";
+          p.origYZoom = p.yZoom;
+          scheduleDrawAll();
+          return;
+        }
+
+        if (p.tool !== "crosshair") {
+          const idxF = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          const price = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+          if (p.tool === "hline") {
+            p.drawings.push({ type: "hline", price, color: "#38bdf8" });
+            setPanelTool(p, "crosshair");
+            drawPanel(p);
+            return;
+          }
+          if (p.tool === "vline") {
+            p.drawings.push({ type: "vline", idx: idxF, color: "#c084fc" });
+            setPanelTool(p, "crosshair");
+            drawPanel(p);
+            return;
+          }
+          if (p.tool === "text") {
+            const note = window.prompt(`Note for ${p.cfg.label}:`);
+            if (note && note.trim()) {
+              p.drawings.push({ type: "text", idx: idxF, price, text: note.trim() });
+            }
+            setPanelTool(p, "crosshair");
+            drawPanel(p);
+            return;
+          }
+          p.dragging = true;
+          p.dragMode = "draw";
+          p.activeDrawing = { type: p.tool, i1: idxF, p1: price, i2: idxF, p2: price };
+          drawPanel(p);
+          return;
+        }
+
+        const hit = hitTestPanelDrawing(p, x, y, plotW, plotH);
+        if (hit) {
+          p.selectedDrawIdx = hit.index;
+          const target = p.drawings[hit.index];
+          p.dragging = true;
+          p.dragMode = "editDraw";
+          p.editDraw = {
+            drawing: target,
+            mode: hit.mode,
+            startIdx: p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart),
+            startPrice: p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin),
+            orig: { ...target },
+          };
+          drawPanel(p);
+          return;
+        }
+
+        p.selectedDrawIdx = -1;
+        p.dragging = true;
+        p.dragMode = "pan";
+        p.origStart = p.viewStart;
+        p.origEnd = p.viewEnd;
+        p.origYPan = p.yPan;
+        scheduleDrawAll();
+      }
+    }, { passive: false });
+
+    p.canvas.addEventListener("touchmove", (e) => {
+      if (!e.touches.length) return;
+      e.preventDefault();
+      const rect = p.canvas.getBoundingClientRect();
+      const plotW = rect.width - MARGIN.left - MARGIN.right;
+      const plotH = rect.height - MARGIN.top - MARGIN.bottom;
+
+      if (e.touches.length === 2 && p.dragMode === "pinch") {
+        const x0 = e.touches[0].clientX - rect.left;
+        const y0 = e.touches[0].clientY - rect.top;
+        const x1 = e.touches[1].clientX - rect.left;
+        const y1 = e.touches[1].clientY - rect.top;
+        const dist = Math.hypot(x1 - x0, y1 - y0) || 1;
+        const nextSpan = Math.max(12, Math.min(p.candles.length * 1.3, pPinchSpan * (pPinchDist / dist)));
+        const midX = (x0 + x1) / 2;
+        const ratio = Math.max(0, Math.min(1, (midX - MARGIN.left) / plotW));
+        p.viewStart = pPinchMidIdx - nextSpan * ratio;
+        p.viewEnd = p.viewStart + nextSpan;
+        drawPanel(p);
+        return;
+      }
+
+      if (e.touches.length === 1 && p.dragging) {
+        const x = e.touches[0].clientX - rect.left;
+        const y = e.touches[0].clientY - rect.top;
+        p.hoverX = x;
+        p.hoverY = y;
+        if (p.dragMode === "pan") {
+          const span = p.origEnd - p.origStart;
+          const dIdx = -((x - p.dragStartX) / plotW) * span;
+          p.viewStart = p.origStart + dIdx;
+          p.viewEnd = p.origEnd + dIdx;
+          if (!p.autoScale) {
+            p.yPan = p.origYPan + ((y - p.dragStartY) / plotH) * (p.yMax - p.yMin || 1);
+          }
+        } else if (p.dragMode === "yscale") {
+          p.yZoom = Math.max(0.2, Math.min(5, p.origYZoom * Math.exp((y - p.dragStartY) * 0.008)));
+          p.autoScale = false;
+          p.autoBtn.classList.remove("active-soft");
+        } else if (p.dragMode === "draw" && p.activeDrawing) {
+          p.activeDrawing.i2 = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          p.activeDrawing.p2 = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+        } else if (p.dragMode === "editDraw" && p.editDraw) {
+          const idxF = p.viewStart + ((x - MARGIN.left) / plotW) * (p.viewEnd - p.viewStart);
+          const curP = p.yMin + (1 - (y - MARGIN.top) / plotH) * (p.yMax - p.yMin);
+          const { drawing, mode, startIdx, startPrice, orig } = p.editDraw;
+          const dIdx = idxF - startIdx;
+          const dP = curP - startPrice;
+          if (mode === "p1") { drawing.i1 = idxF; drawing.p1 = curP; }
+          else if (mode === "p2") { drawing.i2 = idxF; drawing.p2 = curP; }
+          else if (drawing.type === "hline") { drawing.price = orig.price + dP; }
+          else if (drawing.type === "vline") { drawing.idx = orig.idx + dIdx; }
+          else if (drawing.type === "text") { drawing.idx = orig.idx + dIdx; drawing.price = orig.price + dP; }
+          else { drawing.i1 = orig.i1 + dIdx; drawing.p1 = orig.p1 + dP; drawing.i2 = orig.i2 + dIdx; drawing.p2 = orig.p2 + dP; }
+        }
+        drawPanel(p);
+      }
+    }, { passive: false });
+
+    p.canvas.addEventListener("touchend", (e) => {
+      if (e.touches.length === 0) {
+        if (p.dragging && p.dragMode === "draw" && p.activeDrawing) {
+          p.drawings.push(p.activeDrawing);
+          p.activeDrawing = null;
+          setPanelTool(p, "crosshair");
+          drawPanel(p);
+        } else if (p.dragging && p.dragMode === "editDraw") {
+          p.editDraw = null;
+          drawPanel(p);
+        }
+        p.dragging = false;
+        p.dragMode = null;
+      }
+    });
+
+    p.canvas.addEventListener("touchcancel", () => {
+      p.activeDrawing = null;
+      p.editDraw = null;
+      p.dragging = false;
+      p.dragMode = null;
+      drawPanel(p);
+    });
   }
 
   function loadAll() {

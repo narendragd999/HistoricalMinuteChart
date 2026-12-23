@@ -2410,6 +2410,223 @@
     showToast("View reset");
   });
 
+  // ---------- Touch Support (Mobile: pan, pinch-zoom, Y-scale, draw, edit, double-tap reset) ----------
+  let pinchStartDist = 0;
+  let pinchStartSpan = 0;
+  let pinchStartMidIdx = 0;
+  let lastTapTime = 0;
+
+  function touchCoords(touch) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: touch.clientX - rect.left, y: touch.clientY - rect.top, rect };
+  }
+
+  canvas.addEventListener("touchstart", (e) => {
+    if (!e.touches.length) return;
+    e.preventDefault();
+
+    if (e.touches.length === 2) {
+      // Cancel any active 1-finger pan/draw and start 2-finger pinch-zoom
+      if (state.dragMode === "draw") state.activeDrawing = null;
+      state.dragging = true;
+      state.dragMode = "pinch";
+      const t0 = touchCoords(e.touches[0]);
+      const t1 = touchCoords(e.touches[1]);
+      const { plotW } = getLayout();
+      pinchStartDist = Math.hypot(t1.x - t0.x, t1.y - t0.y) || 1;
+      pinchStartSpan = state.viewEnd - state.viewStart;
+      const midX = (t0.x + t1.x) / 2;
+      pinchStartMidIdx = xToIdx(midX, plotW);
+      state.dragStartX = midX;
+      state.dragOrigStart = state.viewStart;
+      state.dragOrigEnd = state.viewEnd;
+      return;
+    }
+
+    if (e.touches.length === 1) {
+      const now = Date.now();
+      const { x, y } = touchCoords(e.touches[0]);
+      const { plotW, plotH } = getLayout();
+
+      // Double-tap on plot resets view (matching dblclick)
+      if (now - lastTapTime < 280 && state.tool === "crosshair" && x <= MARGIN.left + plotW) {
+        lastTapTime = 0;
+        resetView();
+        render();
+        showToast("View reset");
+        return;
+      }
+      lastTapTime = now;
+
+      state.hoverX = x;
+      state.hoverY = y;
+      const idxF = xToIdx(x, plotW);
+      state.hoverIdx = Math.max(0, Math.min(state.candles.length - 1, Math.round(idxF)));
+      state.dragStartX = x;
+      state.dragStartY = y;
+
+      if (x > MARGIN.left + plotW) {
+        state.dragging = true;
+        state.dragMode = "yscale";
+        state.dragOrigYZoom = state.yZoom;
+        render();
+        return;
+      }
+
+      if (state.tool === "crosshair" || state.compareMode) {
+        if (!state.compareMode) {
+          const drawings = getDrawings();
+          const hit = hitTestDrawing(drawings, x, y, plotW, plotH);
+          if (hit) {
+            state.selectedDrawIdx = hit.index;
+            const target = drawings[hit.index];
+            state.dragging = true;
+            state.dragMode = "editDraw";
+            state.editDraw = {
+              drawing: target,
+              mode: hit.mode,
+              startIdx: idxF,
+              startPrice: yToPrice(y, state.yMin, state.yMax, plotH),
+              orig: { ...target },
+            };
+            render();
+            return;
+          }
+        }
+        state.selectedDrawIdx = -1;
+        state.dragging = true;
+        state.dragMode = "pan";
+        state.dragOrigStart = state.viewStart;
+        state.dragOrigEnd = state.viewEnd;
+        state.dragOrigYPan = state.yPan;
+        render();
+        return;
+      }
+
+      const price = yToPrice(y, state.yMin, state.yMax, plotH);
+      if (state.tool === "hline") {
+        getDrawings().push({ type: "hline", price, color: "#38bdf8" });
+        showToast(`H-Line at ${price.toFixed(2)}`);
+        setTool("crosshair");
+        render();
+        return;
+      }
+      if (state.tool === "vline") {
+        getDrawings().push({ type: "vline", idx: idxF, color: "#c084fc" });
+        showToast("Vertical line added");
+        setTool("crosshair");
+        render();
+        return;
+      }
+      if (state.tool === "text") {
+        const note = window.prompt("Enter chart note:");
+        if (note && note.trim()) {
+          getDrawings().push({ type: "text", idx: idxF, price, text: note.trim() });
+          showToast("Note added");
+        }
+        setTool("crosshair");
+        render();
+        return;
+      }
+
+      state.dragging = true;
+      state.dragMode = "draw";
+      state.activeDrawing = {
+        type: state.tool,
+        i1: idxF,
+        p1: price,
+        i2: idxF,
+        p2: price,
+      };
+      render();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("touchmove", (e) => {
+    if (!e.touches.length) return;
+    e.preventDefault();
+    const { plotW, plotH } = getLayout();
+
+    if (e.touches.length === 2 && state.dragMode === "pinch") {
+      const t0 = touchCoords(e.touches[0]);
+      const t1 = touchCoords(e.touches[1]);
+      const dist = Math.hypot(t1.x - t0.x, t1.y - t0.y) || 1;
+      const scale = pinchStartDist / dist;
+      const nextSpan = Math.max(12, Math.min(state.candles.length * 1.3, pinchStartSpan * scale));
+      const midX = (t0.x + t1.x) / 2;
+      const ratio = Math.max(0, Math.min(1, (midX - MARGIN.left) / plotW));
+      state.viewStart = pinchStartMidIdx - nextSpan * ratio;
+      state.viewEnd = state.viewStart + nextSpan;
+      render();
+      return;
+    }
+
+    if (e.touches.length === 1 && state.dragging) {
+      const { x, y } = touchCoords(e.touches[0]);
+      state.hoverX = x;
+      state.hoverY = y;
+      const idxF = xToIdx(x, plotW);
+      state.hoverIdx = Math.max(0, Math.min(state.candles.length - 1, Math.round(idxF)));
+
+      if (state.dragMode === "pan") {
+        const dx = x - state.dragStartX;
+        const dy = y - state.dragStartY;
+        const span = state.dragOrigEnd - state.dragOrigStart;
+        const dIdx = -(dx / plotW) * span;
+        state.viewStart = state.dragOrigStart + dIdx;
+        state.viewEnd = state.dragOrigEnd + dIdx;
+        if (!state.autoScale) {
+          const ySpan = (state.yMax - state.yMin) || 1;
+          state.yPan = state.dragOrigYPan + (dy / plotH) * ySpan;
+        }
+      } else if (state.dragMode === "yscale") {
+        const dy = y - state.dragStartY;
+        state.yZoom = Math.max(0.2, Math.min(5.0, state.dragOrigYZoom * Math.exp(dy * 0.008)));
+        state.autoScale = false;
+        autoScaleBtn.classList.remove("active-soft");
+      } else if (state.dragMode === "draw" && state.activeDrawing) {
+        const p = yToPrice(y, state.yMin, state.yMax, plotH);
+        state.activeDrawing.i2 = idxF;
+        state.activeDrawing.p2 = p;
+      } else if (state.dragMode === "editDraw" && state.editDraw) {
+        const curP = yToPrice(y, state.yMin, state.yMax, plotH);
+        const { drawing, mode, startIdx, startPrice, orig } = state.editDraw;
+        const dIdx = idxF - startIdx;
+        const dP = curP - startPrice;
+        if (mode === "p1") { drawing.i1 = idxF; drawing.p1 = curP; }
+        else if (mode === "p2") { drawing.i2 = idxF; drawing.p2 = curP; }
+        else if (drawing.type === "hline") { drawing.price = orig.price + dP; }
+        else if (drawing.type === "vline") { drawing.idx = orig.idx + dIdx; }
+        else if (drawing.type === "text") { drawing.idx = orig.idx + dIdx; drawing.price = orig.price + dP; }
+        else { drawing.i1 = orig.i1 + dIdx; drawing.p1 = orig.p1 + dP; drawing.i2 = orig.i2 + dIdx; drawing.p2 = orig.p2 + dP; }
+      }
+      render();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("touchend", (e) => {
+    if (e.touches.length === 0) {
+      if (state.dragging && state.dragMode === "draw" && state.activeDrawing) {
+        getDrawings().push(state.activeDrawing);
+        state.activeDrawing = null;
+        setTool("crosshair");
+      } else if (state.dragging && state.dragMode === "editDraw") {
+        state.editDraw = null;
+      }
+      state.dragging = false;
+      state.dragMode = null;
+      render();
+    }
+  });
+
+  canvas.addEventListener("touchcancel", () => {
+    state.activeDrawing = null;
+    state.editDraw = null;
+    state.dragging = false;
+    state.dragMode = null;
+    render();
+  });
+
   // ---------- Controls wiring ----------
   const groupSelect = document.getElementById("groupSelect");
   if (groupSelect) {
