@@ -1499,26 +1499,35 @@ class NSEHandler(BaseHTTPRequestHandler):
             if not target_syms:
                 self._send_json({"ok": False, "error": "No valid local symbols selected to update"}, status=400)
                 return
+            low_mem = bool(os.environ.get("RENDER") or os.environ.get("LOW_MEM") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("FLY_APP_NAME"))
+            script = "fetch_yf.py" if low_mem else "fetch_hf.py"
+            if not _SYNC_LOCK.acquire(blocking=False):
+                self._send_json({"ok": False, "error": "Another sync is already running"}, status=409)
+                return
             try:
                 proc = subprocess.run(
-                    [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", *target_syms],
+                    [sys.executable, "-u", str(BASE_DIR / script), "--symbols", *target_syms],
                     cwd=str(BASE_DIR),
                     capture_output=True,
                     text=True,
-                    timeout=600,
+                    timeout=300 if low_mem else 600,
                 )
                 if proc.returncode != 0:
                     self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Update failed")[-400:]}, status=500)
                     return
                 updated = load_symbols()
+                _LIVE_CACHE.clear()
                 self._send_json({
                     "ok": True,
+                    "mode": "lite" if low_mem else "full",
                     "updated": [s for s in target_syms if s in updated],
                 })
             except subprocess.TimeoutExpired:
                 self._send_json({"ok": False, "error": "Update timed out"}, status=504)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
+            finally:
+                _SYNC_LOCK.release()
             return
 
         if parsed.path == "/api/fetch":
@@ -1533,38 +1542,57 @@ class NSEHandler(BaseHTTPRequestHandler):
             if not any(c["symbol"].upper() == target for c in load_catalog()):
                 self._send_json({"ok": False, "error": f"Symbol '{target}' not found in catalog"}, status=404)
                 return
+            low_mem = bool(os.environ.get("RENDER") or os.environ.get("LOW_MEM") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("FLY_APP_NAME"))
+            if not _SYNC_LOCK.acquire(blocking=False):
+                self._send_json({"ok": False, "error": "Another download/sync is already running. Please wait a few seconds."}, status=409)
+                return
             try:
-                proc = subprocess.run(
-                    [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", target],
-                    cwd=str(BASE_DIR),
-                    capture_output=True,
-                    text=True,
-                    timeout=300,
-                )
-                if proc.returncode != 0:
-                    self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Fetch failed")[-400:]}, status=500)
-                    return
-                # Immediately top up recent candles to today via yfinance so newly added symbols have no gap
-                try:
-                    subprocess.run(
-                        [sys.executable, "-u", str(BASE_DIR / "fetch_yf.py"), "--symbols", target],
+                if low_mem:
+                    # Cloud free-tier safe: yfinance lite fetch (<25 MB RAM, ~2-4 MB disk, never spawns DuckDB)
+                    proc = subprocess.run(
+                        [sys.executable, "-u", str(BASE_DIR / "fetch_lite.py"), "--symbols", target],
                         cwd=str(BASE_DIR),
                         capture_output=True,
                         text=True,
                         timeout=120,
                     )
-                except Exception:
-                    pass
+                    if proc.returncode != 0:
+                        self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Fetch failed")[-400:]}, status=500)
+                        return
+                else:
+                    proc = subprocess.run(
+                        [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", target],
+                        cwd=str(BASE_DIR),
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                    if proc.returncode != 0:
+                        self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Fetch failed")[-400:]}, status=500)
+                        return
+                    # Immediately top up recent candles to today via yfinance so newly added symbols have no gap
+                    try:
+                        subprocess.run(
+                            [sys.executable, "-u", str(BASE_DIR / "fetch_yf.py"), "--symbols", target],
+                            cwd=str(BASE_DIR),
+                            capture_output=True,
+                            text=True,
+                            timeout=120,
+                        )
+                    except Exception:
+                        pass
                 updated = load_symbols()
                 meta = fetch_symbol_meta(updated, target) if target in updated else None
                 if not meta:
                     self._send_json({"ok": False, "error": f"No data returned for '{target}'"}, status=404)
                     return
-                self._send_json({"ok": True, "alreadyLoaded": False, "symbol": meta})
+                self._send_json({"ok": True, "alreadyLoaded": False, "mode": "lite" if low_mem else "full", "symbol": meta})
             except subprocess.TimeoutExpired:
                 self._send_json({"ok": False, "error": "Fetch timed out"}, status=504)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
+            finally:
+                _SYNC_LOCK.release()
             return
 
         sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
