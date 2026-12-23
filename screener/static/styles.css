@@ -590,3 +590,96 @@ tbody tr:hover td:first-child {
     padding: 14px;
   }
 }
+
+/* Mobile compatibility across all Nifty 50 S/R Screener pages */
+@media (max-width: 768px) {
+  html, body {
+    overflow-x: hidden;
+  }
+  .navbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 0.92rem;
+    gap: 8px;
+  }
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+    font-size: 0.78rem;
+  }
+  .nav-links {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+  .nav-link {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .nav-meta {
+    margin-left: auto;
+  }
+  .pill {
+    font-size: 0.7rem;
+    padding: 3px 8px;
+  }
+  .container {
+    padding: 8px !important;
+    max-width: 100% !important;
+  }
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 8px;
+  }
+  .page-title h1 {
+    font-size: 1rem !important;
+  }
+  .controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .field {
+    min-width: 0 !important;
+    width: 100%;
+  }
+  .field input, .field select {
+    width: 100%;
+    font-size: 0.8rem !important;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .kpi-card {
+    padding: 8px !important;
+  }
+  .kpi-value {
+    font-size: 0.95rem !important;
+  }
+  .table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+  }
+  .table-header {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 6px;
+  }
+  .movers-grid,
+  #patternAlertsBody,
+  #multiChartGrid {
+    grid-template-columns: 1fr !important;
+  }
+}

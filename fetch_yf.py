@@ -152,6 +152,37 @@ def aggregate_intraday(rows_5m: list[tuple], step_min: int) -> list[tuple]:
     return [tuple(buckets[k]) for k in order]
 
 
+def backfill_missing_1d_from_5m(cur: sqlite3.Cursor) -> int:
+    """Ensure every trading date present in candles_5m also has a row in candles_1d.
+    Fixes Yahoo Finance gaps where interval='1d' omits recent days (e.g. yesterday's close).
+    """
+    existing = {r[0] for r in cur.execute("SELECT date FROM candles_1d").fetchall()}
+    dates_5m = [r[0] for r in cur.execute("SELECT DISTINCT date FROM candles_5m ORDER BY date ASC").fetchall()]
+    missing = [d for d in dates_5m if d not in existing]
+    if not missing:
+        return 0
+    to_insert = []
+    for d_str in missing:
+        bars = cur.execute(
+            "SELECT open, high, low, close, volume FROM candles_5m WHERE date = ? ORDER BY ts ASC",
+            (d_str,),
+        ).fetchall()
+        if not bars:
+            continue
+        o = bars[0][0]
+        h = max(b[1] for b in bars)
+        l = min(b[2] for b in bars)
+        c = bars[-1][3]
+        vol = sum(b[4] or 0 for b in bars)
+        to_insert.append((d_str, d_str, "15:30", o, h, l, c, vol))
+    if to_insert:
+        cur.executemany(
+            "INSERT OR REPLACE INTO candles_1d (ts, date, time, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?,?)",
+            to_insert,
+        )
+    return len(to_insert)
+
+
 def rebuild_week_month(cur: sqlite3.Cursor) -> None:
     rows_1d = cur.execute(
         "SELECT date, open, high, low, close, volume FROM candles_1d ORDER BY date ASC"
@@ -269,7 +300,11 @@ def sync_symbol(sym: str, cfg: dict) -> dict:
     except Exception as e:
         print(f"  [WARN] {sym} 1m error: {e}")
 
-    if added_1d > 0:
+    filled_1d = backfill_missing_1d_from_5m(cur)
+    if filled_1d:
+        print(f"  [BACKFILL] {sym}: filled {filled_1d} missing daily row(s) from 5m bars")
+
+    if added_1d > 0 or filled_1d > 0:
         rebuild_week_month(cur)
 
     conn.commit()

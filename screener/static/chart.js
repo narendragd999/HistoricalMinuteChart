@@ -1365,6 +1365,111 @@
     });
 
     canvas.addEventListener("dblclick", resetView);
+
+    // Mobile Touch Support (pan, 2-finger pinch-zoom, Y-scale, draw, double-tap reset)
+    canvas.style.touchAction = "none";
+    let tPinchDist = 0, tPinchCount = 0, tPinchMidIdx = 0, tLastTap = 0;
+    const tPt = (touch) => pointerToData({ clientX: touch.clientX, clientY: touch.clientY });
+
+    canvas.addEventListener("touchstart", (e) => {
+      if (!candles.length || !e.touches.length) return;
+      e.preventDefault();
+      if (e.touches.length === 2) {
+        if (dragMode === "draw") draftDrawing = null;
+        dragMode = "pinch";
+        const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
+        const x1 = e.touches[1].clientX, y1 = e.touches[1].clientY;
+        tPinchDist = Math.hypot(x1 - x0, y1 - y0) || 1;
+        tPinchCount = viewCount;
+        const midPt = tPt({ clientX: (x0 + x1) / 2, clientY: (y0 + y1) / 2 });
+        tPinchMidIdx = midPt.idx;
+        return;
+      }
+      const now = Date.now();
+      const touch = e.touches[0];
+      const pt = tPt(touch);
+      if (now - tLastTap < 280 && activeTool === "crosshair") {
+        tLastTap = 0;
+        resetView();
+        return;
+      }
+      tLastTap = now;
+      hoverIdx = Math.round(pt.idx);
+      hoverYPrice = pt.price;
+      if (pt.relX > pt.rect.width - pt.layout.padR) {
+        dragMode = "yscale";
+        dragStartY = touch.clientY;
+        dragStartYScale = yScaleMult;
+        return;
+      }
+      if (activeTool === "crosshair") {
+        dragMode = "pan";
+        dragStartX = touch.clientX;
+        dragStartY = touch.clientY;
+        dragStartViewStart = viewStart;
+        dragStartYPan = yPanOffset;
+        const visStart = Math.max(0, Math.floor(viewStart));
+        const visEnd = Math.min(candles.length - 1, Math.ceil(viewStart + viewCount - 1));
+        dragStartPriceSpan = getPriceBounds(visStart, visEnd, pt.layout).span;
+        return;
+      }
+      if (activeTool === "hline") {
+        drawings.push({ type: "hline", p1: { idx: pt.idx, price: pt.price }, p2: { idx: pt.idx, price: pt.price } });
+        setActiveTool("crosshair");
+        return;
+      }
+      draftDrawing = { type: activeTool, p1: { idx: pt.idx, price: pt.price }, p2: { idx: pt.idx, price: pt.price } };
+      dragMode = "draw";
+      drawChart();
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (!candles.length || !e.touches.length) return;
+      e.preventDefault();
+      if (e.touches.length === 2 && dragMode === "pinch" && tPinchDist > 0) {
+        const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
+        const x1 = e.touches[1].clientX, y1 = e.touches[1].clientY;
+        const dist = Math.hypot(x1 - x0, y1 - y0) || 1;
+        const nextCount = Math.max(15, Math.min(candles.length * 1.5, tPinchCount * (tPinchDist / dist)));
+        const midPt = tPt({ clientX: (x0 + x1) / 2, clientY: (y0 + y1) / 2 });
+        const ratio = Math.max(0, Math.min(1, (midPt.relX - midPt.layout.padL) / Math.max(midPt.layout.plotW, 1)));
+        viewStart = tPinchMidIdx - ratio * nextCount;
+        viewCount = nextCount;
+        clampView();
+        drawChart();
+        return;
+      }
+      const touch = e.touches[0];
+      const pt = tPt(touch);
+      hoverIdx = Math.round(pt.idx);
+      hoverYPrice = pt.price;
+      if (dragMode === "pan") {
+        const dx = touch.clientX - dragStartX;
+        const dy = touch.clientY - dragStartY;
+        viewStart = dragStartViewStart - (dx / Math.max(pt.layout.plotW, 1)) * viewCount;
+        yPanOffset = dragStartYPan + (dy / Math.max(pt.layout.plotH, 1)) * dragStartPriceSpan;
+        clampView();
+      } else if (dragMode === "yscale") {
+        const dy = touch.clientY - dragStartY;
+        yScaleMult = Math.max(0.3, Math.min(4.0, dragStartYScale * (1 + dy / 180)));
+      } else if (dragMode === "draw" && draftDrawing) {
+        draftDrawing.p2 = { idx: pt.idx, price: pt.price };
+      }
+      drawChart();
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", (e) => {
+      if (e.touches.length === 0) {
+        if (dragMode === "draw" && draftDrawing) {
+          drawings.push(draftDrawing);
+          draftDrawing = null;
+          setActiveTool("crosshair");
+        }
+        dragMode = null;
+        tPinchDist = 0;
+        drawChart();
+      }
+    });
     window.addEventListener("resize", () => {
       if (candles.length && document.getElementById("chartModal").style.display !== "none") {
         drawChart();
