@@ -25,3 +25,4 @@ Thumbs.db
 screener/data/*.pkl
 screener/data/cache_intraday/
 screener/data/telegram_config.json
+.tunnel_cache/

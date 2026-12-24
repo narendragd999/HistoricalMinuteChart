@@ -1,5 +1,5 @@
 @echo off
-title HistoricalMinuteChart Server
+title HistoricalMinuteChart + Cloudflare Tunnel
 cd /d "%~dp0"
 
 where python >nul 2>&1
@@ -9,11 +9,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo ========================================
-echo   Starting HistoricalMinuteChart...
-echo ========================================
-python server.py
+python -u start_tunnel.py
 
 echo.
-echo Server stopped.
+echo Stopped.
 pause
