@@ -4,10 +4,12 @@ set -e
 cd /app
 mkdir -p data screener/data/cache_intraday
 
-# Lightweight first boot (<40 MB RAM, ~15s) so 512 MB cloud hosts (e.g. Render Free) never OOM
+# Fast first boot (~10s) so port 7860 opens immediately; then backfill multi-year 5m history
+# for the 4 core indices in the background (~56 MB total disk, <=150 MB DuckDB RAM limit).
 if [ ! -f data/registry.json ]; then
   echo "[Boot] Running fetch_lite.py (SENSEX, NIFTY, BANKNIFTY, MIDCPNIFTY)..."
   python -u fetch_lite.py || true
+  (sleep 5 && python -u fetch_5m_cloud.py || true) &
 fi
 
 # Optional: configure Telegram from environment secrets
