@@ -22,66 +22,62 @@ BASE_DIR = Path(__file__).resolve().parent
 TUNNEL_REPO_URL = "https://github.com/narendragd999/TUNNEL.git"
 TUNNEL_CACHE_DIR = BASE_DIR / ".tunnel_cache"
 PERMANENT_URL = "https://narendragd999.github.io/TUNNEL/charts.html"
-FALLBACK_URL = "https://historicalminutechart.onrender.com/"
 
-CHARTS_HTML = f"""<!DOCTYPE html>
+CHARTS_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HistoricalMinuteChart — redirecting…</title>
 <style>
-  body {{ font-family: system-ui, sans-serif; background:#080b10; color:#e2e8f0;
-         display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }}
-  .box {{ text-align:center; max-width:440px; padding:24px; }}
-  a.btn {{ display:inline-block; margin-top:14px; padding:10px 20px; background:#2563eb;
-          color:#fff; text-decoration:none; border-radius:8px; font-weight:600; }}
-  a.btn.alt {{ background:#1e293b; border:1px solid #334155; margin-left:8px; }}
-  .meta {{ margin-top:18px; font-size:12px; color:#64748b; }}
-  .spinner {{ width:28px; height:28px; border:3px solid #334155; border-top-color:#38bdf8;
-             border-radius:50%; margin:0 auto 14px; animation:spin 0.8s linear infinite; }}
-  @keyframes spin {{ to {{ transform:rotate(360deg); }} }}
+  body { font-family: system-ui, sans-serif; background:#080b10; color:#e2e8f0;
+         display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
+  .box { text-align:center; max-width:440px; padding:24px; }
+  a.btn { display:inline-block; margin-top:14px; padding:10px 20px; background:#2563eb;
+          color:#fff; text-decoration:none; border-radius:8px; font-weight:600; }
+  .meta { margin-top:18px; font-size:12px; color:#64748b; }
+  .spinner { width:28px; height:28px; border:3px solid #334155; border-top-color:#38bdf8;
+             border-radius:50%; margin:0 auto 14px; animation:spin 0.8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
 </style>
 </head>
 <body>
   <div class="box">
     <div class="spinner"></div>
-    <div id="status">Finding live HistoricalMinuteChart link…</div>
+    <div id="status">Finding live HistoricalMinuteChart tunnel…</div>
     <div id="linkArea"></div>
     <div class="meta" id="meta"></div>
   </div>
 <script>
   const POLL_MS = 15000;
   let lastUrl = null;
-  async function fetchConfig() {{
-    const res = await fetch('charts.json?t=' + Date.now(), {{ cache: 'no-store' }});
+  async function fetchConfig() {
+    const res = await fetch('charts.json?t=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) throw new Error('charts.json HTTP ' + res.status);
     return res.json();
-  }}
-  function applyConfig(cfg) {{
+  }
+  function applyConfig(cfg) {
     const statusEl = document.getElementById('status');
     const linkArea = document.getElementById('linkArea');
     const metaEl = document.getElementById('meta');
-    if (!cfg.url) {{
-      statusEl.textContent = 'PC tunnel offline — use Render backup below.';
-      linkArea.innerHTML = '<a class="btn alt" href="{FALLBACK_URL}">Open Render Backup</a>';
+    if (!cfg.url) {
+      statusEl.textContent = 'Tunnel offline — start start.bat on your PC and wait…';
+      linkArea.innerHTML = '';
       return;
-    }}
-    if (cfg.url !== lastUrl) {{
+    }
+    if (cfg.url !== lastUrl) {
       lastUrl = cfg.url;
-      linkArea.innerHTML =
-        '<a class="btn" href="' + cfg.url + '">Open Live Charts</a>' +
-        '<a class="btn alt" href="{FALLBACK_URL}">Render Backup</a>';
+      linkArea.innerHTML = '<a class="btn" href="' + cfg.url + '">Open Live Charts</a>';
       statusEl.textContent = 'Redirecting to your PC…';
       window.location.href = cfg.url;
-    }}
+    }
     const updated = cfg.updated ? new Date(cfg.updated * 1000).toLocaleTimeString() : 'unknown';
     metaEl.textContent = 'Tunnel updated: ' + updated + ' • checked ' + new Date().toLocaleTimeString();
-  }}
-  async function tick() {{
-    try {{ applyConfig(await fetchConfig()); }}
-    catch {{ document.getElementById('status').textContent = 'Could not load charts.json — retrying…'; }}
-  }}
+  }
+  async function tick() {
+    try { applyConfig(await fetchConfig()); }
+    catch { document.getElementById('status').textContent = 'Could not load charts.json — retrying…'; }
+  }
   tick();
   setInterval(tick, POLL_MS);
 </script>
@@ -126,7 +122,7 @@ def publish_tunnel_url(tunnel_url: str) -> None:
             subprocess.run(["git", "-C", str(TUNNEL_CACHE_DIR), "pull", "--rebase", "origin", "main"], check=False)
 
         html_path = TUNNEL_CACHE_DIR / "charts.html"
-        if not html_path.exists():
+        if not html_path.exists() or html_path.read_text(encoding="utf-8") != CHARTS_HTML:
             html_path.write_text(CHARTS_HTML, encoding="utf-8")
 
         cfg_path = TUNNEL_CACHE_DIR / "charts.json"
