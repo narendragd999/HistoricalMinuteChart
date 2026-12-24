@@ -86,7 +86,7 @@ def _new_con():
     import duckdb
 
     con = duckdb.connect()
-    con.sql("LOAD httpfs;")
+    con.sql("INSTALL httpfs; LOAD httpfs;")
     con.sql("SET memory_limit='150MB';")
     con.sql("SET threads=1;")
     con.sql("SET TimeZone='Asia/Kolkata';")
