@@ -1500,21 +1500,31 @@ class NSEHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "No valid local symbols selected to update"}, status=400)
                 return
             low_mem = bool(os.environ.get("RENDER") or os.environ.get("LOW_MEM") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("FLY_APP_NAME"))
-            script = "fetch_yf.py" if low_mem else "fetch_hf.py"
             if not _SYNC_LOCK.acquire(blocking=False):
                 self._send_json({"ok": False, "error": "Another sync is already running"}, status=409)
                 return
             try:
-                proc = subprocess.run(
-                    [sys.executable, "-u", str(BASE_DIR / script), "--symbols", *target_syms],
-                    cwd=str(BASE_DIR),
-                    capture_output=True,
-                    text=True,
-                    timeout=300 if low_mem else 600,
-                )
-                if proc.returncode != 0:
-                    self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Update failed")[-400:]}, status=500)
-                    return
+                if low_mem:
+                    # Run in-process on low-RAM cloud hosts to avoid spawning a second Python+pandas process (~150 MB spike)
+                    import gc
+                    from fetch_yf import load_registry, save_registry, sync_symbol
+                    reg = load_registry()
+                    for s in target_syms:
+                        if s in reg:
+                            sync_symbol(s, reg[s])
+                            save_registry(reg)
+                    gc.collect()
+                else:
+                    proc = subprocess.run(
+                        [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", *target_syms],
+                        cwd=str(BASE_DIR),
+                        capture_output=True,
+                        text=True,
+                        timeout=600,
+                    )
+                    if proc.returncode != 0:
+                        self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Update failed")[-400:]}, status=500)
+                        return
                 updated = load_symbols()
                 _LIVE_CACHE.clear()
                 self._send_json({
@@ -1548,17 +1558,40 @@ class NSEHandler(BaseHTTPRequestHandler):
                 return
             try:
                 if low_mem:
-                    # Cloud free-tier safe: yfinance lite fetch (<25 MB RAM, ~2-4 MB disk, never spawns DuckDB)
-                    proc = subprocess.run(
-                        [sys.executable, "-u", str(BASE_DIR / "fetch_lite.py"), "--symbols", target],
-                        cwd=str(BASE_DIR),
-                        capture_output=True,
-                        text=True,
-                        timeout=120,
-                    )
-                    if proc.returncode != 0:
-                        self._send_json({"ok": False, "error": (proc.stderr or proc.stdout or "Fetch failed")[-400:]}, status=500)
-                        return
+                    # Cloud free-tier safe: run in-process (no second Python+pandas spawn) + cap extra equity DBs at 3
+                    import gc
+                    from fetch_lite import DEFAULT_LIST, _slugify, fetch_one
+                    from fetch_yf import load_registry, save_registry, to_yf_ticker
+
+                    protected = {"SENSEX", "NIFTY", "BANKNIFTY", "MIDCPNIFTY"}
+                    max_extra = int(os.environ.get("MAX_CLOUD_EXTRA_DB", "3"))
+                    reg = load_registry()
+                    extras = [k for k in reg.keys() if k not in protected]
+                    while len(extras) >= max_extra:
+                        old_sym = extras.pop(0)
+                        old_cfg = reg.pop(old_sym, None)
+                        if old_cfg and old_cfg.get("dbFile"):
+                            base_db = DATA_DIR / old_cfg["dbFile"]
+                            for suf in ("", "-wal", "-shm"):
+                                p = Path(str(base_db) + suf)
+                                if p.exists():
+                                    try:
+                                        p.unlink()
+                                    except Exception:
+                                        pass
+                    save_registry(reg)
+
+                    default_map = {d[0]: d for d in DEFAULT_LIST}
+                    if target in default_map:
+                        _, slug, label, name, color, yf_sym = default_map[target]
+                    else:
+                        slug = _slugify(target)
+                        label = target
+                        name = target
+                        color = "#38bdf8"
+                        yf_sym = to_yf_ticker(target)
+                    fetch_one(reg, target, slug, label, name, color, yf_sym)
+                    gc.collect()
                 else:
                     proc = subprocess.run(
                         [sys.executable, "-u", str(BASE_DIR / "fetch_hf.py"), "--symbols", target],
