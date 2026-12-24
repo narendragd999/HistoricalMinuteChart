@@ -1257,6 +1257,51 @@
         ctx.restore();
       }
 
+      // Go-to Date vertical highlight band & pill badge
+      if (state.highlightDate) {
+        let hFirst = -1;
+        let hLast = -1;
+        for (let i = i0; i <= i1; i++) {
+          if (state.candles[i].date === state.highlightDate) {
+            if (hFirst < 0) hFirst = i;
+            hLast = i;
+          }
+        }
+        if (hFirst >= 0) {
+          const halfBar = Math.max(4, (plotW / Math.max(1, state.viewEnd - state.viewStart)) * 0.55);
+          const xL = Math.max(MARGIN.left, idxToX(hFirst, plotW) - halfBar);
+          const xR = Math.min(MARGIN.left + plotW, idxToX(hLast, plotW) + halfBar);
+          const bandW = Math.max(6, xR - xL);
+          const isLight = document.documentElement.dataset.theme === "light";
+          ctx.save();
+          ctx.fillStyle = isLight ? "rgba(41, 98, 255, 0.12)" : "rgba(56, 189, 248, 0.14)";
+          ctx.fillRect(xL, MARGIN.top, bandW, plotH);
+          ctx.strokeStyle = isLight ? "rgba(41, 98, 255, 0.65)" : "rgba(56, 189, 248, 0.72)";
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(xL, MARGIN.top); ctx.lineTo(xL, MARGIN.top + plotH);
+          ctx.moveTo(xL + bandW, MARGIN.top); ctx.lineTo(xL + bandW, MARGIN.top + plotH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const tag = `Go to: ${state.highlightDate}`;
+          ctx.font = "bold 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const tw = ctx.measureText(tag).width + 14;
+          const th = 19;
+          const tx = Math.max(MARGIN.left + 4, Math.min(MARGIN.left + plotW - tw - 4, xL + bandW / 2 - tw / 2));
+          const ty = MARGIN.top + 8;
+          ctx.fillStyle = isLight ? "#2962ff" : "#0284c7";
+          ctx.beginPath();
+          ctx.roundRect(tx, ty, tw, th, 4);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tag, tx + tw / 2, ty + th / 2 + 0.5);
+          ctx.restore();
+        }
+      }
+
       // Opening Range Breakout (15m: 09:15 - 09:30)
       if (state.ov.orb && state.orbRange) {
         const orb = state.orbRange;
@@ -2700,6 +2745,7 @@
       // Find first candle >= target date
       let idx = state.candles.findIndex((c) => c.date >= target);
       if (idx < 0) idx = state.candles.length - 1;
+      state.highlightDate = state.candles[idx].date;
       const half = Math.max(40, Math.min(110, (state.viewEnd - state.viewStart) / 2));
       state.viewStart = idx - half * 0.4;
       state.viewEnd = idx + half * 1.6;
@@ -2717,6 +2763,7 @@
   document.getElementById("zoomInBtn")?.addEventListener("click", () => zoomBy(0.75, 0.5));
   document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomBy(1.33, 0.5));
   document.getElementById("resetViewBtn").addEventListener("click", () => {
+    state.highlightDate = null;
     resetView();
     render();
     showToast("Chart view reset");
