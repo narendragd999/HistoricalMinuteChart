@@ -1725,6 +1725,8 @@
   let gridLiveInFlight = false;
   async function pollGridLive() {
     if (document.hidden || gridLiveInFlight || !panels.length) return;
+    // Never poll or merge live candles when user is viewing a historical backtest date
+    if (shared.endDate && shared.commonLatest && shared.endDate < shared.commonLatest) return;
     gridLiveInFlight = true;
     try {
       await Promise.all(
@@ -1736,6 +1738,12 @@
             const d = await res.json();
             if (!res.ok || !d.ok) return;
             if (reqSym !== p.cfg.id || (d.symbol && d.symbol !== p.cfg.id)) return;
+            // Re-check after await in case user jumped to a historical date while request was in flight
+            if (shared.endDate && shared.commonLatest && shared.endDate < shared.commonLatest) return;
+
+            const last = p.candles[p.candles.length - 1];
+            const gapDays = (Date.parse(d.date) - Date.parse(last.date)) / 86400000;
+            if (d.date < last.date || gapDays > 10) return;
 
             if (p.priceEl) p.priceEl.textContent = `₹${Number(d.close).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
             checkGridAlerts(reqSym, d.close);
@@ -1745,8 +1753,6 @@
               p.chgEl.className = `card-chg ${d.changePct >= 0 ? "up" : "down"}`;
             }
 
-            const last = p.candles[p.candles.length - 1];
-            if (d.date < last.date) return;
             // Keep date picker & refLine synced when live feed moves into a new trading day
             if (d.date > (shared.commonLatest || "")) {
               shared.commonLatest = d.date;

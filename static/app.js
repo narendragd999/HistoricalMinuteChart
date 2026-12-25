@@ -3405,6 +3405,13 @@
       liveToggleBtn.classList.toggle("closed", !d.marketOpen);
       liveToggleBtn.textContent = d.marketOpen ? "● LIVE" : "● Closed";
 
+      // Don't overwrite historical backtest header prices/candles with today's live quote
+      if (state.candles.length) {
+        const lastHist = state.candles[state.candles.length - 1];
+        const gapDaysHist = (Date.parse(d.date) - Date.parse(lastHist.date)) / 86400000;
+        if (gapDaysHist > 10) return;
+      }
+
       // Update header price & change
       if (d.prevClose != null) {
         state.prevClose = d.prevClose;
