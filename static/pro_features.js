@@ -244,6 +244,13 @@
       if (e.key === "Escape" && replayPicking) {
         cancelReplayPick();
         api()?.showToast("Replay selection cancelled");
+        return;
+      }
+      if ((e.code === "Space" || e.key === " ") && replayFullCandles && !replayBar.hidden) {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
+        e.preventDefault();
+        rpPlayBtn.click();
       }
     });
 
