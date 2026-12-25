@@ -486,6 +486,7 @@
         else if (ySpan < 450) { step = 100; major = 500; }
       }
       const firstLv = Math.ceil(yMin / step) * step;
+      const isLightTheme = document.documentElement.dataset.theme === "light";
       ctx.save();
       ctx.font = "bold 9.5px ui-monospace, monospace";
       ctx.textAlign = "left";
@@ -493,14 +494,18 @@
       for (let lv = firstLv; lv <= yMax; lv += step) {
         const y = Math.round(pToY(lv)) + 0.5;
         const isMajor = lv % major === 0;
-        ctx.setLineDash(isMajor ? [6, 4] : [2, 4]);
-        ctx.strokeStyle = isMajor ? "rgba(245, 158, 11, 0.55)" : "rgba(245, 158, 11, 0.25)";
-        ctx.lineWidth = isMajor ? 1.2 : 1;
+        ctx.setLineDash(isMajor ? [7, 4] : [3, 4]);
+        ctx.strokeStyle = isMajor
+          ? (isLightTheme ? "rgba(180, 83, 9, 0.90)" : "rgba(251, 191, 36, 0.88)")
+          : (isLightTheme ? "rgba(180, 83, 9, 0.50)" : "rgba(245, 158, 11, 0.52)");
+        ctx.lineWidth = isMajor ? 1.7 : 1.1;
         ctx.beginPath();
         ctx.moveTo(MARGIN.left, y);
         ctx.lineTo(MARGIN.left + plotW, y);
         ctx.stroke();
-        ctx.fillStyle = isMajor ? "rgba(252, 211, 77, 0.9)" : "rgba(245, 158, 11, 0.55)";
+        ctx.fillStyle = isMajor
+          ? (isLightTheme ? "#92400e" : "#fde047")
+          : (isLightTheme ? "rgba(146, 64, 14, 0.82)" : "rgba(252, 211, 77, 0.80)");
         ctx.fillText(lv.toLocaleString("en-IN"), MARGIN.left + 6, y - 2);
       }
       ctx.restore();
