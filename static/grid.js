@@ -909,7 +909,7 @@
       if (sc) {
         const sx = idxToX(activeIdx);
         if (sx >= MARGIN.left && sx <= MARGIN.left + plotW) {
-          const tLabel = intraday ? `${fmtShortDate(sc.date).replace(/\s+\d{4}$/, "")} • ${sc.time}` : sc.date;
+          const tLabel = intraday ? `${fmtShortDate(sc.date)} • ${sc.time}` : fmtShortDate(sc.date);
           ctx.font = "bold 9.5px ui-monospace, monospace";
           const tw = ctx.measureText(tLabel).width + 10;
           const bx = Math.max(MARGIN.left, Math.min(MARGIN.left + plotW - tw, sx - tw / 2));
