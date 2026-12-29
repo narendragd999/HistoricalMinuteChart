@@ -157,29 +157,17 @@ def _evaluate_925_state(sym: str, spot: float, c925: float, date_str: str, oi_bi
     abs_pct = abs(pct)
     alert_title = ""
 
-    # 1. Arm break if spot moves decisively >= 0.20% away from 09:25 close
+    # 1. Arm break if spot moves decisively >= 0.20% away from 09:25 close (no alert until retest!)
     if pct >= 0.20:
         if st["armed"] != "BULL":
             st["armed"] = "BULL"
             st["state"] = "BULL_BREAK"
-            st["mom_alerted"].discard("BEAR")
-        # Case B: Runaway No-Retest Momentum (>= +0.40% with bullish OI confirmation, once per leg)
-        if pct >= 0.40 and oi_bias == "BULL" and "BULL" not in st["mom_alerted"]:
-            st["mom_alerted"].add("BULL")
-            st["state"] = "BULL_MOMENTUM"
-            alert_title = "🚀 BULLISH MOMENTUM (No Retest)"
     elif pct <= -0.20:
         if st["armed"] != "BEAR":
             st["armed"] = "BEAR"
             st["state"] = "BEAR_BREAK"
-            st["mom_alerted"].discard("BULL")
-        # Case B: Runaway No-Retest Momentum (<= -0.40% with bearish OI confirmation, once per leg)
-        if pct <= -0.40 and oi_bias == "BEAR" and "BEAR" not in st["mom_alerted"]:
-            st["mom_alerted"].add("BEAR")
-            st["state"] = "BEAR_MOMENTUM"
-            alert_title = "🚀 BEARISH MOMENTUM (No Retest)"
     elif abs_pct <= 0.12:
-        # Case A: Retest into ±0.12% dead-zone AFTER an armed break!
+        # Alert strictly when price comes back into ±0.12% of 09:25 close after an armed break!
         if st["armed"] == "BULL":
             st["state"] = "BULL_RETEST"
             oi_tag = "OI Confirmed" if oi_bias == "BULL" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
@@ -259,7 +247,7 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     lines = [
         f"<b>{alert_title} • {sym}</b>",
         f"Spot: <b>₹{spot:,.2f}</b> | 09:25 Close: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
-        f"Retest Zone: ±0.12% (±{buf_pts:.0f} pts) | Break: ±0.20% | Momentum: ±0.40%",
+        f"Retest Zone: ±0.12% (±{buf_pts:.0f} pts) | Break Armed: ±0.20%",
         f"Call OI Chg: <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg: <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
         f"OI Bias: <b>{bias}</b>",
         f"Active Res: <b>{res or '—'}</b> | Active Sup: <b>{sup or '—'}</b>",
