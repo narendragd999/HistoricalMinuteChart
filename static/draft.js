@@ -231,9 +231,16 @@
   function switchTab(tabName) {
     document.querySelectorAll(".dp-tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === tabName));
     document.querySelectorAll(".dp-tab-pane").forEach((x) => x.classList.toggle("active", x.id === `tab-${tabName}`));
+    document.querySelector(".dp-main")?.classList.toggle("chart-mode", tabName === "chart");
     if (tabName === "payoff") requestAnimationFrame(renderPayoffChart);
     if (tabName === "builder") requestAnimationFrame(renderBuilder);
-    if (tabName === "chart") { loadDraftChart(); requestAnimationFrame(renderDraftChart); }
+    if (tabName === "chart") {
+      loadDraftChart();
+      requestAnimationFrame(() => {
+        renderDraftChart();
+        $("tab-chart")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
   }
 
   // ---------- Payoff Calculator ----------
