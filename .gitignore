@@ -8,6 +8,7 @@ data/registry.json
 data/drawings_*.json
 data/settings.json
 data/draft_portfolios.json
+data/oi_snapshots.json
 
 # Python cache
 __pycache__/

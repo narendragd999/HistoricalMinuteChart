@@ -1452,7 +1452,15 @@
     const close925 = ref?.close925 || 0;
     const diff925 = (spot > 0 && close925 > 0) ? spot - close925 : null;
     const pct925 = (diff925 != null && close925 > 0) ? (diff925 / close925) * 100 : null;
-    const bias925 = diff925 == null ? 0 : (diff925 >= 0 ? 1 : -1);
+    // Smart ±0.12% dead-zone around 09:25 close (~30 pts NIFTY, ~75 pts BANKNIFTY, ~100 pts SENSEX) to prevent whipsaw flips!
+    const bufferPts = close925 > 0 ? close925 * 0.0012 : 0;
+    let bias925 = 0; // 1 = decisively above, -1 = decisively below, 0 = near/at 09:25 zone
+    let near925 = false;
+    if (diff925 != null) {
+      if (diff925 > bufferPts) bias925 = 1;
+      else if (diff925 < -bufferPts) bias925 = -1;
+      else near925 = true;
+    }
 
     let totCe = 0, totPe = 0, totCeChg = 0, totPeChg = 0;
     for (const r of (ch?.rows || [])) {
@@ -1464,19 +1472,26 @@
     const pcrTotal = totCe > 0 ? totPe / totCe : null;
     const pcrChg = totCeChg > 0 ? totPeChg / totCeChg : null;
     const oiDiff = totPeChg - totCeChg;
-    const biasOi = Math.abs(oiDiff) < 1e4 ? 0 : (oiDiff > 0 ? 1 : -1);
+    // Require meaningful OI imbalance (>5% of total combined OI change)
+    const oiScale = Math.max(1e4, (Math.abs(totPeChg) + Math.abs(totCeChg)) * 0.05);
+    const biasOi = Math.abs(oiDiff) < oiScale ? 0 : (oiDiff > 0 ? 1 : -1);
 
-    let label = "◆ NEUTRAL";
+    let label = "◆ WAIT / CHOPPY";
     let cls = "mix";
     let cat = "neutral";
     if (bias925 === 1 && biasOi === 1) { label = "▲▲ STRONG BULLISH"; cls = "bull"; cat = "bullish"; }
     else if (bias925 === -1 && biasOi === -1) { label = "▼▼ STRONG BEARISH"; cls = "bear"; cat = "bearish"; }
+    else if (near925 && biasOi === 1) { label = "▲ AT 9:25 • OI BULLISH"; cls = "bull"; cat = "bullish"; }
+    else if (near925 && biasOi === -1) { label = "▼ AT 9:25 • OI BEARISH"; cls = "bear"; cat = "bearish"; }
+    else if (near925) { label = "◆ AT 9:25 • WAIT"; cls = "mix"; cat = "neutral"; }
     else if (bias925 === 1 && biasOi === 0) { label = "▲ BULLISH (Above 9:25)"; cls = "bull"; cat = "bullish"; }
     else if (bias925 === -1 && biasOi === 0) { label = "▼ BEARISH (Below 9:25)"; cls = "bear"; cat = "bearish"; }
+    else if (bias925 === 1 && biasOi === -1) { label = "◆ MIXED (Price↑ / Call OI↑)"; cls = "mix"; cat = "neutral"; }
+    else if (bias925 === -1 && biasOi === 1) { label = "◆ MIXED (Price↓ / Put OI↑)"; cls = "mix"; cat = "neutral"; }
     else if (biasOi === 1) { label = "▲ MILD BULLISH (Put OI)"; cls = "mix"; cat = "bullish"; }
     else if (biasOi === -1) { label = "▼ MILD BEARISH (Call OI)"; cls = "mix"; cat = "bearish"; }
 
-    return { spot, close925, diff925, pct925, totCe, totPe, totCeChg, totPeChg, pcrTotal, pcrChg, label, cls, cat };
+    return { spot, close925, diff925, pct925, bufferPts, near925, totCe, totPe, totCeChg, totPeChg, pcrTotal, pcrChg, label, cls, cat };
   }
 
   function updateBiasChip() {
@@ -1489,6 +1504,7 @@
     if (sig.close925 > 0) {
       const sign = sig.diff925 >= 0 ? "+" : "";
       $("bias925Text").textContent = `9:25 ${Math.round(sig.close925)} (${sign}${sig.diff925.toFixed(0)})`;
+      chip.title = `9:25 Close: ${sig.close925.toFixed(2)} | Neutral Dead-Zone: ±${Math.round(sig.bufferPts)} pts (±0.12%) | ${sig.near925 ? "INSIDE dead-zone — OI breaks the tie" : "Decisively outside dead-zone"}`;
     } else {
       $("bias925Text").textContent = "9:25: —";
     }
@@ -1650,25 +1666,27 @@
         ctx.fillStyle = solidCol;
         ctx.fillRect(x, yBaseLine - h, bw, h);
       } else if (chg > 0) {
-        // Increase: solid base (0 -> base) + diagonal hatched cap (base -> cur)
+        // Increase: solid base (0 -> base) + diagonal hatched cap (base -> cur), min 5px visible cap
         const hBase = (base / maxVal) * pH;
-        const hCap = ((cur - base) / maxVal) * pH;
+        const hCap = Math.max(5, ((cur - base) / maxVal) * pH);
+        const yCapTop = Math.max(pad.t, yBaseLine - hBase - hCap);
         ctx.fillStyle = solidCol;
         ctx.fillRect(x, yBaseLine - hBase, bw, hBase);
         ctx.fillStyle = hatchPat;
-        ctx.fillRect(x, yBaseLine - hBase - hCap, bw, Math.max(2, hCap));
+        ctx.fillRect(x, yCapTop, bw, (yBaseLine - hBase) - yCapTop);
         ctx.strokeStyle = outlineCol;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, yBaseLine - hBase - hCap, bw, Math.max(2, hCap));
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(x + 0.5, yCapTop, Math.max(1, bw - 1), Math.max(2, (yBaseLine - hBase) - yCapTop));
       } else {
-        // Decrease: solid remaining (0 -> cur) + hollow empty outline cap (cur -> base)
+        // Decrease: solid remaining (0 -> cur) + hollow empty outline cap (cur -> base), min 5px visible cap
         const hCur = (cur / maxVal) * pH;
-        const hDrop = ((base - cur) / maxVal) * pH;
+        const hDrop = Math.max(5, ((base - cur) / maxVal) * pH);
+        const yDropTop = Math.max(pad.t, yBaseLine - hCur - hDrop);
         ctx.fillStyle = solidCol;
         ctx.fillRect(x, yBaseLine - hCur, bw, hCur);
         ctx.strokeStyle = outlineCol;
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(x + 0.5, yBaseLine - hCur - hDrop, Math.max(1, bw - 1), Math.max(2, hDrop));
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(x + 0.5, yDropTop, Math.max(1, bw - 1), Math.max(2, (yBaseLine - hCur) - yDropTop));
       }
     };
 

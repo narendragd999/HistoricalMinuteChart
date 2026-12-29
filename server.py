@@ -96,7 +96,47 @@ _GROWW_OC_SLUGS = {
 _DRAFT_OC_CACHE: dict[str, tuple[float, dict]] = {}
 # Rolling 1-min intraday OI snapshots per (symbol, expiry) for 5m/10m/15m/30m/1h OI Change deltas
 _OI_SNAPSHOTS: dict[str, list[dict]] = {}
+OI_SNAPSHOTS_PATH = DATA_DIR / "oi_snapshots.json"
 DRAFT_STATE_PATH = DATA_DIR / "draft_portfolios.json"
+
+
+def _load_oi_snapshots() -> None:
+    try:
+        if OI_SNAPSHOTS_PATH.exists():
+            raw = json.loads(OI_SNAPSHOTS_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                today_str = datetime.now(IST).strftime("%Y-%m-%d")
+                for k, arr in raw.items():
+                    if isinstance(arr, list):
+                        _OI_SNAPSHOTS[k] = [s for s in arr if isinstance(s, dict) and s.get("date") == today_str][-400:]
+    except Exception:
+        pass
+
+
+def _save_oi_snapshots() -> None:
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        OI_SNAPSHOTS_PATH.write_text(json.dumps(_OI_SNAPSHOTS), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _oi_recorder_loop() -> None:
+    """Capture 1-min OI snapshots for all 5 indices during market hours so 5m/10m/15m/30m/1h diffs are always ready."""
+    _load_oi_snapshots()
+    while True:
+        try:
+            if is_nse_market_open():
+                for sym in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"):
+                    try:
+                        fetch_live_draft_chain(sym, expiry="", force=True)
+                    except Exception:
+                        pass
+                    time.sleep(0.6)
+                _save_oi_snapshots()
+        except Exception:
+            pass
+        time.sleep(58)
 
 
 def _record_oi_snapshot(sym_u: str, exp: str, spot: float, rows: list[dict], ts_sec: float) -> None:
@@ -104,13 +144,15 @@ def _record_oi_snapshot(sym_u: str, exp: str, spot: float, rows: list[dict], ts_
         return
     key = f"{sym_u}:{exp}"
     buf = _OI_SNAPSHOTS.setdefault(key, [])
-    # Record at most 1 snapshot per 55 seconds so 390 entries cover a full 09:15-15:30 session
+    # Record at most 1 snapshot per 55 seconds so 400 entries cover a full 09:15-15:30 session
     if buf and (ts_sec - buf[-1]["epoch"]) < 55.0:
         return
+    dt_i = datetime.fromtimestamp(ts_sec, tz=IST)
     strikes = {str(r["strike"]): [int(r.get("ceOi") or 0), int(r.get("peOi") or 0)] for r in rows}
     buf.append({
         "epoch": ts_sec,
-        "ts": datetime.fromtimestamp(ts_sec, tz=IST).strftime("%H:%M"),
+        "date": dt_i.strftime("%Y-%m-%d"),
+        "ts": dt_i.strftime("%H:%M"),
         "spot": round(spot, 2),
         "strikes": strikes,
     })
@@ -2066,6 +2108,7 @@ def main() -> None:
 
     _start_screener()
     threading.Thread(target=_auto_sync_loop, daemon=True).start()
+    threading.Thread(target=_oi_recorder_loop, daemon=True).start()
     print(f"HistoricalNSEData running at http://{args.host}:{port}")
     if _SCREENER_PORT:
         print(f"Nifty50 S/R Screener running at http://{args.host}:{port}/screener")
