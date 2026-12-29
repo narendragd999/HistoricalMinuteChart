@@ -1004,6 +1004,33 @@
     });
     $("themeBtn").textContent = document.documentElement.dataset.theme === "light" ? "🌙" : "☀";
 
+    // Header Menu Dropdown (fixed-positioned so never clipped on mobile/iPad)
+    const dpMenuWrap = $("dpMenuWrap");
+    const dpMenuBtn = $("dpMenuBtn");
+    const dpMenu = $("dpMenu");
+    if (dpMenuBtn && dpMenu && dpMenuWrap) {
+      const posMenu = () => {
+        const r = dpMenuBtn.getBoundingClientRect();
+        dpMenu.style.top = `${Math.round(r.bottom + 6)}px`;
+        dpMenu.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+      };
+      dpMenuBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const willOpen = dpMenu.hidden;
+        dpMenu.hidden = !willOpen;
+        if (willOpen) posMenu();
+      });
+      dpMenu.addEventListener("click", (e) => { if (e.target.closest(".dp-menu-item")) dpMenu.hidden = true; });
+      document.addEventListener("click", (e) => { if (!dpMenuWrap.contains(e.target)) dpMenu.hidden = true; });
+      window.addEventListener("resize", () => { if (!dpMenu.hidden) posMenu(); });
+      window.addEventListener("keydown", (e) => { if (e.key === "Escape") dpMenu.hidden = true; });
+    }
+    $("dpMenuThemeBtn")?.addEventListener("click", () => $("themeBtn").click());
+    $("dpFullscreenBtn")?.addEventListener("click", () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
+    });
+
     $("mobSidebarBtn").addEventListener("click", () => $("dpSidebar").classList.add("open"));
     $("closeSidebarBtn").addEventListener("click", () => $("dpSidebar").classList.remove("open"));
     $("openBuilderBtn").addEventListener("click", () => switchTab("builder"));
