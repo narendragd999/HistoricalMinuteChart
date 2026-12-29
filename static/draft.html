@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=10" />
+  <link rel="stylesheet" href="draft.css?v=11" />
 </head>
 <body>
   <div class="dp-shell">
@@ -184,17 +184,27 @@
             <!-- Builder Left: Legs & Controls -->
             <div class="sb-left">
               <div class="sb-presets-wrap">
-                <span class="sb-lbl">Ready-made:</span>
+                <div class="sb-cat-tabs" id="sbCatTabs">
+                  <button type="button" class="sb-cat-tab bull active" data-cat="bullish">▲ Bullish</button>
+                  <button type="button" class="sb-cat-tab bear" data-cat="bearish">▼ Bearish</button>
+                  <button type="button" class="sb-cat-tab neut" data-cat="neutral">◆ Neutral</button>
+                </div>
                 <div class="sb-presets" id="sbPresets">
-                  <button class="sb-preset" data-p="bull_put">Bull Put Spread</button>
-                  <button class="sb-preset" data-p="bear_call">Bear Call Spread</button>
-                  <button class="sb-preset" data-p="bull_call">Bull Call Spread</button>
-                  <button class="sb-preset" data-p="bear_put">Bear Put Spread</button>
-                  <button class="sb-preset" data-p="short_straddle">Short Straddle</button>
-                  <button class="sb-preset" data-p="short_strangle">Short Strangle</button>
-                  <button class="sb-preset" data-p="iron_condor">Iron Condor</button>
-                  <button class="sb-preset" data-p="iron_fly">Iron Butterfly</button>
-                  <button class="sb-preset" data-p="long_straddle">Long Straddle</button>
+                  <button class="sb-preset bull" data-cat="bullish" data-p="bull_put">Bull Put Spread</button>
+                  <button class="sb-preset bull" data-cat="bullish" data-p="bull_call">Bull Call Spread</button>
+                  <button class="sb-preset bull" data-cat="bullish" data-p="buy_call">Buy Call</button>
+                  <button class="sb-preset bull" data-cat="bullish" data-p="sell_put">Sell Put</button>
+
+                  <button class="sb-preset bear" data-cat="bearish" data-p="bear_call" hidden>Bear Call Spread</button>
+                  <button class="sb-preset bear" data-cat="bearish" data-p="bear_put" hidden>Bear Put Spread</button>
+                  <button class="sb-preset bear" data-cat="bearish" data-p="buy_put" hidden>Buy Put</button>
+                  <button class="sb-preset bear" data-cat="bearish" data-p="sell_call" hidden>Sell Call</button>
+
+                  <button class="sb-preset neut" data-cat="neutral" data-p="short_straddle" hidden>Short Straddle</button>
+                  <button class="sb-preset neut" data-cat="neutral" data-p="short_strangle" hidden>Short Strangle</button>
+                  <button class="sb-preset neut" data-cat="neutral" data-p="iron_condor" hidden>Iron Condor</button>
+                  <button class="sb-preset neut" data-cat="neutral" data-p="iron_fly" hidden>Iron Butterfly</button>
+                  <button class="sb-preset neut" data-cat="neutral" data-p="long_straddle" hidden>Long Straddle</button>
                 </div>
               </div>
 
@@ -509,6 +519,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=9"></script>
+  <script src="draft.js?v=10"></script>
 </body>
 </html>

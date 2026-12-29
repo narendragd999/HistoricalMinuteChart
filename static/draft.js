@@ -434,9 +434,13 @@
     };
     const presets = {
       bull_put: [mk("SELL", 0, "PE"), mk("BUY", -4, "PE")],
-      bear_call: [mk("SELL", 0, "CE"), mk("BUY", 4, "CE")],
       bull_call: [mk("BUY", 0, "CE"), mk("SELL", 4, "CE")],
+      buy_call: [mk("BUY", 0, "CE")],
+      sell_put: [mk("SELL", 0, "PE")],
+      bear_call: [mk("SELL", 0, "CE"), mk("BUY", 4, "CE")],
       bear_put: [mk("BUY", 0, "PE"), mk("SELL", -4, "PE")],
+      buy_put: [mk("BUY", 0, "PE")],
+      sell_call: [mk("SELL", 0, "CE")],
       short_straddle: [mk("SELL", 0, "CE"), mk("SELL", 0, "PE")],
       long_straddle: [mk("BUY", 0, "CE"), mk("BUY", 0, "PE")],
       short_strangle: [mk("SELL", 4, "CE"), mk("SELL", -4, "PE")],
@@ -1053,6 +1057,13 @@
     document.querySelectorAll(".dp-tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
 
     // Builder Events
+    document.querySelectorAll("#sbCatTabs .sb-cat-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const cat = tab.dataset.cat;
+        document.querySelectorAll("#sbCatTabs .sb-cat-tab").forEach((t) => t.classList.toggle("active", t === tab));
+        document.querySelectorAll("#sbPresets .sb-preset").forEach((btn) => { btn.hidden = btn.dataset.cat !== cat; });
+      });
+    });
     document.querySelectorAll("#sbPresets .sb-preset").forEach((b) => b.addEventListener("click", () => loadBuilderPreset(b.dataset.p, false)));
     $("sbChkAll").addEventListener("change", (e) => { sbLegs.forEach((l) => { l.checked = e.target.checked; }); renderBuilder(); });
     $("sbAddLegBtn").addEventListener("click", () => {
