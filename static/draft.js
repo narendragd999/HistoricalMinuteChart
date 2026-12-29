@@ -1442,11 +1442,20 @@
   try { tgAlertOn = localStorage.getItem(TG_ALERT_LS) === "1"; } catch {}
   const tgLastSignal = new Map(); // sym -> { label, ts }
 
-  function buildTgDirectionMessage(sym, ch, sig) {
+  // Return actionable intraday strikes (ATM ± N) so deep OTM hedge walls (e.g. 79000 PE / 86000 CE) don't hide real support/resistance
+  function getActionableOiRows(ch, n = 10) {
     const allRows = ch?.rows || [];
-    const topCe = allRows.length ? allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]) : null;
-    const topPe = allRows.length ? allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]) : null;
-    const mp = allRows.length ? computeMaxPain(allRows) : "—";
+    if (!allRows.length) return [];
+    const atmIdx = allRows.findIndex((r) => Number(r.strike) === Number(ch.atmStrike));
+    const center = atmIdx >= 0 ? atmIdx : Math.floor(allRows.length / 2);
+    return allRows.slice(Math.max(0, center - n), Math.min(allRows.length, center + n + 1));
+  }
+
+  function buildTgDirectionMessage(sym, ch, sig) {
+    const winRows = getActionableOiRows(ch, 10);
+    const topCe = winRows.length ? winRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, winRows[0]) : null;
+    const topPe = winRows.length ? winRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, winRows[0]) : null;
+    const mp = winRows.length ? computeMaxPain(winRows) : "—";
     const diffStr = sig.diff925 != null ? `${sig.diff925 >= 0 ? "+" : ""}${sig.diff925.toFixed(0)} pts` : "—";
     const chgPct = ch?.dayChangePct != null ? `${ch.dayChangePct >= 0 ? "+" : ""}${ch.dayChangePct.toFixed(2)}%` : "";
     const act = sig.cat === "bullish" ? "Check Bullish Spreads" : sig.cat === "bearish" ? "Check Bearish Spreads" : "Wait / Neutral Condor";
@@ -1482,9 +1491,9 @@
 
   function maybeAutoTgAlert(sym, ch, sig) {
     if (!tgAlertOn || !sig || !ch?.rows?.length || !(sig.spot > 0)) return;
-    const allRows = ch.rows;
-    const topCe = allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]);
-    const topPe = allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]);
+    const winRows = getActionableOiRows(ch, 10);
+    const topCe = winRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, winRows[0]);
+    const topPe = winRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, winRows[0]);
     const srTol = sig.spot * 0.0015; // ±0.15% around major OI support/resistance wall
 
     const nearSupport = topPe?.strike > 0 && Math.abs(sig.spot - topPe.strike) <= srTol;
@@ -1692,16 +1701,16 @@
       $("oiTopPe").textContent = "—";
       return;
     }
-    const topCe = allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]);
-    const topPe = allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]);
-    $("oiTopCe").textContent = `${topCe.strike} (${fmtOI(topCe.ceOi)})`;
-    $("oiTopPe").textContent = `${topPe.strike} (${fmtOI(topPe.peOi)})`;
-    $("oiMaxPain").textContent = `${computeMaxPain(allRows)}`;
-
     const rangeN = Number($("oiRangeSel")?.value || 10);
     const atmIdx = allRows.findIndex((r) => Number(r.strike) === Number(ch.atmStrike));
     const center = atmIdx >= 0 ? atmIdx : Math.floor(allRows.length / 2);
     const rows = rangeN >= 999 ? allRows : allRows.slice(Math.max(0, center - rangeN), Math.min(allRows.length, center + rangeN + 1));
+    const srRows = rangeN >= 999 ? getActionableOiRows(ch, 10) : rows;
+    const topCe = srRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, srRows[0]);
+    const topPe = srRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, srRows[0]);
+    $("oiTopCe").textContent = `${topCe.strike} (${fmtOI(topCe.ceOi)})`;
+    $("oiTopPe").textContent = `${topPe.strike} (${fmtOI(topPe.peOi)})`;
+    $("oiMaxPain").textContent = `${computeMaxPain(srRows)}`;
 
     const canvas = $("oiChartCanvas");
     if (!canvas) return;
@@ -1940,10 +1949,10 @@
       const sym = appState.activeSymbol || "NIFTY";
       const ch = getChain(sym, appState.activeExpiry);
       const sig = computeDirectionSignal(sym, ch);
-      const allRows = ch?.rows || [];
-      const topCe = allRows.length ? allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]) : null;
-      const topPe = allRows.length ? allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]) : null;
-      const mp = allRows.length ? computeMaxPain(allRows) : 0;
+      const srRows = getActionableOiRows(ch, Number($("oiRangeSel")?.value || 10) >= 999 ? 10 : Number($("oiRangeSel")?.value || 10));
+      const topCe = srRows.length ? srRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, srRows[0]) : null;
+      const topPe = srRows.length ? srRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, srRows[0]) : null;
+      const mp = srRows.length ? computeMaxPain(srRows) : 0;
       const qs = new URLSearchParams({ symbol: sym, tf: "5m" });
       if (topCe?.strike) qs.set("ceRes", String(topCe.strike));
       if (topPe?.strike) qs.set("peSup", String(topPe.strike));
