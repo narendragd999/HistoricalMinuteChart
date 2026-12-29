@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=14" />
+  <link rel="stylesheet" href="draft.css?v=15" />
 </head>
 <body>
   <div class="dp-shell">
@@ -406,10 +406,12 @@
           </div>
 
           <div class="oi-legend-bar">
-            <span><i class="oi-sw pe"></i> Put OI (Support / Bullish)</span>
-            <span><i class="oi-sw pe-hol"></i> Put OI Decrease (Unwinding)</span>
-            <span><i class="oi-sw ce"></i> Call OI (Resistance / Bearish)</span>
-            <span><i class="oi-sw ce-hol"></i> Call OI Decrease (Covering)</span>
+            <span><i class="oi-sw pe"></i> Put OI</span>
+            <span><i class="oi-sw pe-hat"></i> Put Increase</span>
+            <span><i class="oi-sw pe-hol"></i> Put Decrease</span>
+            <span><i class="oi-sw ce"></i> Call OI</span>
+            <span><i class="oi-sw ce-hat"></i> Call Increase</span>
+            <span><i class="oi-sw ce-hol"></i> Call Decrease</span>
             <span><i class="oi-sw spot"></i> Live Spot</span>
           </div>
 
@@ -582,6 +584,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=13"></script>
+  <script src="draft.js?v=14"></script>
 </body>
 </html>

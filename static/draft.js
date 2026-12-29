@@ -1596,17 +1596,36 @@
 
     const pad = { l: 58, r: 16, t: 28, b: 54 };
     const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
+
+    // Create crisp diagonal-stripe hatch patterns (Sensibull-style Increase caps!)
+    const makeHatch = (fg, bg) => {
+      const pc = document.createElement("canvas");
+      pc.width = 8; pc.height = 8;
+      const pctx = pc.getContext("2d");
+      pctx.fillStyle = bg; pctx.fillRect(0, 0, 8, 8);
+      pctx.strokeStyle = fg; pctx.lineWidth = 2;
+      pctx.beginPath(); pctx.moveTo(-2, 8); pctx.lineTo(8, -2); pctx.moveTo(2, 10); pctx.lineTo(10, 2); pctx.stroke();
+      return ctx.createPattern(pc, "repeat");
+    };
+    const peHatch = makeHatch("#22c55e", isLight ? "rgba(34,197,94,0.18)" : "rgba(34,197,94,0.20)");
+    const ceHatch = makeHatch("#ef4444", isLight ? "rgba(239,68,68,0.18)" : "rgba(239,68,68,0.20)");
+
+    // Always scale against FULL OI (curOi & baseOi = curOi - chg) so chart is NEVER blank even when Δ=0!
     let maxVal = 1;
     for (const r of rows) {
-      const peV = oiMode === "chg" ? Math.abs(r.peChgOi || 0) : (r.peOi || 0);
-      const ceV = oiMode === "chg" ? Math.abs(r.ceChgOi || 0) : (r.ceOi || 0);
-      if (peV > maxVal) maxVal = peV;
-      if (ceV > maxVal) maxVal = ceV;
+      const peCur = Math.max(0, Number(r.peOi || 0));
+      const ceCur = Math.max(0, Number(r.ceOi || 0));
+      const peChg = oiMode === "chg" ? Number(r.peChgOi || 0) : 0;
+      const ceChg = oiMode === "chg" ? Number(r.ceChgOi || 0) : 0;
+      const peTop = Math.max(peCur, peCur - peChg);
+      const ceTop = Math.max(ceCur, ceCur - ceChg);
+      if (peTop > maxVal) maxVal = peTop;
+      if (ceTop > maxVal) maxVal = ceTop;
     }
     maxVal *= 1.12;
     const yOf = (v) => pad.t + pH - (v / maxVal) * pH;
     const slotW = pW / Math.max(1, rows.length);
-    const bw = Math.max(3, Math.min(18, slotW * 0.36));
+    const bw = Math.max(4, Math.min(18, slotW * 0.36));
 
     // Horizontal grid
     ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
@@ -1621,38 +1640,47 @@
       ctx.fillText(fmtOI(val), pad.l - 6, y);
     }
 
-    // Bars (Put = green left, Call = red right; hollow outline if decreased/unwound!)
+    // Helper: draw Sensibull stacked bar (solid base + hatched Increase OR hollow Decrease cap!)
+    const drawStackedBar = (x, curOi, chg, solidCol, hatchPat, outlineCol) => {
+      const cur = Math.max(0, Number(curOi || 0));
+      const base = Math.max(0, cur - Number(chg || 0));
+      const yBaseLine = pad.t + pH;
+      if (oiMode !== "chg" || chg === 0) {
+        const h = (cur / maxVal) * pH;
+        ctx.fillStyle = solidCol;
+        ctx.fillRect(x, yBaseLine - h, bw, h);
+      } else if (chg > 0) {
+        // Increase: solid base (0 -> base) + diagonal hatched cap (base -> cur)
+        const hBase = (base / maxVal) * pH;
+        const hCap = ((cur - base) / maxVal) * pH;
+        ctx.fillStyle = solidCol;
+        ctx.fillRect(x, yBaseLine - hBase, bw, hBase);
+        ctx.fillStyle = hatchPat;
+        ctx.fillRect(x, yBaseLine - hBase - hCap, bw, Math.max(2, hCap));
+        ctx.strokeStyle = outlineCol;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, yBaseLine - hBase - hCap, bw, Math.max(2, hCap));
+      } else {
+        // Decrease: solid remaining (0 -> cur) + hollow empty outline cap (cur -> base)
+        const hCur = (cur / maxVal) * pH;
+        const hDrop = ((base - cur) / maxVal) * pH;
+        ctx.fillStyle = solidCol;
+        ctx.fillRect(x, yBaseLine - hCur, bw, hCur);
+        ctx.strokeStyle = outlineCol;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(x + 0.5, yBaseLine - hCur - hDrop, Math.max(1, bw - 1), Math.max(2, hDrop));
+      }
+    };
+
+    // Draw Put (left, green) & Call (right, red) bars
     rows.forEach((r, idx) => {
       const cx = pad.l + idx * slotW + slotW / 2;
-      const peRaw = oiMode === "chg" ? Number(r.peChgOi || 0) : Number(r.peOi || 0);
-      const ceRaw = oiMode === "chg" ? Number(r.ceChgOi || 0) : Number(r.ceOi || 0);
-      const peH = (Math.abs(peRaw) / maxVal) * pH;
-      const ceH = (Math.abs(ceRaw) / maxVal) * pH;
-
       if (idx === oiHoverIdx) {
         ctx.fillStyle = isLight ? "rgba(37,99,235,0.08)" : "rgba(56,189,248,0.09)";
         ctx.fillRect(pad.l + idx * slotW, pad.t, slotW, pH);
       }
-
-      // Put bar (green)
-      if (peRaw >= 0) {
-        ctx.fillStyle = "#22c55e";
-        ctx.fillRect(cx - bw - 1, pad.t + pH - peH, bw, peH);
-      } else {
-        ctx.strokeStyle = "#22c55e";
-        ctx.lineWidth = 1.6;
-        ctx.strokeRect(cx - bw - 1, pad.t + pH - peH, bw, Math.max(2, peH));
-      }
-
-      // Call bar (red)
-      if (ceRaw >= 0) {
-        ctx.fillStyle = "#ef4444";
-        ctx.fillRect(cx + 1, pad.t + pH - ceH, bw, ceH);
-      } else {
-        ctx.strokeStyle = "#ef4444";
-        ctx.lineWidth = 1.6;
-        ctx.strokeRect(cx + 1, pad.t + pH - ceH, bw, Math.max(2, ceH));
-      }
+      drawStackedBar(cx - bw - 1, r.peOi, r.peChgOi, "#22c55e", peHatch, "#22c55e");
+      drawStackedBar(cx + 1, r.ceOi, r.ceChgOi, "#ef4444", ceHatch, "#ef4444");
 
       // X-axis strike label
       if (rows.length <= 24 || idx % 2 === 0) {
@@ -1696,13 +1724,18 @@
         const r = rows[oiHoverIdx];
         const netChg = (r.peChgOi || 0) - (r.ceChgOi || 0);
         const sBias = netChg > 0 ? `<span class="up">Support (Bullish)</span>` : netChg < 0 ? `<span class="down">Resistance (Bearish)</span>` : "Neutral";
+        const fromLbl = useWin && oiWindowData.fromTs ? `at ${oiWindowData.fromTs}` : "Prev";
+        const peBase = Math.max(0, (r.peOi || 0) - (r.peChgOi || 0));
+        const ceBase = Math.max(0, (r.ceOi || 0) - (r.ceChgOi || 0));
         tt.innerHTML = `
-          <div style="font-weight:800;margin-bottom:4px;">Strike ${r.strike}</div>
-          <div class="oi-tt-row"><span style="color:var(--muted);">Put OI:</span><strong>${fmtOI(r.peOi)}</strong></div>
-          <div class="oi-tt-row"><span style="color:var(--muted);">Put Chg:</span><strong class="${(r.peChgOi || 0) >= 0 ? "up" : "down"}">${fmtOISigned(r.peChgOi)}</strong></div>
-          <div class="oi-tt-row"><span style="color:var(--muted);">Call OI:</span><strong>${fmtOI(r.ceOi)}</strong></div>
-          <div class="oi-tt-row"><span style="color:var(--muted);">Call Chg:</span><strong class="${(r.ceChgOi || 0) >= 0 ? "down" : "up"}">${fmtOISigned(r.ceChgOi)}</strong></div>
-          <div class="oi-tt-row" style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px;"><span>Bias:</span><strong>${sBias}</strong></div>
+          <div style="font-weight:800;margin-bottom:5px;">Strike ${r.strike}</div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Put OI ${fromLbl}:</span><span>${fmtOI(peBase)}</span></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Put OI chg:</span><strong class="${(r.peChgOi || 0) >= 0 ? "up" : "down"}">${fmtOISigned(r.peChgOi)}</strong></div>
+          <div class="oi-tt-row" style="margin-bottom:5px;"><span style="color:var(--muted);">Put OI now:</span><strong>${fmtOI(r.peOi)}</strong></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Call OI ${fromLbl}:</span><span>${fmtOI(ceBase)}</span></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Call OI chg:</span><strong class="${(r.ceChgOi || 0) >= 0 ? "down" : "up"}">${fmtOISigned(r.ceChgOi)}</strong></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Call OI now:</span><strong>${fmtOI(r.ceOi)}</strong></div>
+          <div class="oi-tt-row" style="border-top:1px solid var(--border);margin-top:5px;padding-top:4px;"><span>Bias:</span><strong>${sBias}</strong></div>
         `;
         const cx = pad.l + oiHoverIdx * slotW + slotW / 2;
         tt.style.left = `${Math.min(W - 210, Math.max(8, cx > W / 2 ? cx - 210 : cx + 14))}px`;

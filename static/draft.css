@@ -1415,3 +1415,12 @@ html, body {
   font-family: ui-monospace, monospace;
   color: var(--muted);
 }
+
+.oi-sw.pe-hat {
+  background: repeating-linear-gradient(-45deg, #22c55e, #22c55e 2px, rgba(34,197,94,0.22) 2px, rgba(34,197,94,0.22) 5px);
+  border: 1px solid #22c55e;
+}
+.oi-sw.ce-hat {
+  background: repeating-linear-gradient(-45deg, #ef4444, #ef4444 2px, rgba(239,68,68,0.22) 2px, rgba(239,68,68,0.22) 5px);
+  border: 1px solid #ef4444;
+}
