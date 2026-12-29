@@ -261,6 +261,7 @@
     if (tabName === "payoff") requestAnimationFrame(renderPayoffChart);
     if (tabName === "builder") requestAnimationFrame(renderBuilder);
     if (tabName === "oi") { fetchRef925(appState.activeSymbol); requestAnimationFrame(renderOiAnalysis); }
+    if (tabName === "journal") requestAnimationFrame(renderJournal);
     if (tabName === "chart") {
       loadDraftChart();
       requestAnimationFrame(() => {
@@ -845,6 +846,22 @@
     $("activeStratSub").textContent = `${sm.openCount} of ${sm.totalLegs} Positions`;
     const setK = (el, val) => { el.textContent = fmtSigned(val, 0); el.classList.toggle("up", val > 0.01); el.classList.toggle("down", val < -0.01); };
     setK($("mainTotalPnl"), sm.total); setK($("mainUnbookedPnl"), sm.unbooked); setK($("mainBookedPnl"), sm.booked);
+    const fees = estimateCharges(strat.orders || []);
+    const netEl = $("mainNetPnl");
+    if (netEl) {
+      const netVal = sm.total - fees;
+      setK(netEl, netVal);
+      netEl.title = `Gross: ${fmtSigned(sm.total, 0)} | Est. F&O Charges: ₹${Math.round(fees)} (${(strat.orders || []).length} orders)`;
+    }
+    const slBtn = $("slTgtBtn");
+    if (slBtn) {
+      const r = strat.riskRules;
+      const on = r && r.enabled && (r.sl > 0 || r.tgt > 0);
+      slBtn.textContent = on ? `🛡 ${r.sl > 0 ? `-₹${r.sl}` : ""}${r.sl > 0 && r.tgt > 0 ? "/" : ""}${r.tgt > 0 ? `+₹${r.tgt}` : ""}` : "🛡 SL/TGT";
+      slBtn.style.borderColor = on ? "#f59e0b" : "";
+    }
+    checkStrategyAutoSlTgt(strat, sm.total);
+    updateExtraBadges();
     renderSidebar();
     renderMetricsBar(strat, sm);
     renderPositions(strat);
@@ -854,6 +871,7 @@
     if ($("tab-builder").classList.contains("active")) renderBuilderAnalytics();
     if ($("tab-chart")?.classList.contains("active")) renderDraftChart();
     if ($("tab-oi")?.classList.contains("active")) renderOiAnalysis();
+    if ($("tab-journal")?.classList.contains("active")) renderJournal();
     updateBiasChip();
     if (activeStrikeModal && !$("strikeChartModal")?.hidden) renderStrikeChart();
   }
@@ -978,6 +996,7 @@
       if ($("tab-oi")?.classList.contains("active") && oiWindowMin > 0) {
         await fetchOiWindow(appState.activeSymbol, appState.activeExpiry, oiWindowMin);
       }
+      fetchSignal925AndVix();
       $("lastTickTs").textContent = nowStr();
       renderAll();
     } finally {
@@ -1051,6 +1070,68 @@
     $("renameStratBtn").addEventListener("click", renameFn);
     $("activeStratName").addEventListener("click", renameFn);
     $("deleteStratBtn").addEventListener("click", () => deleteStrategyById(appState.activeStrategyId));
+    $("cloneStratBtn")?.addEventListener("click", () => {
+      const src = getActiveStrat();
+      if (!src) return;
+      const copy = JSON.parse(JSON.stringify(src));
+      copy.id = uid();
+      copy.name = `${src.name} (Copy)`;
+      copy.legs = (copy.legs || []).map((l) => ({ ...l, id: uid() }));
+      copy.createdAt = new Date().toISOString();
+      appState.strategies.push(copy);
+      appState.activeStrategyId = copy.id;
+      appState.selectedStrategyIds.push(copy.id);
+      saveState();
+      renderAll();
+      showToast(`Cloned "${src.name}"`);
+    });
+    $("slTgtBtn")?.addEventListener("click", () => {
+      const st = getActiveStrat();
+      if (!st) return;
+      const r = st.riskRules || { enabled: false, sl: 0, tgt: 0, trail: 0, peak: 0 };
+      $("stEnabledChk").checked = Boolean(r.enabled);
+      $("stSlInput").value = r.sl || "";
+      $("stTgtInput").value = r.tgt || "";
+      $("stTrailInput").value = r.trail || "";
+      $("stStatusHint").textContent = r.peak > 0 ? `Peak P&L tracked: ${fmtSigned(r.peak, 0)} • Active SL triggers auto-exit + Telegram alert.` : "Leave 0 to disable any rule. Sends Telegram alert automatically on trigger.";
+      $("slTgtModal").hidden = false;
+    });
+    $("closeSlTgtModal")?.addEventListener("click", () => { $("slTgtModal").hidden = true; });
+    $("stClearBtn")?.addEventListener("click", () => {
+      const st = getActiveStrat();
+      if (st) { st.riskRules = { enabled: false, sl: 0, tgt: 0, trail: 0, peak: 0 }; saveState(); renderAll(); }
+      $("slTgtModal").hidden = true;
+      showToast("SL/Target rules cleared");
+    });
+    $("stSaveBtn")?.addEventListener("click", () => {
+      const st = getActiveStrat();
+      if (!st) return;
+      st.riskRules = {
+        enabled: $("stEnabledChk").checked,
+        sl: Math.max(0, Number($("stSlInput").value || 0)),
+        tgt: Math.max(0, Number($("stTgtInput").value || 0)),
+        trail: Math.max(0, Number($("stTrailInput").value || 0)),
+        peak: st.riskRules?.peak || 0,
+      };
+      saveState();
+      renderAll();
+      $("slTgtModal").hidden = true;
+      showToast(st.riskRules.enabled ? "Auto SL/Target rules armed!" : "Rules saved (disabled)");
+    });
+    $("exportObCsvBtn")?.addEventListener("click", () => {
+      const st = getActiveStrat();
+      const orders = st?.orders || [];
+      if (!orders.length) { showToast("No orders to export"); return; }
+      const header = "Time,Side,Instrument,Qty,Price,RealizedPnL,Note";
+      const rows = orders.map((o) => [o.time, o.side, `"${String(o.instrument || "").replace(/"/g, '""')}"`, o.qty, o.price, o.realizedPnl ?? "", `"${String(o.note || "").replace(/"/g, '""')}"`].join(","));
+      const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${(st.name || "draft").replace(/[^a-z0-9]+/gi, "_")}_orderbook.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast(`Exported ${orders.length} orders to CSV`);
+    });
     $("exitAllBtn").addEventListener("click", () => {
       const open = (getActiveStrat()?.legs || []).filter((l) => l.openQty !== 0);
       if (!open.length) { showToast("No open positions"); return; }
@@ -1910,6 +1991,156 @@
       }
     }
     canvas._oiRowsLen = rows.length;
+  }
+
+  // ---------- Pro Add-ons: Charges, Auto SL/TGT, VIX, Straddle, 9:25 State, Journal ----------
+  let lastSignalStates = {};
+  let lastVix = { value: null, chgPct: 0 };
+  let lastSigFetchTs = 0;
+
+  function estimateCharges(orders) {
+    let total = 0;
+    for (const o of (orders || [])) {
+      const turnover = Math.abs(Number(o.qty || 0)) * Number(o.price || 0);
+      const brok = 20;
+      const stt = o.side === "SELL" ? turnover * 0.001 : 0;
+      const exch = turnover * 0.0003503;
+      const sebi = turnover * 0.000001;
+      const stamp = o.side === "BUY" ? turnover * 0.00003 : 0;
+      const gst = (brok + exch + sebi) * 0.18;
+      total += brok + stt + exch + sebi + stamp + gst;
+    }
+    return total;
+  }
+
+  let autoExitLock = false;
+  function checkStrategyAutoSlTgt(strat, totalPnl) {
+    if (autoExitLock || !strat || !strat.riskRules || !strat.riskRules.enabled) return;
+    const open = (strat.legs || []).filter((l) => l.openQty !== 0);
+    if (!open.length) return;
+    const r = strat.riskRules;
+    if (r.trail > 0 && totalPnl > (r.peak || 0)) {
+      const prevPeak = r.peak || 0;
+      r.peak = totalPnl;
+      const steps = Math.floor(r.peak / r.trail) - Math.floor(prevPeak / r.trail);
+      if (steps > 0 && r.sl > 0) r.sl = Math.max(0, r.sl - steps * r.trail);
+    }
+    let hitReason = "";
+    if (r.sl > 0 && totalPnl <= -r.sl) hitReason = `Auto Stop-Loss HIT (${fmtSigned(totalPnl, 0)} ≤ -₹${r.sl})`;
+    else if (r.tgt > 0 && totalPnl >= r.tgt) hitReason = `Auto Target HIT (${fmtSigned(totalPnl, 0)} ≥ +₹${r.tgt})`;
+    if (!hitReason) return;
+    autoExitLock = true;
+    r.enabled = false;
+    open.forEach((l) => exitLeg(l.id));
+    saveState();
+    showToast(`🛡 ${hitReason}`);
+    fetch("/api/telegram/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        force: true,
+        text: `🛡 <b>${hitReason}</b>\nStrategy: <b>${strat.name}</b>\nClosed ${open.length} open leg(s) at live LTP • ${nowStr()} IST`,
+      }),
+    }).catch(() => {});
+    setTimeout(() => { autoExitLock = false; }, 2000);
+  }
+
+  async function fetchSignal925AndVix() {
+    const now = Date.now();
+    if (now - lastSigFetchTs < 12000) return;
+    lastSigFetchTs = now;
+    try {
+      const r = await fetch(`/api/draft/signal925?symbol=${encodeURIComponent(appState.activeSymbol)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.allStates) lastSignalStates = d.allStates;
+      if (d.vix && d.vix.value) lastVix = d.vix;
+      updateExtraBadges();
+    } catch {}
+  }
+
+  function updateExtraBadges() {
+    const sb = $("state925Badge");
+    if (sb) {
+      const st = lastSignalStates[appState.activeSymbol]?.state || "CHOP";
+      const map = {
+        CHOP: ["9:25: CHOP", ""],
+        BULL_BREAK: ["9:25: ▲ ARMED", "bull"],
+        BEAR_BREAK: ["9:25: ▼ ARMED", "bear"],
+        BULL_RETEST: ["9:25: 🔥 BULL RETEST", "retest"],
+        BEAR_RETEST: ["9:25: 🔥 BEAR RETEST", "retest"],
+      };
+      const [txt, cls] = map[st] || ["9:25: —", ""];
+      sb.textContent = txt;
+      sb.className = `dp-mini-pill ${cls}`;
+    }
+    const vb = $("vixBadge");
+    if (vb && lastVix?.value) {
+      const sgn = lastVix.chgPct >= 0 ? "+" : "";
+      vb.textContent = `VIX ${lastVix.value.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)`;
+      vb.className = `dp-mini-pill ${lastVix.chgPct >= 2 ? "bear" : lastVix.chgPct <= -2 ? "bull" : ""}`;
+    }
+    const stradB = $("straddleBadge");
+    if (stradB) {
+      const ch = getChain(appState.activeSymbol, appState.activeExpiry);
+      const atmRow = ch?.map?.get(Number(ch.atmStrike));
+      if (atmRow && (atmRow.ceLtp > 0 || atmRow.peLtp > 0)) {
+        const sum = Number(atmRow.ceLtp || 0) + Number(atmRow.peLtp || 0);
+        stradB.textContent = `${ch.atmStrike} Straddle: ₹${sum.toFixed(1)}`;
+      } else {
+        stradB.textContent = "Straddle: —";
+      }
+    }
+  }
+
+  function renderJournal() {
+    let allOrders = [], wins = 0, losses = 0, sumWin = 0, sumLoss = 0, totReal = 0;
+    const byDay = new Map();
+    for (const s of appState.strategies) {
+      for (const o of (s.orders || [])) {
+        allOrders.push(o);
+        if (o.realizedPnl != null && !isNaN(Number(o.realizedPnl))) {
+          const p = Number(o.realizedPnl);
+          totReal += p;
+          if (p > 0.01) { wins++; sumWin += p; }
+          else if (p < -0.01) { losses++; sumLoss += Math.abs(p); }
+          const m = String(o.time || "").match(/^(\d{2}\s+[A-Za-z]{3})/);
+          const dayKey = m ? m[1] : "Today";
+          const cur = byDay.get(dayKey) || { pnl: 0, trades: 0 };
+          cur.pnl += p; cur.trades++;
+          byDay.set(dayKey, cur);
+        }
+      }
+    }
+    const charges = estimateCharges(allOrders);
+    const net = totReal - charges;
+    const setC = (id, v) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = fmtSigned(v, 0);
+      el.className = v > 0.01 ? "up" : v < -0.01 ? "down" : "";
+    };
+    setC("jRealized", totReal);
+    $("jCharges").textContent = fmtINR(charges, 0);
+    setC("jNet", net);
+    const totClosed = wins + losses;
+    $("jWinRate").textContent = totClosed ? `${Math.round((wins / totClosed) * 100)}% (${wins}W/${losses}L)` : "—";
+    $("jPF").textContent = sumLoss > 0 ? (sumWin / sumLoss).toFixed(2) : (sumWin > 0 ? "∞" : "—");
+    $("jAvgWL").textContent = totClosed ? `₹${wins ? Math.round(sumWin / wins) : 0} / ₹${losses ? Math.round(sumLoss / losses) : 0}` : "—";
+    const grid = $("jCalGrid");
+    if (grid) {
+      if (!byDay.size) {
+        grid.innerHTML = `<div class="empty-cell" style="grid-column:1/-1;">No closed/realized trades yet. Exits from Draft Portfolios automatically populate your daily P&amp;L calendar here.</div>`;
+      } else {
+        grid.innerHTML = Array.from(byDay.entries()).map(([day, d]) => `
+          <div class="j-day-card ${d.pnl > 0.01 ? "win" : d.pnl < -0.01 ? "loss" : ""}">
+            <span class="j-day-date">${escapeHtml(day)}</span>
+            <strong class="j-day-pnl ${d.pnl > 0.01 ? "up" : d.pnl < -0.01 ? "down" : ""}">${fmtSigned(d.pnl, 0)}</strong>
+            <span class="j-day-meta">${d.trades} exit(s)</span>
+          </div>
+        `).join("");
+      }
+    }
   }
 
   let dcLoadedSym = "";

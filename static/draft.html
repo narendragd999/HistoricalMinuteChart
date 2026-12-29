@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=16" />
+  <link rel="stylesheet" href="draft.css?v=17" />
 </head>
 <body>
   <div class="dp-shell">
@@ -101,7 +101,9 @@
             <div class="dp-strat-title-row">
               <h1 id="activeStratName" title="Click to rename">—</h1>
               <button class="dp-icon-btn" id="renameStratBtn" title="Rename strategy">✎</button>
+              <button class="dp-icon-btn" id="cloneStratBtn" title="Clone strategy">⧉</button>
               <button class="dp-icon-btn danger" id="deleteStratBtn" title="Delete strategy">🗑</button>
+              <button class="dp-nav-btn sm" id="slTgtBtn" title="Auto Stop-Loss / Target / Trailing SL">🛡 SL/TGT</button>
               <button class="dp-nav-btn sm" id="notesBtn" title="Strategy notes">📝 Notes</button>
             </div>
             <div class="dp-sh-sub" id="activeStratSub">0 of 0 Positions</div>
@@ -119,6 +121,10 @@
             <div class="dp-big-kpi">
               <span class="dp-k-lbl">Booked</span>
               <strong id="mainBookedPnl">₹0</strong>
+            </div>
+            <div class="dp-big-kpi">
+              <span class="dp-k-lbl">Net (after fees)</span>
+              <strong id="mainNetPnl" title="Estimated F&O brokerage & statutory charges">₹0</strong>
             </div>
           </div>
 
@@ -150,6 +156,9 @@
               <span class="dp-bias-sep">|</span>
               <strong id="biasSignalText">—</strong>
             </div>
+            <span class="dp-mini-pill" id="state925Badge" title="Server-side 09:25 Retest State Machine">9:25: —</span>
+            <span class="dp-mini-pill" id="vixBadge" title="Live India VIX">VIX: —</span>
+            <span class="dp-mini-pill" id="straddleBadge" title="Live ATM Straddle Premium (CE + PE)">Straddle: —</span>
           </div>
           <div class="dp-mb-stats">
             <div class="dp-stat"><span>Breakeven</span><strong id="statBE">—</strong></div>
@@ -172,6 +181,7 @@
           <button class="dp-tab" data-tab="payoff">Payoff Chart</button>
           <button class="dp-tab" data-tab="chart">📈 Live Chart</button>
           <button class="dp-tab" data-tab="orderbook">Orderbook <span class="dp-badge" id="obCount">0</span></button>
+          <button class="dp-tab" data-tab="journal">📅 Journal</button>
         </div>
 
         <!-- Tab: Net Positions -->
@@ -482,6 +492,10 @@
 
         <!-- Tab: Orderbook -->
         <section class="dp-card dp-tab-pane" id="tab-orderbook">
+          <div class="oi-header-bar">
+            <span style="font-size:12px;color:var(--muted);">Full paper trade execution log</span>
+            <button type="button" class="dp-nav-btn sm" id="exportObCsvBtn" title="Export orderbook to CSV">↓ Export CSV</button>
+          </div>
           <div class="dp-table-wrap">
             <table class="dp-table">
               <thead>
@@ -499,6 +513,22 @@
             </table>
           </div>
         </section>
+        <!-- Tab: Daily P&L Journal & Calendar -->
+        <section class="dp-card dp-tab-pane" id="tab-journal">
+          <div class="oi-kpis" style="grid-template-columns:repeat(6,minmax(0,1fr));">
+            <div class="sb-kpi"><span>Total Realized</span><strong id="jRealized">₹0</strong></div>
+            <div class="sb-kpi"><span>Est. Charges</span><strong id="jCharges">₹0</strong></div>
+            <div class="sb-kpi"><span>Net Realized</span><strong id="jNet">₹0</strong></div>
+            <div class="sb-kpi"><span>Win Rate</span><strong id="jWinRate">—</strong></div>
+            <div class="sb-kpi"><span>Profit Factor</span><strong id="jPF">—</strong></div>
+            <div class="sb-kpi"><span>Avg Win / Loss</span><strong id="jAvgWL">—</strong></div>
+          </div>
+          <div style="padding:12px;">
+            <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:8px;">Daily Realized P&amp;L Breakdown</div>
+            <div class="j-cal-grid" id="jCalGrid"></div>
+          </div>
+        </section>
+
       </main>
     </div>
   </div>
@@ -575,6 +605,38 @@
     </div>
   </div>
 
+  <!-- Auto Stop-Loss / Target / Trailing SL Modal -->
+  <div class="dp-modal" id="slTgtModal" hidden>
+    <div class="dp-modal-card sm">
+      <div class="dp-modal-head">
+        <strong>🛡 Auto Stop-Loss / Target / Trail SL</strong>
+        <button class="dp-icon-btn" id="closeSlTgtModal">✕</button>
+      </div>
+      <div class="dp-modal-body">
+        <div class="dp-form-grid" style="grid-template-columns:1fr;">
+          <label class="dp-chk-inline">
+            <input type="checkbox" id="stEnabledChk" />
+            <span>Enable Auto Exit on active strategy (checked live every poll)</span>
+          </label>
+          <label>Max Loss / Stop-Loss (₹, e.g. 2000 for exit at -₹2,000)
+            <input type="number" id="stSlInput" class="dp-input" min="0" step="100" placeholder="0 = disabled" />
+          </label>
+          <label>Profit Target (₹, e.g. 4000 for exit at +₹4,000)
+            <input type="number" id="stTgtInput" class="dp-input" min="0" step="100" placeholder="0 = disabled" />
+          </label>
+          <label>Trailing SL Step (₹ — raises SL for each new peak profit)
+            <input type="number" id="stTrailInput" class="dp-input" min="0" step="100" placeholder="0 = disabled" />
+          </label>
+        </div>
+        <div class="dp-om-hint" id="stStatusHint">Leave 0 to disable any rule. Sends Telegram alert automatically on trigger.</div>
+      </div>
+      <div class="dp-modal-foot">
+        <button class="dp-btn" id="stClearBtn">Clear Rules</button>
+        <button class="dp-btn primary" id="stSaveBtn">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Strike Price Live Chart Modal -->
   <div class="dp-modal" id="strikeChartModal" hidden>
     <div class="dp-modal-card lg">
@@ -599,6 +661,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=22"></script>
+  <script src="draft.js?v=23"></script>
 </body>
 </html>

@@ -124,6 +124,28 @@ def _save_oi_snapshots() -> None:
 _REF925_ALERT_TS: dict[str, float] = {}
 # Per-symbol intraday 09:25 Break/Retest/Momentum state machine (auto-resets each trading day)
 _REF925_STATE: dict[str, dict] = {}
+_VIX_CACHE: tuple[float, float | None, float | None] = (0.0, None, None)
+
+
+def fetch_india_vix() -> dict:
+    """Lightweight 30s-cached INDIA VIX fetch for Draft Portfolios header strip."""
+    global _VIX_CACHE
+    now_ts = time.time()
+    if _VIX_CACHE[0] > 0 and (now_ts - _VIX_CACHE[0]) < 30.0:
+        return {"ok": _VIX_CACHE[1] is not None, "value": _VIX_CACHE[1], "chgPct": _VIX_CACHE[2]}
+    try:
+        import yfinance as yf
+        fi = yf.Ticker("^INDIAVIX").fast_info
+        last = float(fi.get("lastPrice") or fi.get("regularMarketPrice") or 0)
+        prev = float(fi.get("previousClose") or fi.get("regularMarketPreviousClose") or 0)
+        pct = ((last - prev) / prev * 100.0) if (last > 0 and prev > 0) else 0.0
+        if last > 0:
+            _VIX_CACHE = (now_ts, round(last, 2), round(pct, 2))
+            return {"ok": True, "value": round(last, 2), "chgPct": round(pct, 2)}
+    except Exception:
+        pass
+    _VIX_CACHE = (now_ts, _VIX_CACHE[1], _VIX_CACHE[2])
+    return {"ok": _VIX_CACHE[1] is not None, "value": _VIX_CACHE[1], "chgPct": _VIX_CACHE[2]}
 
 
 def _fmt_oi_short(v: float) -> str:
@@ -1531,6 +1553,18 @@ class NSEHandler(BaseHTTPRequestHandler):
             exp = (qs.get("expiry", [""])[0] or "").strip()
             force = (qs.get("force", ["0"])[0] == "1")
             self._send_json(fetch_live_draft_chain(req_sym, expiry=exp, force=force))
+            return
+
+        if path == "/api/draft/signal925":
+            req_sym = (qs.get("symbol", [""])[0] or "").strip().upper()
+            vix = fetch_india_vix()
+            out_states = {}
+            for k, v in _REF925_STATE.items():
+                out_states[k] = {"state": v.get("state"), "armed": v.get("armed"), "date": v.get("date")}
+            if req_sym:
+                self._send_json({"ok": True, "symbol": req_sym, "state": out_states.get(req_sym), "allStates": out_states, "vix": vix})
+            else:
+                self._send_json({"ok": True, "allStates": out_states, "vix": vix})
             return
 
         if path == "/api/draft/ref925":
