@@ -2064,21 +2064,31 @@
     if (sb) {
       const st = lastSignalStates[appState.activeSymbol]?.state || "CHOP";
       const map = {
-        CHOP: ["9:25: CHOP", ""],
-        BULL_BREAK: ["9:25: ▲ ARMED", "bull"],
-        BEAR_BREAK: ["9:25: ▼ ARMED", "bear"],
-        BULL_RETEST: ["9:25: 🔥 BULL RETEST", "retest"],
-        BEAR_RETEST: ["9:25: 🔥 BEAR RETEST", "retest"],
+        CHOP: ["9:25: CHOP", "", "Waiting for a decisive move (±0.20%+) away from the 09:25 candle close.\n• No setup yet — avoid chop!\n• Updates live during market hours (09:30–15:30 IST)."],
+        BULL_BREAK: ["9:25: ▲ ARMED", "bull", "Price broke ≥ +0.20% ABOVE the 09:25 close.\n• Bullish Retest is ARMED.\n• Auto Telegram alert fires if price pulls back into ±0.12% of 09:25."],
+        BEAR_BREAK: ["9:25: ▼ ARMED", "bear", "Price broke ≤ −0.20% BELOW the 09:25 close.\n• Bearish Retest is ARMED.\n• Auto Telegram alert fires if price pulls back into ±0.12% of 09:25."],
+        BULL_RETEST: ["9:25: 🔥 BULL RETEST", "retest", "Price pulled back into ±0.12% of 09:25 AFTER a bullish break!\n• Tight-SL Bullish Retest entry zone.\n• Confirm Put OI writing before entering."],
+        BEAR_RETEST: ["9:25: 🔥 BEAR RETEST", "retest", "Price pulled back into ±0.12% of 09:25 AFTER a bearish break!\n• Tight-SL Bearish Retest entry zone.\n• Confirm Call OI writing before entering."],
       };
-      const [txt, cls] = map[st] || ["9:25: —", ""];
+      const [txt, cls, tip] = map[st] || ["9:25: —", "", "09:25 Retest State Machine"];
       sb.textContent = txt;
       sb.className = `dp-mini-pill ${cls}`;
+      sb.title = tip;
     }
     const vb = $("vixBadge");
     if (vb && lastVix?.value) {
+      const v = lastVix.value;
       const sgn = lastVix.chgPct >= 0 ? "+" : "";
-      vb.textContent = `VIX ${lastVix.value.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)`;
+      const regime = v < 12 ? "Very Low / Calm Vol (strong theta decay, breakout watch)"
+        : v < 16 ? "Normal / Calm Vol (ideal for option sellers)"
+        : v < 20 ? "Elevated Vol (wider swings, hedge strictly)"
+        : "High Fear / Panic Vol (option buying favored, cautious selling)";
+      const moveNote = lastVix.chgPct >= 2 ? "Rising sharply → expect wider moves / risk for sellers."
+        : lastVix.chgPct <= -2 ? "Cooling off → favorable for option sellers (IV crush)."
+        : "Mild intraday change → steady volatility.";
+      vb.textContent = `VIX ${v.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)`;
       vb.className = `dp-mini-pill ${lastVix.chgPct >= 2 ? "bear" : lastVix.chgPct <= -2 ? "bull" : ""}`;
+      vb.title = `India VIX: ${v.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)\n• Regime: ${regime}\n• Today: ${moveNote}\n• Typical range: 11–18`;
     }
     const stradB = $("straddleBadge");
     if (stradB) {
@@ -2086,9 +2096,13 @@
       const atmRow = ch?.map?.get(Number(ch.atmStrike));
       if (atmRow && (atmRow.ceLtp > 0 || atmRow.peLtp > 0)) {
         const sum = Number(atmRow.ceLtp || 0) + Number(atmRow.peLtp || 0);
+        const lo = Math.round(ch.spot - sum);
+        const hi = Math.round(ch.spot + sum);
         stradB.textContent = `${ch.atmStrike} Straddle: ₹${sum.toFixed(1)}`;
+        stradB.title = `ATM Straddle (${fmtShortExp(ch.expiry)} ${ch.atmStrike} CE + PE): ₹${sum.toFixed(1)}\n• Expected move by expiry: ±${Math.round(sum)} pts\n• Implied range: ${lo.toLocaleString("en-IN")} – ${hi.toLocaleString("en-IN")}\n• Falling straddle = range-bound theta decay (good for sellers).\n• Rising straddle = expansion / breakout move.`;
       } else {
         stradB.textContent = "Straddle: —";
+        stradB.title = "Combined ATM Call + Put premium (market's expected move to expiry).";
       }
     }
   }
