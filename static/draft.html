@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Draft Portfolios • Live Options Paper Trade</title>
+  <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
+  <link rel="stylesheet" href="draft.css?v=1" />
+</head>
+<body>
+  <div class="dp-shell">
+    <!-- Top Header -->
+    <header class="dp-header">
+      <div class="dp-h-left">
+        <a href="index.html" class="dp-nav-btn" title="Back to Single Chart">← Charts</a>
+        <a href="grid.html" class="dp-nav-btn" title="Multi-Chart Grid">⊞ Grid</a>
+        <a href="/screener" class="dp-nav-btn" title="Nifty50 S/R Screener">📊 Screener</a>
+        <span class="dp-brand">Draft Portfolios</span>
+        <span class="dp-mode-badge">PAPER LIVE</span>
+      </div>
+      <div class="dp-h-right">
+        <button class="dp-nav-btn dp-mob-only" id="mobSidebarBtn">☰ Strategies</button>
+        <div class="dp-live-wrap" title="Live option price refresh interval">
+          <span class="dp-live-dot" id="liveDot"></span>
+          <select id="pollSelect" class="dp-select">
+            <option value="0">Live: OFF</option>
+            <option value="3000">Live: 3s</option>
+            <option value="5000" selected>Live: 5s</option>
+            <option value="10000">Live: 10s</option>
+            <option value="15000">Live: 15s</option>
+            <option value="30000">Live: 30s</option>
+          </select>
+          <span class="dp-tick-ts" id="lastTickTs">—</span>
+        </div>
+        <button class="dp-nav-btn" id="refreshNowBtn" title="Refresh live option prices now">↻ Refresh</button>
+        <button class="dp-nav-btn" id="themeBtn" title="Toggle Dark / Light theme">☀</button>
+      </div>
+    </header>
+
+    <!-- Main Body -->
+    <div class="dp-body">
+      <!-- Left Sidebar (Strategies & Totals) -->
+      <aside class="dp-sidebar" id="dpSidebar">
+        <div class="dp-card dp-side-summary">
+          <div class="dp-ss-head">
+            <span id="selCountLabel">0 Strategies</span>
+            <button class="dp-icon-btn dp-mob-only" id="closeSidebarBtn">✕</button>
+          </div>
+          <div class="dp-kpi-row">
+            <div>
+              <div class="dp-k-lbl">Total P&amp;L</div>
+              <div class="dp-k-val" id="sideTotalPnl">₹0</div>
+            </div>
+            <div>
+              <div class="dp-k-lbl">Unbooked</div>
+              <div class="dp-k-val" id="sideUnbookedPnl">₹0</div>
+            </div>
+            <div>
+              <div class="dp-k-lbl">Booked</div>
+              <div class="dp-k-val" id="sideBookedPnl">₹0</div>
+            </div>
+          </div>
+          <div class="dp-decay-row">
+            Total Decay (Θ/day): <strong id="sideDecay">₹0</strong>
+          </div>
+        </div>
+
+        <label class="dp-toggle-row">
+          <input type="checkbox" id="showClosedChk" checked />
+          <span>Show closed positions</span>
+        </label>
+
+        <div class="dp-side-list-head">
+          <label class="dp-chk-inline">
+            <input type="checkbox" id="selectAllStratChk" />
+            <span>Strategies</span>
+          </label>
+          <button class="dp-btn primary sm" id="newStratBtn">+ New Strategy</button>
+        </div>
+
+        <div class="dp-strat-list" id="stratList"></div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <main class="dp-main">
+        <!-- Strategy Header -->
+        <div class="dp-card dp-strat-hdr">
+          <div class="dp-sh-left">
+            <div class="dp-strat-title-row">
+              <h1 id="activeStratName" title="Click to rename">—</h1>
+              <button class="dp-icon-btn" id="renameStratBtn" title="Rename strategy">✎</button>
+              <button class="dp-icon-btn danger" id="deleteStratBtn" title="Delete strategy">🗑</button>
+              <button class="dp-nav-btn sm" id="notesBtn" title="Strategy notes">📝 Notes</button>
+            </div>
+            <div class="dp-sh-sub" id="activeStratSub">0 of 0 Positions</div>
+          </div>
+
+          <div class="dp-sh-kpis">
+            <div class="dp-big-kpi">
+              <span class="dp-k-lbl">Total P&amp;L</span>
+              <strong id="mainTotalPnl">₹0</strong>
+            </div>
+            <div class="dp-big-kpi">
+              <span class="dp-k-lbl">Unbooked</span>
+              <strong id="mainUnbookedPnl">₹0</strong>
+            </div>
+            <div class="dp-big-kpi">
+              <span class="dp-k-lbl">Booked</span>
+              <strong id="mainBookedPnl">₹0</strong>
+            </div>
+          </div>
+
+          <div class="dp-sh-actions">
+            <button class="dp-btn primary" id="addLegBtn">+ Add Orders</button>
+            <button class="dp-btn danger-soft" id="exitAllBtn">Exit All</button>
+          </div>
+        </div>
+
+        <!-- Underlying & Payoff Metrics Bar -->
+        <div class="dp-card dp-metrics-bar">
+          <div class="dp-mb-left">
+            <div class="dp-sym-pills" id="symPills">
+              <button class="dp-pill" data-sym="NIFTY">NIFTY</button>
+              <button class="dp-pill" data-sym="BANKNIFTY">BANKNIFTY</button>
+              <button class="dp-pill" data-sym="FINNIFTY">FINNIFTY</button>
+              <button class="dp-pill" data-sym="MIDCPNIFTY">MIDCPNIFTY</button>
+              <button class="dp-pill" data-sym="SENSEX">SENSEX</button>
+            </div>
+            <div class="dp-spot-box">
+              <strong id="spotSymLabel">NIFTY</strong>
+              <span id="spotPriceLabel" class="dp-mono">—</span>
+              <span id="spotChgLabel" class="dp-chg">—</span>
+            </div>
+            <select id="expirySelect" class="dp-select" title="Active expiry date"></select>
+          </div>
+          <div class="dp-mb-stats">
+            <div class="dp-stat"><span>Breakeven</span><strong id="statBE">—</strong></div>
+            <div class="dp-stat"><span>Max Profit</span><strong id="statMaxP" class="up">—</strong></div>
+            <div class="dp-stat"><span>Max Loss</span><strong id="statMaxL" class="down">—</strong></div>
+            <div class="dp-stat"><span>POP</span><strong id="statPOP">—</strong></div>
+            <div class="dp-stat"><span>Δ Delta</span><strong id="statDelta">—</strong></div>
+            <div class="dp-stat"><span>Θ Theta</span><strong id="statTheta">—</strong></div>
+            <div class="dp-stat"><span>Γ Gamma</span><strong id="statGamma">—</strong></div>
+            <div class="dp-stat"><span>ν Vega</span><strong id="statVega">—</strong></div>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="dp-tabs">
+          <button class="dp-tab active" data-tab="positions">Net Positions</button>
+          <button class="dp-tab" data-tab="chain">Option Chain (1-Click Build)</button>
+          <button class="dp-tab" data-tab="payoff">Payoff Chart</button>
+          <button class="dp-tab" data-tab="orderbook">Orderbook <span class="dp-badge" id="obCount">0</span></button>
+        </div>
+
+        <!-- Tab: Net Positions -->
+        <section class="dp-card dp-tab-pane active" id="tab-positions">
+          <div class="dp-table-wrap">
+            <table class="dp-table">
+              <thead>
+                <tr>
+                  <th style="width:32px;"><input type="checkbox" id="chkAllLegs" /></th>
+                  <th>Instrument</th>
+                  <th class="num">Qty (Lots)</th>
+                  <th class="num">Avg</th>
+                  <th class="num">LTP (Live)</th>
+                  <th class="num">Total P&amp;L</th>
+                  <th class="num">Unbooked</th>
+                  <th class="num">Booked</th>
+                  <th class="num">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="positionsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Tab: Option Chain Quick Builder -->
+        <section class="dp-card dp-tab-pane" id="tab-chain">
+          <div class="dp-chain-bar">
+            <div class="dp-chain-info">
+              Click <strong>B</strong> (Buy) or <strong>S</strong> (Sell) on any strike to add instantly into <strong id="chainStratLabel">—</strong>
+            </div>
+            <div class="dp-chain-ctrls">
+              <label>Lots: <input type="number" id="chainLotsInput" value="1" min="1" max="500" class="dp-num-in" /></label>
+              <label>Lot Size: <input type="number" id="chainLotSizeInput" value="65" min="1" max="5000" class="dp-num-in" /></label>
+            </div>
+          </div>
+          <div class="dp-table-wrap dp-chain-wrap">
+            <table class="dp-table dp-chain-table">
+              <thead>
+                <tr>
+                  <th class="num">CE OI</th>
+                  <th class="num">IV</th>
+                  <th class="num">CE LTP</th>
+                  <th class="ctr">Trade CE</th>
+                  <th class="ctr strike-col">Strike</th>
+                  <th class="ctr">Trade PE</th>
+                  <th class="num">PE LTP</th>
+                  <th class="num">IV</th>
+                  <th class="num">PE OI</th>
+                </tr>
+              </thead>
+              <tbody id="chainBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Tab: Payoff Chart -->
+        <section class="dp-card dp-tab-pane" id="tab-payoff">
+          <div class="dp-payoff-head">
+            <div class="dp-legend">
+              <span><i class="lg-line exp"></i> At Expiry</span>
+              <span><i class="lg-line today"></i> Today (T+0 BS)</span>
+              <span><i class="lg-line spot"></i> Spot</span>
+            </div>
+            <div class="dp-payoff-hover" id="payoffHover">Hover chart for P&amp;L at any spot price</div>
+          </div>
+          <div class="dp-canvas-wrap">
+            <canvas id="payoffCanvas"></canvas>
+          </div>
+        </section>
+
+        <!-- Tab: Orderbook -->
+        <section class="dp-card dp-tab-pane" id="tab-orderbook">
+          <div class="dp-table-wrap">
+            <table class="dp-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Side</th>
+                  <th>Instrument</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Price</th>
+                  <th class="num">Booked P&amp;L</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody id="orderbookBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add / Edit Order Modal -->
+  <div class="dp-modal" id="orderModal" hidden>
+    <div class="dp-modal-card">
+      <div class="dp-modal-head">
+        <strong id="orderModalTitle">Add Option / Futures Order</strong>
+        <button class="dp-icon-btn" id="closeOrderModal">✕</button>
+      </div>
+      <div class="dp-modal-body">
+        <div class="dp-form-grid">
+          <label>Symbol
+            <select id="omSymbol" class="dp-input">
+              <option value="NIFTY">NIFTY</option>
+              <option value="BANKNIFTY">BANKNIFTY</option>
+              <option value="FINNIFTY">FINNIFTY</option>
+              <option value="MIDCPNIFTY">MIDCPNIFTY</option>
+              <option value="SENSEX">SENSEX</option>
+            </select>
+          </label>
+          <label>Expiry
+            <select id="omExpiry" class="dp-input"></select>
+          </label>
+          <label>Type
+            <select id="omType" class="dp-input">
+              <option value="CE">CE (Call)</option>
+              <option value="PE">PE (Put)</option>
+              <option value="FUT">FUT (Futures)</option>
+            </select>
+          </label>
+          <label>Strike
+            <input type="number" id="omStrike" class="dp-input" step="50" />
+          </label>
+          <label>Side
+            <div class="dp-side-toggle">
+              <button type="button" class="dp-side-btn buy active" id="omBuyBtn">BUY</button>
+              <button type="button" class="dp-side-btn sell" id="omSellBtn">SELL</button>
+            </div>
+          </label>
+          <label>Lots
+            <input type="number" id="omLots" class="dp-input" value="1" min="1" max="1000" />
+          </label>
+          <label>Lot Size
+            <input type="number" id="omLotSize" class="dp-input" value="65" min="1" max="10000" />
+          </label>
+          <label>Entry Price (Auto = Live LTP)
+            <input type="number" id="omPrice" class="dp-input" step="0.05" min="0" />
+          </label>
+        </div>
+        <div class="dp-om-hint" id="omLiveHint">Live LTP: —</div>
+      </div>
+      <div class="dp-modal-foot">
+        <button class="dp-btn" id="omCancelBtn">Cancel</button>
+        <button class="dp-btn primary" id="omSaveBtn">Add Order</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notes Modal -->
+  <div class="dp-modal" id="notesModal" hidden>
+    <div class="dp-modal-card sm">
+      <div class="dp-modal-head">
+        <strong>Strategy Notes</strong>
+        <button class="dp-icon-btn" id="closeNotesModal">✕</button>
+      </div>
+      <div class="dp-modal-body">
+        <textarea id="notesTextarea" rows="6" class="dp-input" placeholder="Trade thesis, adjustment plan, max loss rule..."></textarea>
+      </div>
+      <div class="dp-modal-foot">
+        <button class="dp-btn primary" id="saveNotesBtn">Save Notes</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dp-toast" id="dpToast" hidden></div>
+
+  <script src="draft.js?v=1"></script>
+</body>
+</html>

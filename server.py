@@ -86,6 +86,144 @@ def _bs_implied_vol(spot: float, strike: float, t_years: float, price: float, is
     return round(0.5 * (lo + hi) * 100.0, 1)
 
 
+_GROWW_OC_SLUGS = {
+    "SENSEX": "sp-bse-sensex",
+    "NIFTY": "nifty",
+    "BANKNIFTY": "nifty-bank",
+    "FINNIFTY": "nifty-financial-services",
+    "MIDCPNIFTY": "nifty-midcap-select",
+}
+_DRAFT_OC_CACHE: dict[str, tuple[float, dict]] = {}
+DRAFT_STATE_PATH = DATA_DIR / "draft_portfolios.json"
+
+
+def fetch_live_draft_chain(sym: str, expiry: str = "", force: bool = False) -> dict:
+    """Fast live option chain for Paper Trade / Draft Portfolios (2s cache per symbol+expiry).
+    Uses Groww public endpoint for the 5 indices (all strikes incl. deep OTM), with NSE fallback for stocks.
+    """
+    sym_u = (sym or "NIFTY").strip().upper()
+    slug = _GROWW_OC_SLUGS.get(sym_u)
+    if not slug:
+        res = fetch_nse_option_chain(sym_u, expiry=expiry, force=force)
+        if not res.get("ok"):
+            return res
+        return {
+            "ok": True,
+            "symbol": sym_u,
+            "source": "nse",
+            "cached": res.get("cached", False),
+            "spot": float(res.get("underlying") or 0),
+            "dayChange": 0.0,
+            "dayChangePct": 0.0,
+            "expiry": res.get("expiry") or "",
+            "expiries": res.get("expiries") or [],
+            "atmStrike": res.get("atmStrike") or 0,
+            "timestamp": res.get("timestamp") or "",
+            "rows": res.get("rows") or [],
+        }
+
+    now_ts = time.time()
+    cache_key = f"{sym_u}:{expiry or 'nearest'}"
+    cached = _DRAFT_OC_CACHE.get(cache_key)
+    if cached and (now_ts - cached[0]) < 2.0 and not force:
+        out = dict(cached[1])
+        out["cached"] = True
+        return out
+
+    url = f"https://groww.in/v1/api/option_chain_service/v1/option_chain/derivatives/{slug}"
+    if expiry:
+        url += f"?expiry={quote(expiry)}"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Accept": "application/json",
+    }
+    try:
+        resp = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=8)
+        raw_data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        if cached:
+            out = dict(cached[1])
+            out["cached"] = True
+            return out
+        return {"ok": False, "error": f"{sym_u} live chain unavailable ({exc})"}
+
+    oc = raw_data.get("optionChain") or {}
+    exp_dto = oc.get("expiryDetailsDto") or {}
+    expiries = exp_dto.get("expiryDates") or []
+    selected_exp = exp_dto.get("currentExpiry") or (expiry if expiry in expiries else (expiries[0] if expiries else ""))
+    live = raw_data.get("livePrice") or {}
+    spot = float(live.get("value") or live.get("close") or 0)
+    day_chg = float(live.get("dayChange") or 0)
+    day_chg_pct = float(live.get("dayChangePerc") or 0)
+    if day_chg == 0 and live.get("close") and spot:
+        prev_c = float(live.get("close") or 0)
+        if prev_c > 0 and abs(prev_c - spot) > 1e-6:
+            day_chg = round(spot - prev_c, 2)
+            day_chg_pct = round((day_chg / prev_c) * 100.0, 2)
+
+    t_years = 0.0
+    try:
+        exp_dt = datetime.strptime(selected_exp, "%Y-%m-%d").replace(hour=15, minute=30, tzinfo=IST)
+        diff_sec = max(60.0, (exp_dt - datetime.now(IST)).total_seconds())
+        t_years = diff_sec / (365.0 * 86400.0)
+    except Exception:
+        t_years = 0.0
+
+    rows = []
+    for item in (oc.get("optionChains") or []):
+        ce = item.get("callOption") or {}
+        pe = item.get("putOption") or {}
+        strike_raw = ce.get("strikePrice") or pe.get("strikePrice") or 0
+        k = float(strike_raw) / 100.0 if strike_raw else 0.0
+        if k <= 0:
+            continue
+        ce_oi = int(ce.get("openInterest") or 0)
+        pe_oi = int(pe.get("openInterest") or 0)
+        ce_prev_oi = int(ce.get("prevOpenInterest") or 0)
+        pe_prev_oi = int(pe.get("prevOpenInterest") or 0)
+        ce_ltp = round(float(ce.get("ltp") or 0), 2)
+        pe_ltp = round(float(pe.get("ltp") or 0), 2)
+        ce_iv_raw = float(ce.get("impliedVolatility") or 0)
+        pe_iv_raw = float(pe.get("impliedVolatility") or 0)
+        ce_iv = round(ce_iv_raw, 1) if ce_iv_raw > 0 else (_bs_implied_vol(spot, k, t_years, ce_ltp, True) if (t_years > 0 and ce_ltp > 0) else 0.0)
+        pe_iv = round(pe_iv_raw, 1) if pe_iv_raw > 0 else (_bs_implied_vol(spot, k, t_years, pe_ltp, False) if (t_years > 0 and pe_ltp > 0) else 0.0)
+        rows.append({
+            "strike": k,
+            "ceLtp": ce_ltp,
+            "ceChg": round(float(ce.get("dayChange") or 0), 2),
+            "ceIv": ce_iv,
+            "ceOi": ce_oi,
+            "ceChgOi": ce_oi - ce_prev_oi,
+            "peLtp": pe_ltp,
+            "peChg": round(float(pe.get("dayChange") or 0), 2),
+            "peIv": pe_iv,
+            "peOi": pe_oi,
+            "peChgOi": pe_oi - pe_prev_oi,
+        })
+
+    rows.sort(key=lambda r: r["strike"])
+    atm_row = min(rows, key=lambda r: abs(r["strike"] - spot)) if (rows and spot) else (rows[len(rows) // 2] if rows else None)
+    ts_in = live.get("tsInMillis")
+    ts_str = datetime.fromtimestamp(ts_in, tz=IST).strftime("%H:%M:%S") if ts_in else datetime.now(IST).strftime("%H:%M:%S")
+    payload = {
+        "ok": True,
+        "symbol": sym_u,
+        "source": "groww",
+        "cached": False,
+        "spot": round(spot, 2),
+        "dayChange": round(day_chg, 2),
+        "dayChangePct": round(day_chg_pct, 2),
+        "expiry": selected_exp,
+        "expiries": expiries[:10],
+        "atmStrike": atm_row["strike"] if atm_row else 0,
+        "timestamp": ts_str,
+        "rows": rows,
+    }
+    _DRAFT_OC_CACHE[cache_key] = (now_ts, payload)
+    _DRAFT_OC_CACHE[f"{sym_u}:{selected_exp}"] = (now_ts, payload)
+    return payload
+
+
 def fetch_bse_sensex_option_chain(expiry: str = "", force: bool = False) -> dict:
     """Respectful, strictly cached (5 min) BSE SENSEX option-chain reader via Groww public endpoint."""
     global _OC_LAST_FETCH
@@ -1082,6 +1220,24 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json(fetch_nse_option_chain(sym, expiry=exp, force=force))
             return
 
+        if path == "/api/draft/chain":
+            req_sym = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").strip().upper()
+            exp = (qs.get("expiry", [""])[0] or "").strip()
+            force = (qs.get("force", ["0"])[0] == "1")
+            self._send_json(fetch_live_draft_chain(req_sym, expiry=exp, force=force))
+            return
+
+        if path == "/api/draft/state":
+            try:
+                if DRAFT_STATE_PATH.exists():
+                    data = json.loads(DRAFT_STATE_PATH.read_text(encoding="utf-8"))
+                    self._send_json({"ok": True, "state": data})
+                else:
+                    self._send_json({"ok": True, "state": None})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
         if path == "/api/pattern-scanner":
             req_date = (qs.get("date", [""])[0] or "").strip()
             results = []
@@ -1430,6 +1586,19 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         symbols = load_symbols()
+        if parsed.path == "/api/draft/state":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+                state_obj = payload.get("state") if isinstance(payload, dict) and "state" in payload else payload
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                DRAFT_STATE_PATH.write_text(json.dumps(state_obj, indent=2), encoding="utf-8")
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
         if parsed.path == "/api/settings":
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b"{}"
