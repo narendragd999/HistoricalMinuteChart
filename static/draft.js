@@ -1409,6 +1409,63 @@
   let oiHoverIdx = -1;
   let lastOiBiasCat = "neutral";
 
+  // Smart Telegram trade direction alerts (persisted toggle + anti-spam signal change & 5m cooldown)
+  const TG_ALERT_LS = "hnse_draft_tg_alert";
+  let tgAlertOn = false;
+  try { tgAlertOn = localStorage.getItem(TG_ALERT_LS) === "1"; } catch {}
+  const tgLastSignal = new Map(); // sym -> { label, ts }
+
+  function buildTgDirectionMessage(sym, ch, sig) {
+    const allRows = ch?.rows || [];
+    const topCe = allRows.length ? allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]) : null;
+    const topPe = allRows.length ? allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]) : null;
+    const mp = allRows.length ? computeMaxPain(allRows) : "—";
+    const diffStr = sig.diff925 != null ? `${sig.diff925 >= 0 ? "+" : ""}${sig.diff925.toFixed(0)} pts` : "—";
+    const chgPct = ch?.dayChangePct != null ? `${ch.dayChangePct >= 0 ? "+" : ""}${ch.dayChangePct.toFixed(2)}%` : "";
+    const act = sig.cat === "bullish" ? "Check Bullish Spreads" : sig.cat === "bearish" ? "Check Bearish Spreads" : "Wait / Neutral Condor";
+    return [
+      `🎯 <b>TRADE DIRECTION ALERT: ${sym}</b>`,
+      `Signal: <b>${sig.label}</b>`,
+      `Spot: <b>₹${fmtNum(sig.spot, 2)}</b> (${chgPct})`,
+      `09:25 Close: <b>${sig.close925 > 0 ? "₹" + fmtNum(sig.close925, 2) : "—"}</b> (${diffStr})`,
+      `Call OI Chg: <b>${fmtOISigned(sig.totCeChg)}</b> | Put OI Chg: <b>${fmtOISigned(sig.totPeChg)}</b>`,
+      `PCR: <b>${sig.pcrTotal != null ? sig.pcrTotal.toFixed(2) : "—"}</b> | Max Pain: <b>${mp}</b>`,
+      topCe && topPe ? `Res: <b>${topCe.strike}</b> (${fmtOI(topCe.ceOi)}) | Sup: <b>${topPe.strike}</b> (${fmtOI(topPe.peOi)})` : "",
+      `Action: <i>${act}</i> • ${nowStr()} IST`,
+    ].filter(Boolean).join("\n");
+  }
+
+  async function sendTgDirectionAlert(sym, ch, sig, manual = false) {
+    const text = buildTgDirectionMessage(sym, ch, sig);
+    try {
+      const r = await fetch("/api/telegram/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (manual) {
+        if (r.ok && j.ok) showToast(`Telegram alert sent for ${sym}`);
+        else showToast(j.error || "Configure Telegram in Settings first");
+      }
+    } catch {
+      if (manual) showToast("Could not reach Telegram endpoint");
+    }
+  }
+
+  function maybeAutoTgAlert(sym, ch, sig) {
+    if (!tgAlertOn || !sig || !ch?.rows?.length) return;
+    // Alert only on decisive signals (STRONG / AT 9:25 OI breakout), not choppy WAIT
+    if (!/STRONG|AT 9:25 • OI/.test(sig.label)) return;
+    const prev = tgLastSignal.get(sym);
+    const now = Date.now();
+    if (prev && prev.label === sig.label && (now - prev.ts) < 300000) return;
+    if (prev && prev.label === sig.label) return;
+    tgLastSignal.set(sym, { label: sig.label, ts: now });
+    sendTgDirectionAlert(sym, ch, sig, false);
+    showToast(`🔔 TG Alert: ${sym} ${sig.label}`);
+  }
+
   async function fetchOiWindow(sym, exp, mins) {
     if (!mins || mins <= 0) { oiWindowData = null; return; }
     try {
@@ -1510,6 +1567,7 @@
     }
     $("biasSignalText").textContent = sig.label;
     chip.className = `dp-bias-chip ${sig.cls}`;
+    maybeAutoTgAlert(sym, ch, sig);
   }
 
   function computeMaxPain(rows) {
@@ -1807,6 +1865,28 @@
       const catTab = document.querySelector(`#sbCatTabs .sb-cat-tab[data-cat="${lastOiBiasCat}"]`);
       if (catTab) catTab.click();
       switchTab("builder");
+    });
+    const tgBtn = $("oiTgAlertToggleBtn");
+    if (tgBtn) {
+      const syncTgBtn = () => {
+        tgBtn.textContent = tgAlertOn ? "🔔 TG Alert: ON" : "🔔 TG Alert: OFF";
+        tgBtn.classList.toggle("active", tgAlertOn);
+        tgBtn.style.borderColor = tgAlertOn ? "#22c55e" : "";
+        tgBtn.style.color = tgAlertOn ? "#4ade80" : "";
+      };
+      syncTgBtn();
+      tgBtn.addEventListener("click", () => {
+        tgAlertOn = !tgAlertOn;
+        try { localStorage.setItem(TG_ALERT_LS, tgAlertOn ? "1" : "0"); } catch {}
+        syncTgBtn();
+        showToast(tgAlertOn ? "Auto Telegram direction alerts ON" : "Auto Telegram direction alerts OFF");
+      });
+    }
+    $("oiTgSendNowBtn")?.addEventListener("click", () => {
+      const sym = appState.activeSymbol;
+      const ch = getChain(sym, appState.activeExpiry);
+      const sig = computeDirectionSignal(sym, ch);
+      sendTgDirectionAlert(sym, ch, sig, true);
     });
     const oic = $("oiChartCanvas");
     if (oic) {
