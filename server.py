@@ -621,29 +621,77 @@ def fetch_mcx_meta(sym_u: str) -> dict:
     }
 
 
+_MCX_LIVE_CACHE: dict[str, tuple[float, dict]] = {}
+
+
 def fetch_mcx_live(sym_u: str) -> dict:
-    d = fetch_mcx_intraday_chart(sym_u, force=False)
-    if not d.get("ok"):
-        return {"ok": False, "error": d.get("error", "MCX live unavailable")}
-    bars = d.get("bars") or []
-    today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    recent = [
-        {"date": today_str, "time": b["time"], "open": b["o"], "high": b["h"], "low": b["l"], "close": b["c"], "volume": 0}
-        for b in bars[-10:]
-    ]
-    return {
+    """Real-time MCX live quote matching fetch_live_quote() schema exactly.
+    Pulls Groww's live MCX INR price directly (3s cache, no Yahoo 10-min delay) so
+    index.html displays live Price, Change, Change%, and updates the current candle in real time.
+    """
+    sym_u = (sym_u or "CRUDEOIL").strip().upper()
+    if sym_u not in _MCX_OC_CONFIG:
+        return {"ok": False, "error": f"Not an MCX symbol: {sym_u}"}
+    now_ts = time.time()
+    cached = _MCX_LIVE_CACHE.get(sym_u)
+    if cached and (now_ts - cached[0]) < 3.0:
+        return cached[1]
+
+    cfg = _MCX_OC_CONFIG[sym_u]
+    base = _fetch_groww_mcx_page(cfg["base_slug"], timeout=5.5)
+    lp = (base or {}).get("livePriceDetails") or {}
+    if not lp or not lp.get("ltp"):
+        if cached:
+            return cached[1]
+        return {"ok": False, "error": f"{sym_u} live MCX price unavailable"}
+
+    spot = round(float(lp.get("ltp") or 0), 2)
+    prev_c = round(float(lp.get("close") or 0), 2)
+    day_o = round(float(lp.get("open") or spot), 2)
+    day_h = round(float(lp.get("high") or spot), 2)
+    day_l = round(float(lp.get("low") or spot), 2)
+    chg = round(float(lp.get("dayChange") if lp.get("dayChange") is not None else (spot - prev_c)), 2)
+    chg_pct = round((chg / prev_c) * 100.0, 2) if prev_c > 0 else 0.0
+    vol = int(lp.get("volume") or 0)
+
+    now_ist = datetime.now(IST)
+    today_str = now_ist.strftime("%Y-%m-%d")
+    time_str = now_ist.strftime("%H:%M")
+    # Snap current candle bucket to 1m ts
+    ts_str = f"{today_str} {time_str}"
+    is_open = (now_ist.weekday() < 5) and ("09:00" <= time_str <= "23:30")
+
+    live_bar = {
+        "ts": ts_str,
+        "date": today_str,
+        "time": time_str,
+        "open": spot,
+        "high": spot,
+        "low": spot,
+        "close": spot,
+        "volume": 0,
+    }
+    payload = {
         "ok": True,
         "symbol": sym_u,
-        "price": d["spot"],
-        "prevClose": d["prevClose"],
-        "dayChange": d["dayChange"],
-        "dayChangePct": d["dayChangePct"],
-        "date": today_str,
-        "time": d["timestamp"],
-        "marketOpen": True,
         "source": "groww-mcx",
-        "recentBars": recent,
+        "marketOpen": is_open,
+        "ts": ts_str,
+        "date": today_str,
+        "time": time_str,
+        "open": day_o,
+        "high": day_h,
+        "low": day_l,
+        "close": spot,
+        "price": spot,
+        "volume": vol,
+        "prevClose": prev_c if prev_c > 0 else None,
+        "change": chg,
+        "changePct": chg_pct,
+        "recentBars": [live_bar],
     }
+    _MCX_LIVE_CACHE[sym_u] = (now_ts, payload)
+    return payload
 
 
 def _fetch_groww_mcx_page(slug: str, timeout: float = 6.0) -> dict | None:
