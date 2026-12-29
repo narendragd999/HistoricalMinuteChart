@@ -2652,13 +2652,44 @@
     }
   }
 
+  let dcTvMode = false;
+  let dcTvBound = false;
+
   function loadDraftChart(force = false) {
     const frame = $("draftChartFrame");
     const mcxWrap = $("mcxChartWrap");
+    const tvBtn = $("dcTvToggleBtn");
     if (!frame) return;
     if (mcxWrap) mcxWrap.style.display = "none";
     frame.style.display = "";
     const sym = appState.activeSymbol || "NIFTY";
+    const isMcx = sym === "CRUDEOIL" || sym === "CRUDEOILM";
+
+    if (!dcTvBound && tvBtn) {
+      dcTvBound = true;
+      tvBtn.addEventListener("click", () => {
+        dcTvMode = !dcTvMode;
+        loadDraftChart(true);
+      });
+    }
+    if (tvBtn) {
+      tvBtn.style.display = isMcx ? "" : "none";
+      tvBtn.classList.toggle("active", isMcx && dcTvMode);
+      tvBtn.textContent = dcTvMode ? "← Our Chart (OI/Replay)" : "📊 TradingView MCX";
+    }
+
+    if (isMcx && dcTvMode) {
+      const tvSym = sym === "CRUDEOILM" ? "MCX:CRUDEOILM1!" : "MCX:CRUDEOIL1!";
+      const embedUrl = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(tvSym)}&interval=5&theme=dark&style=1&timezone=Asia%2FKolkata&withdateranges=1&hide_side_toolbar=0&allow_symbol_change=1`;
+      const fullUrl = `https://in.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym)}`;
+      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • TradingView ${tvSym} (Exact MCX Candles)`;
+      if ($("dcOpenFullLink")) $("dcOpenFullLink").href = fullUrl;
+      if (!force && dcLoadedSym === `TV:${sym}` && frame.getAttribute("src")) return;
+      dcLoadedSym = `TV:${sym}`;
+      frame.src = embedUrl;
+      return;
+    }
+
     const url = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m`;
     if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Full Interactive Chart`;
     if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
