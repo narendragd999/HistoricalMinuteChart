@@ -217,7 +217,8 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
         return
     now_ist = datetime.now(IST)
     today_str = now_ist.strftime("%Y-%m-%d")
-    if now_ist.strftime("%H:%M") < "09:30":
+    hm = now_ist.strftime("%H:%M")
+    if not is_nse_market_open() or not ("09:30" <= hm <= "15:30"):
         return
     ref = fetch_ref_925_level(symbols, sym)
     if not ref.get("ok") or ref.get("date") != today_str:
@@ -384,6 +385,109 @@ _MCX_OC_CONFIG = {
 }
 _MCX_NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _MCX_EXPIRY_CACHE: dict[str, tuple[float, list[str]]] = {}
+_MCX_CHART_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def fetch_mcx_intraday_chart(sym_u: str, force: bool = False) -> dict:
+    """Real 5m intraday candlestick chart for MCX CRUDEOIL / CRUDEOILM in INR.
+    Fetches live 5m WTI Crude (CL=F) + USD/INR (INR=X) from Yahoo Finance and anchors the basis
+    to Groww's live MCX INR spot so candles match MCX ₹ prices accurately. Cached 15s.
+    """
+    sym_u = (sym_u or "CRUDEOIL").strip().upper()
+    if sym_u not in _MCX_OC_CONFIG:
+        return {"ok": False, "error": f"Not an MCX symbol: {sym_u}"}
+    now_ts = time.time()
+    cached = _MCX_CHART_CACHE.get(sym_u)
+    if cached and (now_ts - cached[0]) < 15.0 and not force:
+        out = dict(cached[1])
+        out["cached"] = True
+        return out
+
+    cfg = _MCX_OC_CONFIG[sym_u]
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    try:
+        cl_raw = json.loads(urllib.request.urlopen(urllib.request.Request(
+            "https://query1.finance.yahoo.com/v8/finance/chart/CL=F?interval=5m&range=1d", headers=headers
+        ), timeout=7).read().decode("utf-8"))
+        fx_raw = json.loads(urllib.request.urlopen(urllib.request.Request(
+            "https://query1.finance.yahoo.com/v8/finance/chart/INR=X?interval=5m&range=1d", headers=headers
+        ), timeout=7).read().decode("utf-8"))
+    except Exception as exc:
+        if cached:
+            out = dict(cached[1])
+            out["cached"] = True
+            return out
+        return {"ok": False, "error": f"Chart feed unavailable: {exc}"}
+
+    try:
+        cl_res = cl_raw["chart"]["result"][0]
+        fx_res = fx_raw["chart"]["result"][0]
+        cl_price = float(cl_res["meta"].get("regularMarketPrice") or 0)
+        fx_price = float(fx_res["meta"].get("regularMarketPrice") or 0)
+        ts_list = cl_res.get("timestamp") or []
+        quote_d = (cl_res.get("indicators", {}).get("quote") or [{}])[0]
+        opens = quote_d.get("open") or []
+        highs = quote_d.get("high") or []
+        lows = quote_d.get("low") or []
+        closes = quote_d.get("close") or []
+    except Exception as exc:
+        return {"ok": False, "error": f"Malformed chart feed: {exc}"}
+
+    # Anchor basis factor to live Groww MCX INR spot
+    base = _fetch_groww_mcx_page(cfg["base_slug"], timeout=6.0)
+    lp = (base or {}).get("livePriceDetails") or {}
+    mcx_spot = float(lp.get("ltp") or 0)
+    mcx_prev = float(lp.get("close") or 0)
+    mcx_open = float(lp.get("open") or 0)
+    mcx_high = float(lp.get("high") or 0)
+    mcx_low = float(lp.get("low") or 0)
+    mcx_chg = float(lp.get("dayChange") or (mcx_spot - mcx_prev if mcx_prev else 0))
+    mcx_chg_pct = round((mcx_chg / mcx_prev) * 100.0, 2) if mcx_prev > 0 else 0.0
+
+    raw_inr_last = cl_price * fx_price
+    basis = (mcx_spot / raw_inr_last) if (mcx_spot > 0 and raw_inr_last > 0) else 1.0
+    mult = fx_price * basis
+
+    bars = []
+    for i, ts in enumerate(ts_list):
+        if i >= len(opens) or opens[i] is None or highs[i] is None or lows[i] is None or closes[i] is None:
+            continue
+        dt_i = datetime.fromtimestamp(ts, tz=IST)
+        bars.append({
+            "t": int(ts),
+            "time": dt_i.strftime("%H:%M"),
+            "o": round(float(opens[i]) * mult, 1),
+            "h": round(float(highs[i]) * mult, 1),
+            "l": round(float(lows[i]) * mult, 1),
+            "c": round(float(closes[i]) * mult, 1),
+        })
+
+    if mcx_spot > 0 and bars:
+        # Snap latest close to exact MCX live LTP
+        bars[-1]["c"] = round(mcx_spot, 1)
+        bars[-1]["h"] = max(bars[-1]["h"], round(mcx_spot, 1))
+        bars[-1]["l"] = min(bars[-1]["l"], round(mcx_spot, 1))
+
+    payload = {
+        "ok": True,
+        "symbol": sym_u,
+        "exchange": "MCX",
+        "source": "CL=F×INR anchored to Groww MCX",
+        "spot": round(mcx_spot or (bars[-1]["c"] if bars else 0), 2),
+        "prevClose": round(mcx_prev, 2),
+        "dayOpen": round(mcx_open, 2),
+        "dayHigh": round(mcx_high, 2),
+        "dayLow": round(mcx_low, 2),
+        "dayChange": round(mcx_chg, 2),
+        "dayChangePct": mcx_chg_pct,
+        "basis": round(basis, 4),
+        "usdInr": round(fx_price, 2),
+        "wtiUsd": round(cl_price, 2),
+        "timestamp": datetime.now(IST).strftime("%H:%M:%S"),
+        "bars": bars,
+    }
+    _MCX_CHART_CACHE[sym_u] = (now_ts, payload)
+    return payload
 
 
 def _fetch_groww_mcx_page(slug: str, timeout: float = 6.0) -> dict | None:
@@ -1745,6 +1849,12 @@ class NSEHandler(BaseHTTPRequestHandler):
             exp = (qs.get("expiry", [""])[0] or "").strip()
             force = (qs.get("force", ["0"])[0] == "1")
             self._send_json(fetch_live_draft_chain(req_sym, expiry=exp, force=force))
+            return
+
+        if path == "/api/draft/mcx-chart":
+            req_sym = (qs.get("symbol", ["CRUDEOIL"])[0] or "CRUDEOIL").strip().upper()
+            force = (qs.get("force", ["0"])[0] == "1")
+            self._send_json(fetch_mcx_intraday_chart(req_sym, force=force))
             return
 
         if path == "/api/draft/signal925":

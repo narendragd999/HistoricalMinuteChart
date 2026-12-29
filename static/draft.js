@@ -1592,8 +1592,18 @@
     }
   }
 
+  function isInMarketHours(sym) {
+    const now = new Date();
+    const dayStr = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", weekday: "short" }).format(now);
+    if (dayStr === "Sat" || dayStr === "Sun") return false;
+    const hm = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(now);
+    if (sym === "CRUDEOIL" || sym === "CRUDEOILM") return hm >= "09:00" && hm <= "23:30";
+    return hm >= "09:15" && hm <= "15:30";
+  }
+
   function maybeAutoTgAlert(sym, ch, sig) {
     if (!tgAlertOn || !sig || !ch?.rows?.length || !(sig.spot > 0)) return;
+    if (!isInMarketHours(sym)) return;
     const sr = computeSmartSRLevels(ch, getActionableOiRows(ch, 10));
     const srTol = sig.spot * 0.0015; // ±0.15% around active/broken OI wall
 
@@ -2248,10 +2258,214 @@
   }
 
   let dcLoadedSym = "";
+  let mcxChartData = null;
+  let mcxChartHoverIdx = -1;
+  let mcxChartBound = false;
+
+  function drawMcxChart() {
+    const canvas = $("mcxChartCanvas");
+    const info = $("mcxChartInfo");
+    if (!canvas || !mcxChartData?.bars?.length) return;
+    const d = mcxChartData;
+    const bars = d.bars;
+    const rect = canvas.getBoundingClientRect();
+    const W = Math.max(320, Math.round(rect.width));
+    const H = Math.max(360, Math.round(rect.height || 480));
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, 0, W, H);
+
+    // Pull live OI S/R overlays from current MCX option chain
+    const ch = getChain(d.symbol, appState.activeExpiry);
+    const sr = ch?.rows?.length ? computeSmartSRLevels(ch, getActionableOiRows(ch, 10)) : {};
+    const levels = [];
+    if (d.prevClose > 0) levels.push({ p: d.prevClose, lbl: `Prev Close ₹${d.prevClose.toFixed(0)}`, col: "#64748b", dash: [4, 4] });
+    if (sr.activeRes?.strike > 0) levels.push({ p: Number(sr.activeRes.strike), lbl: `CE Res ${sr.activeRes.strike}`, col: "#ef4444", dash: [6, 4] });
+    if (sr.activeSup?.strike > 0) levels.push({ p: Number(sr.activeSup.strike), lbl: `PE Sup ${sr.activeSup.strike}`, col: "#22c55e", dash: [6, 4] });
+    if (sr.maxPain > 0) levels.push({ p: Number(sr.maxPain), lbl: `Max Pain ${sr.maxPain}`, col: "#a855f7", dash: [3, 4] });
+
+    const padL = 14, padR = 78, padT = 22, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    let lo = Math.min(...bars.map((b) => b.l));
+    let hi = Math.max(...bars.map((b) => b.h));
+    if (d.spot > 0) { lo = Math.min(lo, d.spot); hi = Math.max(hi, d.spot); }
+    for (const lv of levels) {
+      if (lv.p >= lo * 0.985 && lv.p <= hi * 1.015) {
+        lo = Math.min(lo, lv.p);
+        hi = Math.max(hi, lv.p);
+      }
+    }
+    const span = Math.max(10, hi - lo);
+    lo -= span * 0.08;
+    hi += span * 0.08;
+    const yOf = (p) => padT + plotH * (1 - (p - lo) / (hi - lo));
+
+    // Horizontal grid
+    ctx.strokeStyle = "rgba(148,163,184,0.12)";
+    ctx.lineWidth = 1;
+    ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
+    ctx.fillStyle = "#94a3b8";
+    ctx.textAlign = "left";
+    for (let i = 0; i <= 5; i++) {
+      const p = lo + ((hi - lo) * i) / 5;
+      const y = yOf(p);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.fillText(`₹${p.toFixed(0)}`, W - padR + 6, y + 4);
+    }
+
+    // OI S/R + Prev Close reference lines
+    for (const lv of levels) {
+      const y = yOf(lv.p);
+      if (y < padT || y > H - padB) continue;
+      ctx.save();
+      ctx.strokeStyle = lv.col;
+      ctx.setLineDash(lv.dash);
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const tw = ctx.measureText(lv.lbl).width + 10;
+      ctx.fillStyle = lv.col;
+      ctx.fillRect(padL + 6, y - 9, tw, 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.fillText(lv.lbl, padL + 11, y + 3);
+      ctx.restore();
+    }
+
+    // Candles
+    const step = plotW / Math.max(1, bars.length);
+    const bodyW = Math.max(2, Math.min(10, step * 0.68));
+    bars.forEach((b, i) => {
+      const x = padL + i * step + step * 0.5;
+      const up = b.c >= b.o;
+      const col = up ? "#22c55e" : "#ef4444";
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, yOf(b.h));
+      ctx.lineTo(x, yOf(b.l));
+      ctx.stroke();
+      const yO = yOf(b.o), yC = yOf(b.c);
+      const top = Math.min(yO, yC);
+      const bh = Math.max(1.5, Math.abs(yC - yO));
+      ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
+    });
+
+    // X-axis time labels
+    ctx.fillStyle = "#64748b";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    const tickEvery = Math.max(1, Math.round(bars.length / 8));
+    for (let i = 0; i < bars.length; i += tickEvery) {
+      const x = padL + i * step + step * 0.5;
+      ctx.fillText(bars[i].time, x, H - 8);
+    }
+
+    // Live spot pill on right axis
+    if (d.spot > 0) {
+      const yS = yOf(d.spot);
+      ctx.fillStyle = "#3b82f6";
+      ctx.fillRect(W - padR + 2, yS - 9, padR - 4, 18);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 11px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText(`₹${d.spot.toFixed(0)}`, W - padR + 6, yS + 4);
+    }
+
+    // Hover crosshair
+    if (mcxChartHoverIdx >= 0 && mcxChartHoverIdx < bars.length) {
+      const b = bars[mcxChartHoverIdx];
+      const x = padL + mcxChartHoverIdx * step + step * 0.5;
+      ctx.save();
+      ctx.strokeStyle = "rgba(226,232,240,0.45)";
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, H - padB);
+      ctx.stroke();
+      ctx.restore();
+      if (info) {
+        const up = b.c >= b.o;
+        info.innerHTML = `<strong>${escapeHtml(d.symbol)} • 5m</strong> <span>${escapeHtml(b.time)} IST</span> ` +
+          `<span>O:<b>₹${b.o.toFixed(1)}</b> H:<b style="color:#4ade80">₹${b.h.toFixed(1)}</b> L:<b style="color:#f87171">₹${b.l.toFixed(1)}</b> C:<b style="color:${up ? "#4ade80" : "#f87171"}">₹${b.c.toFixed(1)}</b></span> ` +
+          `<span style="margin-left:auto;color:#94a3b8;font-size:11px;">WTI $${d.wtiUsd} × USD/INR ₹${d.usdInr} (anchored to MCX ₹${d.spot})</span>`;
+      }
+    } else if (info) {
+      const chgCol = d.dayChange >= 0 ? "#4ade80" : "#f87171";
+      const sgn = d.dayChange >= 0 ? "+" : "";
+      info.innerHTML = `<strong>${escapeHtml(d.symbol)} • MCX Live 5m (INR)</strong> ` +
+        `<strong style="color:${chgCol}">₹${Number(d.spot).toFixed(1)} (${sgn}${Number(d.dayChange).toFixed(1)}, ${sgn}${Number(d.dayChangePct).toFixed(2)}%)</strong> ` +
+        `<span>Day H:₹${Number(d.dayHigh).toFixed(0)} L:₹${Number(d.dayLow).toFixed(0)} Prev:₹${Number(d.prevClose).toFixed(0)}</span> ` +
+        `<span style="margin-left:auto;color:#94a3b8;font-size:11px;">WTI $${d.wtiUsd} × USD/INR ₹${d.usdInr} • Updated ${d.timestamp}</span>`;
+    }
+
+    if (!mcxChartBound) {
+      mcxChartBound = true;
+      canvas.addEventListener("mousemove", (e) => {
+        if (!mcxChartData?.bars?.length) return;
+        const r = canvas.getBoundingClientRect();
+        const relX = e.clientX - r.left - 14;
+        const idx = Math.floor((relX / Math.max(1, r.width - 92)) * mcxChartData.bars.length);
+        mcxChartHoverIdx = idx >= 0 && idx < mcxChartData.bars.length ? idx : -1;
+        drawMcxChart();
+      });
+      canvas.addEventListener("mouseleave", () => {
+        mcxChartHoverIdx = -1;
+        drawMcxChart();
+      });
+    }
+  }
+
+  async function loadMcxChart(sym, force = false) {
+    const info = $("mcxChartInfo");
+    if (info && !mcxChartData) info.textContent = `Loading live ${sym} MCX 5m chart...`;
+    try {
+      const r = await fetch(`/api/draft/mcx-chart?symbol=${encodeURIComponent(sym)}${force ? "&force=1" : ""}`);
+      const d = await r.json();
+      if (d?.ok && d.bars?.length) {
+        mcxChartData = d;
+        drawMcxChart();
+      } else if (info) {
+        info.textContent = d?.error || `Could not load ${sym} chart`;
+      }
+    } catch {
+      if (info) info.textContent = `Chart feed temporarily unavailable for ${sym}`;
+    }
+  }
+
   function loadDraftChart(force = false) {
     const frame = $("draftChartFrame");
+    const mcxWrap = $("mcxChartWrap");
     if (!frame) return;
     const sym = appState.activeSymbol || "NIFTY";
+    const isMcx = sym === "CRUDEOIL" || sym === "CRUDEOILM";
+    if (isMcx) {
+      frame.style.display = "none";
+      if (mcxWrap) mcxWrap.style.display = "flex";
+      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live MCX INR 5m Chart (with OI S/R & Max Pain)`;
+      const growwUrl = sym === "CRUDEOILM" ? "https://groww.in/commodities/mcx_crudeoilm" : "https://groww.in/commodities/mcx_crudeoil";
+      if ($("dcOpenFullLink")) $("dcOpenFullLink").href = growwUrl;
+      dcLoadedSym = sym;
+      loadMcxChart(sym, force);
+      return;
+    }
+    if (mcxWrap) mcxWrap.style.display = "none";
+    frame.style.display = "";
     const url = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m`;
     if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Full Interactive Chart`;
     if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
