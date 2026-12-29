@@ -224,6 +224,54 @@ def fetch_live_draft_chain(sym: str, expiry: str = "", force: bool = False) -> d
     return payload
 
 
+_REF925_CACHE: dict[str, tuple[str, float, str]] = {}
+
+
+def fetch_ref_925_level(symbols: dict[str, dict], sym: str) -> dict:
+    """Return today's (or latest session's) 09:25 5m candle close as a major directional reference level."""
+    sym_u = (sym or "NIFTY").strip().upper()
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
+    cached = _REF925_CACHE.get(sym_u)
+    if cached and cached[0] == today_str:
+        return {"ok": True, "symbol": sym_u, "date": cached[0], "close925": cached[1], "source": cached[2]}
+
+    # 1. Try today's live intraday bars first
+    try:
+        live = fetch_live_quote(sym_u)
+        if live.get("ok") and live.get("date") == today_str:
+            bars = live.get("recentBars") or []
+            # Find 09:25..09:29 1m bars -> close of 09:29 (or last available >=09:25 & <=09:29)
+            cands = [b for b in bars if b.get("date") == today_str and "09:25" <= (b.get("time") or "") <= "09:29"]
+            if cands:
+                val = round(float(cands[-1]["close"]), 2)
+                _REF925_CACHE[sym_u] = (today_str, val, "live")
+                return {"ok": True, "symbol": sym_u, "date": today_str, "close925": val, "source": "live"}
+            exact = [b for b in bars if b.get("date") == today_str and (b.get("time") or "") == "09:25"]
+            if exact:
+                val = round(float(exact[-1]["close"]), 2)
+                _REF925_CACHE[sym_u] = (today_str, val, "live")
+                return {"ok": True, "symbol": sym_u, "date": today_str, "close925": val, "source": "live"}
+    except Exception:
+        pass
+
+    # 2. Fallback to SQLite candles_5m latest 09:25 candle
+    if sym_u in symbols:
+        conn = None
+        try:
+            conn = get_conn(symbols, sym_u)
+            row = conn.execute(
+                "SELECT date, close FROM candles_5m WHERE time = '09:25' ORDER BY date DESC LIMIT 1"
+            ).fetchone()
+            if row and row[1] is not None:
+                return {"ok": True, "symbol": sym_u, "date": row[0], "close925": round(float(row[1]), 2), "source": "db"}
+        except Exception:
+            pass
+        finally:
+            if conn:
+                conn.close()
+    return {"ok": False, "symbol": sym_u, "error": "09:25 candle not available yet"}
+
+
 def fetch_bse_sensex_option_chain(expiry: str = "", force: bool = False) -> dict:
     """Respectful, strictly cached (5 min) BSE SENSEX option-chain reader via Groww public endpoint."""
     global _OC_LAST_FETCH
@@ -1225,6 +1273,11 @@ class NSEHandler(BaseHTTPRequestHandler):
             exp = (qs.get("expiry", [""])[0] or "").strip()
             force = (qs.get("force", ["0"])[0] == "1")
             self._send_json(fetch_live_draft_chain(req_sym, expiry=exp, force=force))
+            return
+
+        if path == "/api/draft/ref925":
+            req_sym = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").strip().upper()
+            self._send_json(fetch_ref_925_level(symbols, req_sym))
             return
 
         if path == "/api/draft/state":

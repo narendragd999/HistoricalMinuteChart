@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=11" />
+  <link rel="stylesheet" href="draft.css?v=12" />
 </head>
 <body>
   <div class="dp-shell">
@@ -133,6 +133,11 @@
               <span id="spotChgLabel" class="dp-chg">—</span>
             </div>
             <select id="expirySelect" class="dp-select" title="Active expiry date"></select>
+            <div class="dp-bias-chip" id="liveBiasChip" title="Combined Direction Signal: Spot vs 09:25 Candle Close + Live OI Change">
+              <span id="bias925Text">09:25: —</span>
+              <span class="dp-bias-sep">|</span>
+              <strong id="biasSignalText">—</strong>
+            </div>
           </div>
           <div class="dp-mb-stats">
             <div class="dp-stat"><span>Breakeven</span><strong id="statBE">—</strong></div>
@@ -151,6 +156,7 @@
           <button class="dp-tab active" data-tab="positions">Net Positions</button>
           <button class="dp-tab" data-tab="builder">🛠 Strategy Builder</button>
           <button class="dp-tab" data-tab="chain">Option Chain (1-Click)</button>
+          <button class="dp-tab" data-tab="oi">📊 OI Analysis</button>
           <button class="dp-tab" data-tab="payoff">Payoff Chart</button>
           <button class="dp-tab" data-tab="chart">📈 Live Chart</button>
           <button class="dp-tab" data-tab="orderbook">Orderbook <span class="dp-badge" id="obCount">0</span></button>
@@ -368,6 +374,51 @@
           </div>
         </section>
 
+        <!-- Tab: Smart Open Interest (OI Change + 09:25 Level Direction Compass) -->
+        <section class="dp-card dp-tab-pane" id="tab-oi">
+          <div class="oi-header-bar">
+            <div class="oi-mode-grp">
+              <button type="button" class="dp-nav-btn sm oi-mode-btn active" data-mode="chg">OI Change</button>
+              <button type="button" class="dp-nav-btn sm oi-mode-btn" data-mode="total">Total Open Interest</button>
+              <select id="oiRangeSel" class="dp-select sm" title="Strikes above and below ATM">
+                <option value="5">ATM ±5</option>
+                <option value="10" selected>ATM ±10</option>
+                <option value="15">ATM ±15</option>
+                <option value="20">ATM ±20</option>
+                <option value="999">Show All</option>
+              </select>
+            </div>
+            <div class="oi-signal-wrap">
+              <div class="oi-dir-banner" id="oiDirBanner">Loading direction signal…</div>
+              <button type="button" class="dp-btn primary sm" id="oiActionBtn">Open Builder</button>
+            </div>
+          </div>
+
+          <div class="oi-kpis">
+            <div class="sb-kpi"><span>Call OI Chg</span><strong id="oiCallChg">—</strong></div>
+            <div class="sb-kpi"><span>Put OI Chg</span><strong id="oiPutChg">—</strong></div>
+            <div class="sb-kpi"><span>PCR (OI)</span><strong id="oiPcrTotal">—</strong></div>
+            <div class="sb-kpi"><span>PCR (Chg)</span><strong id="oiPcrChg">—</strong></div>
+            <div class="sb-kpi"><span>Max Pain</span><strong id="oiMaxPain">—</strong></div>
+            <div class="sb-kpi"><span>Top Resistance (CE)</span><strong id="oiTopCe" class="down">—</strong></div>
+            <div class="sb-kpi"><span>Top Support (PE)</span><strong id="oiTopPe" class="up">—</strong></div>
+            <div class="sb-kpi"><span>09:25 Close Level</span><strong id="oi925Kpi">—</strong></div>
+          </div>
+
+          <div class="oi-legend-bar">
+            <span><i class="oi-sw pe"></i> Put OI (Support / Bullish)</span>
+            <span><i class="oi-sw pe-hol"></i> Put OI Decrease (Unwinding)</span>
+            <span><i class="oi-sw ce"></i> Call OI (Resistance / Bearish)</span>
+            <span><i class="oi-sw ce-hol"></i> Call OI Decrease (Covering)</span>
+            <span><i class="oi-sw spot"></i> Live Spot</span>
+          </div>
+
+          <div class="oi-canvas-wrap">
+            <canvas id="oiChartCanvas"></canvas>
+            <div class="oi-tooltip" id="oiTooltip" hidden></div>
+          </div>
+        </section>
+
         <!-- Tab: Payoff Chart (Active Draft Strategy) -->
         <section class="dp-card dp-tab-pane" id="tab-payoff">
           <div class="dp-payoff-head">
@@ -519,6 +570,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=10"></script>
+  <script src="draft.js?v=11"></script>
 </body>
 </html>

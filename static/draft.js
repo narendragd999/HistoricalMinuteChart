@@ -260,6 +260,7 @@
     document.querySelector(".dp-main")?.classList.toggle("chart-mode", tabName === "chart");
     if (tabName === "payoff") requestAnimationFrame(renderPayoffChart);
     if (tabName === "builder") requestAnimationFrame(renderBuilder);
+    if (tabName === "oi") { fetchRef925(appState.activeSymbol); requestAnimationFrame(renderOiAnalysis); }
     if (tabName === "chart") {
       loadDraftChart();
       requestAnimationFrame(() => {
@@ -852,6 +853,8 @@
     if ($("tab-payoff").classList.contains("active")) renderPayoffChart();
     if ($("tab-builder").classList.contains("active")) renderBuilderAnalytics();
     if ($("tab-chart")?.classList.contains("active")) renderDraftChart();
+    if ($("tab-oi")?.classList.contains("active")) renderOiAnalysis();
+    updateBiasChip();
     if (activeStrikeModal && !$("strikeChartModal")?.hidden) renderStrikeChart();
   }
 
@@ -1034,6 +1037,7 @@
         saveState();
         // Update UI immediately (0ms feedback) — never wait for background pollInFlight
         renderAll();
+        fetchRef925(nextSym);
         if ($("tab-chart")?.classList.contains("active")) loadDraftChart(true);
         fetchChain(nextSym, "", false).then((ch) => {
           if (appState.activeSymbol !== nextSym || !ch) return;
@@ -1394,6 +1398,285 @@
     $("scHoverInfo").textContent = `${hp.ts} • Option Price: ₹${fmtNum(hp.ltp, 2)} • ${ticks.length} live tick(s) recorded`;
   }
 
+  // ---------- Smart OI Analysis & 09:25 Direction Compass ----------
+  const ref925Cache = new Map();
+  let oiMode = "chg"; // "chg" | "total"
+  let oiHoverIdx = -1;
+  let lastOiBiasCat = "neutral";
+
+  const fmtOI = (v) => {
+    const abs = Math.abs(Number(v || 0));
+    const sgn = v < 0 ? "-" : "";
+    if (abs >= 1e7) return `${sgn}${(abs / 1e7).toFixed(2)}Cr`;
+    if (abs >= 1e5) return `${sgn}${(abs / 1e5).toFixed(2)}L`;
+    if (abs >= 1e3) return `${sgn}${(abs / 1e3).toFixed(1)}k`;
+    return `${sgn}${Math.round(abs)}`;
+  };
+  const fmtOISigned = (v) => `${v > 0 ? "+" : ""}${fmtOI(v)}`;
+
+  async function fetchRef925(sym) {
+    if (!sym) return;
+    if (ref925Cache.has(sym)) { updateBiasChip(); return; }
+    try {
+      const r = await fetch(`/api/draft/ref925?symbol=${encodeURIComponent(sym)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.ok && d.close925 > 0) {
+        ref925Cache.set(sym, d);
+        updateBiasChip();
+        if ($("tab-oi")?.classList.contains("active")) renderOiAnalysis();
+      }
+    } catch {}
+  }
+
+  function computeDirectionSignal(sym, ch) {
+    const spot = ch?.spot || 0;
+    const ref = ref925Cache.get(sym);
+    const close925 = ref?.close925 || 0;
+    const diff925 = (spot > 0 && close925 > 0) ? spot - close925 : null;
+    const pct925 = (diff925 != null && close925 > 0) ? (diff925 / close925) * 100 : null;
+    const bias925 = diff925 == null ? 0 : (diff925 >= 0 ? 1 : -1);
+
+    let totCe = 0, totPe = 0, totCeChg = 0, totPeChg = 0;
+    for (const r of (ch?.rows || [])) {
+      totCe += Number(r.ceOi || 0);
+      totPe += Number(r.peOi || 0);
+      totCeChg += Number(r.ceChgOi || 0);
+      totPeChg += Number(r.peChgOi || 0);
+    }
+    const pcrTotal = totCe > 0 ? totPe / totCe : null;
+    const pcrChg = totCeChg > 0 ? totPeChg / totCeChg : null;
+    const oiDiff = totPeChg - totCeChg;
+    const biasOi = Math.abs(oiDiff) < 1e4 ? 0 : (oiDiff > 0 ? 1 : -1);
+
+    let label = "◆ NEUTRAL";
+    let cls = "mix";
+    let cat = "neutral";
+    if (bias925 === 1 && biasOi === 1) { label = "▲▲ STRONG BULLISH"; cls = "bull"; cat = "bullish"; }
+    else if (bias925 === -1 && biasOi === -1) { label = "▼▼ STRONG BEARISH"; cls = "bear"; cat = "bearish"; }
+    else if (bias925 === 1 && biasOi === 0) { label = "▲ BULLISH (Above 9:25)"; cls = "bull"; cat = "bullish"; }
+    else if (bias925 === -1 && biasOi === 0) { label = "▼ BEARISH (Below 9:25)"; cls = "bear"; cat = "bearish"; }
+    else if (biasOi === 1) { label = "▲ MILD BULLISH (Put OI)"; cls = "mix"; cat = "bullish"; }
+    else if (biasOi === -1) { label = "▼ MILD BEARISH (Call OI)"; cls = "mix"; cat = "bearish"; }
+
+    return { spot, close925, diff925, pct925, totCe, totPe, totCeChg, totPeChg, pcrTotal, pcrChg, label, cls, cat };
+  }
+
+  function updateBiasChip() {
+    const chip = $("liveBiasChip");
+    if (!chip) return;
+    const sym = appState.activeSymbol;
+    const ch = getChain(sym, appState.activeExpiry);
+    const sig = computeDirectionSignal(sym, ch);
+    lastOiBiasCat = sig.cat;
+    if (sig.close925 > 0) {
+      const sign = sig.diff925 >= 0 ? "+" : "";
+      $("bias925Text").textContent = `9:25 ${Math.round(sig.close925)} (${sign}${sig.diff925.toFixed(0)})`;
+    } else {
+      $("bias925Text").textContent = "9:25: —";
+    }
+    $("biasSignalText").textContent = sig.label;
+    chip.className = `dp-bias-chip ${sig.cls}`;
+  }
+
+  function computeMaxPain(rows) {
+    if (!rows.length) return 0;
+    let bestK = rows[0].strike, bestLoss = Infinity;
+    for (const cand of rows) {
+      const k = cand.strike;
+      let loss = 0;
+      for (const r of rows) {
+        if (k > r.strike) loss += (k - r.strike) * (r.ceOi || 0);
+        if (k < r.strike) loss += (r.strike - k) * (r.peOi || 0);
+      }
+      if (loss < bestLoss) { bestLoss = loss; bestK = k; }
+    }
+    return bestK;
+  }
+
+  function renderOiAnalysis() {
+    const sym = appState.activeSymbol;
+    const ch = getChain(sym, appState.activeExpiry);
+    const sig = computeDirectionSignal(sym, ch);
+    lastOiBiasCat = sig.cat;
+
+    const banner = $("oiDirBanner");
+    if (banner) {
+      banner.textContent = sig.label;
+      banner.className = `oi-dir-banner ${sig.cls}`;
+    }
+    const actBtn = $("oiActionBtn");
+    if (actBtn) {
+      actBtn.textContent = sig.cat === "bullish" ? "▲ Open Bullish Presets" : sig.cat === "bearish" ? "▼ Open Bearish Presets" : "◆ Open Neutral Presets";
+    }
+
+    $("oiCallChg").textContent = fmtOISigned(sig.totCeChg);
+    $("oiCallChg").className = sig.totCeChg >= 0 ? "down" : "up";
+    $("oiPutChg").textContent = fmtOISigned(sig.totPeChg);
+    $("oiPutChg").className = sig.totPeChg >= 0 ? "up" : "down";
+    $("oiPcrTotal").textContent = sig.pcrTotal != null ? sig.pcrTotal.toFixed(2) : "—";
+    $("oiPcrChg").textContent = sig.pcrChg != null ? sig.pcrChg.toFixed(2) : "—";
+    if (sig.close925 > 0) {
+      const sign = sig.diff925 >= 0 ? "+" : "";
+      $("oi925Kpi").textContent = `${fmtNum(sig.close925, 1)} (${sign}${sig.diff925.toFixed(0)})`;
+      $("oi925Kpi").className = sig.diff925 >= 0 ? "up" : "down";
+    } else {
+      $("oi925Kpi").textContent = "—";
+      $("oi925Kpi").className = "";
+    }
+
+    const allRows = ch?.rows || [];
+    if (!allRows.length) {
+      $("oiMaxPain").textContent = "—";
+      $("oiTopCe").textContent = "—";
+      $("oiTopPe").textContent = "—";
+      return;
+    }
+    const topCe = allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]);
+    const topPe = allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]);
+    $("oiTopCe").textContent = `${topCe.strike} (${fmtOI(topCe.ceOi)})`;
+    $("oiTopPe").textContent = `${topPe.strike} (${fmtOI(topPe.peOi)})`;
+    $("oiMaxPain").textContent = `${computeMaxPain(allRows)}`;
+
+    const rangeN = Number($("oiRangeSel")?.value || 10);
+    const atmIdx = allRows.findIndex((r) => Number(r.strike) === Number(ch.atmStrike));
+    const center = atmIdx >= 0 ? atmIdx : Math.floor(allRows.length / 2);
+    const rows = rangeN >= 999 ? allRows : allRows.slice(Math.max(0, center - rangeN), Math.min(allRows.length, center + rangeN + 1));
+
+    const canvas = $("oiChartCanvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 60 || rect.height < 60) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.clearRect(0, 0, W, H);
+
+    const pad = { l: 58, r: 16, t: 26, b: 40 };
+    const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
+    let maxVal = 1;
+    for (const r of rows) {
+      const peV = oiMode === "chg" ? Math.abs(r.peChgOi || 0) : (r.peOi || 0);
+      const ceV = oiMode === "chg" ? Math.abs(r.ceChgOi || 0) : (r.ceOi || 0);
+      if (peV > maxVal) maxVal = peV;
+      if (ceV > maxVal) maxVal = ceV;
+    }
+    maxVal *= 1.12;
+    const yOf = (v) => pad.t + pH - (v / maxVal) * pH;
+    const slotW = pW / Math.max(1, rows.length);
+    const bw = Math.max(3, Math.min(18, slotW * 0.36));
+
+    // Horizontal grid
+    ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= 4; i++) {
+      const val = (maxVal * i) / 4;
+      const y = Math.round(yOf(val)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillStyle = isLight ? "#64748b" : "#8b9bb4";
+      ctx.fillText(fmtOI(val), pad.l - 6, y);
+    }
+
+    // Bars (Put = green left, Call = red right; hollow outline if decreased/unwound!)
+    rows.forEach((r, idx) => {
+      const cx = pad.l + idx * slotW + slotW / 2;
+      const peRaw = oiMode === "chg" ? Number(r.peChgOi || 0) : Number(r.peOi || 0);
+      const ceRaw = oiMode === "chg" ? Number(r.ceChgOi || 0) : Number(r.ceOi || 0);
+      const peH = (Math.abs(peRaw) / maxVal) * pH;
+      const ceH = (Math.abs(ceRaw) / maxVal) * pH;
+
+      if (idx === oiHoverIdx) {
+        ctx.fillStyle = isLight ? "rgba(37,99,235,0.08)" : "rgba(56,189,248,0.09)";
+        ctx.fillRect(pad.l + idx * slotW, pad.t, slotW, pH);
+      }
+
+      // Put bar (green)
+      if (peRaw >= 0) {
+        ctx.fillStyle = "#22c55e";
+        ctx.fillRect(cx - bw - 1, pad.t + pH - peH, bw, peH);
+      } else {
+        ctx.strokeStyle = "#22c55e";
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx - bw - 1, pad.t + pH - peH, bw, Math.max(2, peH));
+      }
+
+      // Call bar (red)
+      if (ceRaw >= 0) {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(cx + 1, pad.t + pH - ceH, bw, ceH);
+      } else {
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(cx + 1, pad.t + pH - ceH, bw, Math.max(2, ceH));
+      }
+
+      // X-axis strike label
+      if (rows.length <= 24 || idx % 2 === 0) {
+        ctx.save();
+        ctx.translate(cx, pad.t + pH + 6);
+        ctx.rotate(-0.45);
+        ctx.fillStyle = Number(r.strike) === Number(ch.atmStrike) ? "#38bdf8" : (isLight ? "#475569" : "#94a3b8");
+        ctx.font = Number(r.strike) === Number(ch.atmStrike) ? "bold 10px ui-monospace, monospace" : "9.5px ui-monospace, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(String(r.strike), 0, 0);
+        ctx.restore();
+      }
+    });
+
+    // Spot vertical line
+    if (ch.spot >= rows[0].strike && ch.spot <= rows[rows.length - 1].strike) {
+      let spIdx = 0;
+      for (let i = 0; i < rows.length - 1; i++) {
+        if (ch.spot >= rows[i].strike && ch.spot <= rows[i + 1].strike) {
+          spIdx = i + (ch.spot - rows[i].strike) / Math.max(1e-6, rows[i + 1].strike - rows[i].strike);
+          break;
+        }
+      }
+      const spX = pad.l + (spIdx + 0.5) * slotW;
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(spX, pad.t); ctx.lineTo(spX, pad.t + pH); ctx.stroke();
+      ctx.fillStyle = "#f59e0b";
+      ctx.font = "bold 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`${sym} ${ch.spot.toFixed(1)}`, spX, pad.t - 8);
+      ctx.restore();
+    }
+
+    // Tooltip
+    const tt = $("oiTooltip");
+    if (tt) {
+      if (oiHoverIdx >= 0 && oiHoverIdx < rows.length) {
+        const r = rows[oiHoverIdx];
+        const netChg = (r.peChgOi || 0) - (r.ceChgOi || 0);
+        const sBias = netChg > 0 ? `<span class="up">Support (Bullish)</span>` : netChg < 0 ? `<span class="down">Resistance (Bearish)</span>` : "Neutral";
+        tt.innerHTML = `
+          <div style="font-weight:800;margin-bottom:4px;">Strike ${r.strike}</div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Put OI:</span><strong>${fmtOI(r.peOi)}</strong></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Put Chg:</span><strong class="${(r.peChgOi || 0) >= 0 ? "up" : "down"}">${fmtOISigned(r.peChgOi)}</strong></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Call OI:</span><strong>${fmtOI(r.ceOi)}</strong></div>
+          <div class="oi-tt-row"><span style="color:var(--muted);">Call Chg:</span><strong class="${(r.ceChgOi || 0) >= 0 ? "down" : "up"}">${fmtOISigned(r.ceChgOi)}</strong></div>
+          <div class="oi-tt-row" style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px;"><span>Bias:</span><strong>${sBias}</strong></div>
+        `;
+        const cx = pad.l + oiHoverIdx * slotW + slotW / 2;
+        tt.style.left = `${Math.min(W - 210, Math.max(8, cx > W / 2 ? cx - 210 : cx + 14))}px`;
+        tt.style.top = "14px";
+        tt.hidden = false;
+      } else {
+        tt.hidden = true;
+      }
+    }
+    canvas._oiRowsLen = rows.length;
+  }
+
   let dcLoadedSym = "";
   function loadDraftChart(force = false) {
     const frame = $("draftChartFrame");
@@ -1410,6 +1693,36 @@
   function mergeDraftLiveBars() { return Promise.resolve(); }
   function wireDraftChartInteractions() {
     $("dcReloadFrameBtn")?.addEventListener("click", () => loadDraftChart(true));
+    // OI Analysis controls
+    document.querySelectorAll(".oi-mode-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        oiMode = b.dataset.mode;
+        document.querySelectorAll(".oi-mode-btn").forEach((x) => x.classList.toggle("active", x === b));
+        renderOiAnalysis();
+      });
+    });
+    $("oiRangeSel")?.addEventListener("change", () => renderOiAnalysis());
+    $("oiActionBtn")?.addEventListener("click", () => {
+      const catTab = document.querySelector(`#sbCatTabs .sb-cat-tab[data-cat="${lastOiBiasCat}"]`);
+      if (catTab) catTab.click();
+      switchTab("builder");
+    });
+    const oic = $("oiChartCanvas");
+    if (oic) {
+      const handleOi = (x) => {
+        const len = oic._oiRowsLen || 0;
+        if (!len) return;
+        const rect = oic.getBoundingClientRect();
+        const frac = (x - rect.left - 58) / Math.max(1, rect.width - 74);
+        const idx = Math.floor(frac * len);
+        oiHoverIdx = idx >= 0 && idx < len ? idx : -1;
+        renderOiAnalysis();
+      };
+      oic.addEventListener("mousemove", (e) => handleOi(e.clientX));
+      oic.addEventListener("touchmove", (e) => { if (e.touches[0]) handleOi(e.touches[0].clientX); }, { passive: true });
+      oic.addEventListener("mouseleave", () => { oiHoverIdx = -1; renderOiAnalysis(); });
+    }
+    window.addEventListener("resize", () => { if ($("tab-oi")?.classList.contains("active")) renderOiAnalysis(); });
     $("closeStrikeChartModal")?.addEventListener("click", () => { $("strikeChartModal").hidden = true; activeStrikeModal = null; });
     $("scOpenIdxBtn")?.addEventListener("click", () => {
       if (activeStrikeModal) {
@@ -1444,6 +1757,7 @@
   (async () => {
     await loadState();
     renderAll();
+    fetchRef925(appState.activeSymbol);
     await refreshVisibleChains(false);
     startPolling();
     // Quietly warm cache for all 5 indices so switching pills feels instantaneous
