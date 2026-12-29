@@ -3605,10 +3605,14 @@
     const oiPlot = [];
     const pCe = Number(urlParams.get("ceRes") || 0);
     const pPe = Number(urlParams.get("peSup") || 0);
+    const pBSup = Number(urlParams.get("bSup") || 0);
+    const pBRes = Number(urlParams.get("bRes") || 0);
     const pMp = Number(urlParams.get("maxPain") || 0);
     const p925 = Number(urlParams.get("r925") || 0);
     if (pCe > 0) oiPlot.push({ label: "CE Res", price: pCe, color: "#ef4444", bg: "#dc2626", dash: [7, 4], width: 1.8 });
     if (pPe > 0) oiPlot.push({ label: "PE Sup", price: pPe, color: "#22c55e", bg: "#16a34a", dash: [7, 4], width: 1.8 });
+    if (pBSup > 0) oiPlot.push({ label: "Broken Sup (Trap PE)", price: pBSup, color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
+    if (pBRes > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: pBRes, color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
     if (pMp > 0) oiPlot.push({ label: "Max Pain", price: pMp, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
     if (p925 > 0) oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
     if (oiPlot.length) state.oiPlotLevels = oiPlot;

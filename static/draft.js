@@ -1451,11 +1451,31 @@
     return allRows.slice(Math.max(0, center - n), Math.min(allRows.length, center + n + 1));
   }
 
+  // Smart 3-level live S/R helper:
+  // - activeSup: highest Put OI strike <= Spot (in-profit Put writers defending floor)
+  // - activeRes: highest Call OI strike >= Spot (in-profit Call writers defending ceiling)
+  // - brokenSup / brokenRes: trapped overall OI walls flipped across Spot
+  function computeSmartSRLevels(ch, rows) {
+    const srRows = (rows && rows.length) ? rows : getActionableOiRows(ch, 10);
+    if (!srRows.length) return { activeSup: null, activeRes: null, brokenSup: null, brokenRes: null, maxPain: 0 };
+    const spot = Number(ch?.spot || 0);
+    const below = spot > 0 ? srRows.filter((r) => Number(r.strike) <= spot) : srRows;
+    const above = spot > 0 ? srRows.filter((r) => Number(r.strike) >= spot) : srRows;
+
+    const rawTopPe = srRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, srRows[0]);
+    const rawTopCe = srRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, srRows[0]);
+    const activeSup = below.length ? below.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, below[0]) : rawTopPe;
+    const activeRes = above.length ? above.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, above[0]) : rawTopCe;
+
+    const brokenSup = (spot > 0 && rawTopPe && Number(rawTopPe.strike) > spot && Number(rawTopPe.strike) !== Number(activeSup?.strike))
+      ? rawTopPe : null;
+    const brokenRes = (spot > 0 && rawTopCe && Number(rawTopCe.strike) < spot && Number(rawTopCe.strike) !== Number(activeRes?.strike))
+      ? rawTopCe : null;
+    return { activeSup, activeRes, brokenSup, brokenRes, maxPain: computeMaxPain(srRows) };
+  }
+
   function buildTgDirectionMessage(sym, ch, sig) {
-    const winRows = getActionableOiRows(ch, 10);
-    const topCe = winRows.length ? winRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, winRows[0]) : null;
-    const topPe = winRows.length ? winRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, winRows[0]) : null;
-    const mp = winRows.length ? computeMaxPain(winRows) : "—";
+    const sr = computeSmartSRLevels(ch, getActionableOiRows(ch, 10));
     const diffStr = sig.diff925 != null ? `${sig.diff925 >= 0 ? "+" : ""}${sig.diff925.toFixed(0)} pts` : "—";
     const chgPct = ch?.dayChangePct != null ? `${ch.dayChangePct >= 0 ? "+" : ""}${ch.dayChangePct.toFixed(2)}%` : "";
     const act = sig.cat === "bullish" ? "Check Bullish Spreads" : sig.cat === "bearish" ? "Check Bearish Spreads" : "Wait / Neutral Condor";
@@ -1465,8 +1485,10 @@
       `Spot: <b>₹${fmtNum(sig.spot, 2)}</b> (${chgPct})`,
       `09:25 Close: <b>${sig.close925 > 0 ? "₹" + fmtNum(sig.close925, 2) : "—"}</b> (${diffStr})`,
       `Call OI Chg: <b>${fmtOISigned(sig.totCeChg)}</b> | Put OI Chg: <b>${fmtOISigned(sig.totPeChg)}</b>`,
-      `PCR: <b>${sig.pcrTotal != null ? sig.pcrTotal.toFixed(2) : "—"}</b> | Max Pain: <b>${mp}</b>`,
-      topCe && topPe ? `Res: <b>${topCe.strike}</b> (${fmtOI(topCe.ceOi)}) | Sup: <b>${topPe.strike}</b> (${fmtOI(topPe.peOi)})` : "",
+      `PCR: <b>${sig.pcrTotal != null ? sig.pcrTotal.toFixed(2) : "—"}</b> | Max Pain: <b>${sr.maxPain || "—"}</b>`,
+      sr.activeRes && sr.activeSup ? `Active Res: <b>${sr.activeRes.strike}</b> (${fmtOI(sr.activeRes.ceOi)}) | Active Sup: <b>${sr.activeSup.strike}</b> (${fmtOI(sr.activeSup.peOi)})` : "",
+      sr.brokenSup ? `⚠ Broken Sup (Trapped PE): <b>${sr.brokenSup.strike}</b> (${(sr.brokenSup.peChgOi || 0) < 0 ? "Unwinding — Breakdown" : "Adding — Trap Watch"})` : "",
+      sr.brokenRes ? `⚠ Broken Res (Trapped CE): <b>${sr.brokenRes.strike}</b> (${(sr.brokenRes.ceChgOi || 0) < 0 ? "Covering — Breakout" : "Adding — Trap Watch"})` : "",
       `Action: <i>${act}</i> • ${nowStr()} IST`,
     ].filter(Boolean).join("\n");
   }
@@ -1491,13 +1513,13 @@
 
   function maybeAutoTgAlert(sym, ch, sig) {
     if (!tgAlertOn || !sig || !ch?.rows?.length || !(sig.spot > 0)) return;
-    const winRows = getActionableOiRows(ch, 10);
-    const topCe = winRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, winRows[0]);
-    const topPe = winRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, winRows[0]);
-    const srTol = sig.spot * 0.0015; // ±0.15% around major OI support/resistance wall
+    const sr = computeSmartSRLevels(ch, getActionableOiRows(ch, 10));
+    const srTol = sig.spot * 0.0015; // ±0.15% around active/broken OI wall
 
-    const nearSupport = topPe?.strike > 0 && Math.abs(sig.spot - topPe.strike) <= srTol;
-    const nearResistance = topCe?.strike > 0 && Math.abs(sig.spot - topCe.strike) <= srTol;
+    const nearSup = sr.activeSup?.strike > 0 && Math.abs(sig.spot - sr.activeSup.strike) <= srTol;
+    const nearRes = sr.activeRes?.strike > 0 && Math.abs(sig.spot - sr.activeRes.strike) <= srTol;
+    const nearBrokenSup = sr.brokenSup?.strike > 0 && Math.abs(sig.spot - sr.brokenSup.strike) <= srTol;
+    const nearBrokenRes = sr.brokenRes?.strike > 0 && Math.abs(sig.spot - sr.brokenRes.strike) <= srTol;
     const near925Decisive = sig.near925 && /AT 9:25 • OI/.test(sig.label);
 
     let triggerKey = "";
@@ -1505,12 +1527,18 @@
     if (near925Decisive) {
       triggerKey = `925:${sig.label}`;
       triggerTitle = sig.label;
-    } else if (nearSupport) {
-      triggerKey = `SUP:${topPe.strike}`;
-      triggerTitle = `🟢 AT STRONG SUPPORT ${topPe.strike} (PE OI ${fmtOI(topPe.peOi)})`;
-    } else if (nearResistance) {
-      triggerKey = `RES:${topCe.strike}`;
-      triggerTitle = `🔴 AT STRONG RESISTANCE ${topCe.strike} (CE OI ${fmtOI(topCe.ceOi)})`;
+    } else if (nearSup) {
+      triggerKey = `SUP:${sr.activeSup.strike}`;
+      triggerTitle = `🟢 AT ACTIVE SUPPORT ${sr.activeSup.strike} (PE OI ${fmtOI(sr.activeSup.peOi)})`;
+    } else if (nearRes) {
+      triggerKey = `RES:${sr.activeRes.strike}`;
+      triggerTitle = `🔴 AT ACTIVE RESISTANCE ${sr.activeRes.strike} (CE OI ${fmtOI(sr.activeRes.ceOi)})`;
+    } else if (nearBrokenSup) {
+      triggerKey = `BSUP:${sr.brokenSup.strike}`;
+      triggerTitle = `⚠ RETESTING BROKEN SUP ${sr.brokenSup.strike} (Trapped PE)`;
+    } else if (nearBrokenRes) {
+      triggerKey = `BRES:${sr.brokenRes.strike}`;
+      triggerTitle = `⚠ RETESTING BROKEN RES ${sr.brokenRes.strike} (Trapped CE)`;
     } else {
       return; // Silent everywhere else — sniper setups only!
     }
@@ -1706,11 +1734,14 @@
     const center = atmIdx >= 0 ? atmIdx : Math.floor(allRows.length / 2);
     const rows = rangeN >= 999 ? allRows : allRows.slice(Math.max(0, center - rangeN), Math.min(allRows.length, center + rangeN + 1));
     const srRows = rangeN >= 999 ? getActionableOiRows(ch, 10) : rows;
-    const topCe = srRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, srRows[0]);
-    const topPe = srRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, srRows[0]);
-    $("oiTopCe").textContent = `${topCe.strike} (${fmtOI(topCe.ceOi)})`;
-    $("oiTopPe").textContent = `${topPe.strike} (${fmtOI(topPe.peOi)})`;
-    $("oiMaxPain").textContent = `${computeMaxPain(srRows)}`;
+    const sr = computeSmartSRLevels(ch, srRows);
+    $("oiTopCe").textContent = sr.activeRes ? `${sr.activeRes.strike} (${fmtOI(sr.activeRes.ceOi)})` : "—";
+    $("oiTopCe").title = sr.brokenRes ? `⚠ Broken Res below Spot: ${sr.brokenRes.strike} (${fmtOI(sr.brokenRes.ceOi)} CE)` : "Active Call OI Resistance (≥ Spot)";
+    $("oiTopPe").textContent = sr.activeSup
+      ? `${sr.activeSup.strike} (${fmtOI(sr.activeSup.peOi)})${sr.brokenSup ? ` ⚠${sr.brokenSup.strike}` : ""}`
+      : "—";
+    $("oiTopPe").title = sr.brokenSup ? `⚠ Broken Sup above Spot (Trapped PE): ${sr.brokenSup.strike} (${fmtOI(sr.brokenSup.peOi)} PE)` : "Active Put OI Support (≤ Spot)";
+    $("oiMaxPain").textContent = `${sr.maxPain || "—"}`;
 
     const canvas = $("oiChartCanvas");
     if (!canvas) return;
@@ -1950,13 +1981,13 @@
       const ch = getChain(sym, appState.activeExpiry);
       const sig = computeDirectionSignal(sym, ch);
       const srRows = getActionableOiRows(ch, Number($("oiRangeSel")?.value || 10) >= 999 ? 10 : Number($("oiRangeSel")?.value || 10));
-      const topCe = srRows.length ? srRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, srRows[0]) : null;
-      const topPe = srRows.length ? srRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, srRows[0]) : null;
-      const mp = srRows.length ? computeMaxPain(srRows) : 0;
+      const sr = computeSmartSRLevels(ch, srRows);
       const qs = new URLSearchParams({ symbol: sym, tf: "5m" });
-      if (topCe?.strike) qs.set("ceRes", String(topCe.strike));
-      if (topPe?.strike) qs.set("peSup", String(topPe.strike));
-      if (mp > 0) qs.set("maxPain", String(mp));
+      if (sr.activeRes?.strike) qs.set("ceRes", String(sr.activeRes.strike));
+      if (sr.activeSup?.strike) qs.set("peSup", String(sr.activeSup.strike));
+      if (sr.brokenSup?.strike) qs.set("bSup", String(sr.brokenSup.strike));
+      if (sr.brokenRes?.strike) qs.set("bRes", String(sr.brokenRes.strike));
+      if (sr.maxPain > 0) qs.set("maxPain", String(sr.maxPain));
       if (sig.close925 > 0) qs.set("r925", String(sig.close925));
       const url = `index.html?${qs.toString()}`;
       const frame = $("draftChartFrame");
@@ -1964,10 +1995,10 @@
         dcLoadedSym = sym;
         frame.src = url;
       }
-      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live Chart + OI & 09:25 Levels`;
+      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live Chart + Smart OI & 09:25 Levels`;
       if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
       switchTab("chart");
-      showToast(`Plotted CE Res, PE Sup, Max Pain & 09:25 on ${sym} chart`);
+      showToast(`Plotted Active S/R${sr.brokenSup ? ` + Broken ${sr.brokenSup.strike}` : ""}${sr.brokenRes ? ` + Broken ${sr.brokenRes.strike}` : ""}, Max Pain & 09:25`);
     });
     const oic = $("oiChartCanvas");
     if (oic) {
