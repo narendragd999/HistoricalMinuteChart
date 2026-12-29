@@ -122,6 +122,8 @@ def _save_oi_snapshots() -> None:
 
 
 _REF925_ALERT_TS: dict[str, float] = {}
+# Per-symbol intraday 09:25 Break/Retest/Momentum state machine (auto-resets each trading day)
+_REF925_STATE: dict[str, dict] = {}
 
 
 def _fmt_oi_short(v: float) -> str:
@@ -136,35 +138,81 @@ def _fmt_oi_short(v: float) -> str:
     return f"{sgn}{int(round(a))}"
 
 
+def _evaluate_925_state(sym: str, spot: float, c925: float, date_str: str, oi_bias: str) -> tuple[str, str]:
+    """5-state 09:25 Break -> Retest OR Runaway Momentum engine.
+    Returns (state_code, alert_title_or_empty).
+    """
+    st = _REF925_STATE.get(sym)
+    if not st or st.get("date") != date_str:
+        st = {
+            "date": date_str,
+            "state": "CHOP",
+            "armed": None,          # "BULL" | "BEAR"
+            "retest_alerted": None, # last alerted key
+            "mom_alerted": set(),   # {"BULL"} / {"BEAR"} once per leg
+        }
+        _REF925_STATE[sym] = st
+
+    pct = ((spot - c925) / c925) * 100.0
+    abs_pct = abs(pct)
+    alert_title = ""
+
+    # 1. Arm break if spot moves decisively >= 0.20% away from 09:25 close
+    if pct >= 0.20:
+        if st["armed"] != "BULL":
+            st["armed"] = "BULL"
+            st["state"] = "BULL_BREAK"
+            st["mom_alerted"].discard("BEAR")
+        # Case B: Runaway No-Retest Momentum (>= +0.40% with bullish OI confirmation, once per leg)
+        if pct >= 0.40 and oi_bias == "BULL" and "BULL" not in st["mom_alerted"]:
+            st["mom_alerted"].add("BULL")
+            st["state"] = "BULL_MOMENTUM"
+            alert_title = "🚀 BULLISH MOMENTUM (No Retest)"
+    elif pct <= -0.20:
+        if st["armed"] != "BEAR":
+            st["armed"] = "BEAR"
+            st["state"] = "BEAR_BREAK"
+            st["mom_alerted"].discard("BULL")
+        # Case B: Runaway No-Retest Momentum (<= -0.40% with bearish OI confirmation, once per leg)
+        if pct <= -0.40 and oi_bias == "BEAR" and "BEAR" not in st["mom_alerted"]:
+            st["mom_alerted"].add("BEAR")
+            st["state"] = "BEAR_MOMENTUM"
+            alert_title = "🚀 BEARISH MOMENTUM (No Retest)"
+    elif abs_pct <= 0.12:
+        # Case A: Retest into ±0.12% dead-zone AFTER an armed break!
+        if st["armed"] == "BULL":
+            st["state"] = "BULL_RETEST"
+            oi_tag = "OI Confirmed" if oi_bias == "BULL" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
+            alert_title = f"🔥 BULLISH RETEST ENTRY ({oi_tag})"
+        elif st["armed"] == "BEAR":
+            st["state"] = "BEAR_RETEST"
+            oi_tag = "OI Confirmed" if oi_bias == "BEAR" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
+            alert_title = f"🔥 BEARISH RETEST ENTRY ({oi_tag})"
+        else:
+            st["state"] = "CHOP"
+    return st["state"], alert_title
+
+
 def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -> None:
-    """Auto-ON server-side alert when any of the 5 indices trades within ±0.12% of its 09:25 candle close."""
+    """Auto-ON server-side alert for all 5 indices:
+    - Case A: Retest into ±0.12% of 09:25 Close after a confirmed break (>= ±0.20%)
+    - Case B: Runaway Momentum continuation (>= ±0.40%) with confirming OI when price doesn't retest
+    """
     if not chain or not chain.get("ok"):
         return
     spot = float(chain.get("spot") or 0)
     if spot <= 0:
         return
-    st = load_settings()
-    if not (st.get("telegramBotToken") and st.get("telegramChatId")):
-        return
-    # Do not trigger right at 09:25-09:29 while the 09:25 candle is just forming
     now_ist = datetime.now(IST)
+    today_str = now_ist.strftime("%Y-%m-%d")
     if now_ist.strftime("%H:%M") < "09:30":
         return
     ref = fetch_ref_925_level(symbols, sym)
-    if not ref.get("ok") or ref.get("date") != now_ist.strftime("%Y-%m-%d"):
+    if not ref.get("ok") or ref.get("date") != today_str:
         return
     c925 = float(ref.get("close925") or 0)
     if c925 <= 0:
         return
-    diff = spot - c925
-    pct = (diff / c925) * 100.0
-    if abs(pct) > 0.12:
-        return
-    now_ts = time.time()
-    # 15-minute cooldown per index so hovering near 09:25 doesn't spam Telegram
-    if (now_ts - _REF925_ALERT_TS.get(sym, 0.0)) < 900.0:
-        return
-    _REF925_ALERT_TS[sym] = now_ts
 
     rows = chain.get("rows") or []
     tot_ce_chg = sum(int(r.get("ceChgOi") or 0) for r in rows)
@@ -172,12 +220,28 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     oi_diff = tot_pe_chg - tot_ce_chg
     oi_scale = max(1e4, (abs(tot_pe_chg) + abs(tot_ce_chg)) * 0.05)
     if oi_diff > oi_scale:
-        bias = "▲ BULLISH (Put writing dominates)"
+        oi_code, bias = "BULL", "▲ BULLISH (Put writing dominates)"
     elif oi_diff < -oi_scale:
-        bias = "▼ BEARISH (Call writing dominates)"
+        oi_code, bias = "BEAR", "▼ BEARISH (Call writing dominates)"
     else:
-        bias = "◆ BALANCED / WAIT"
+        oi_code, bias = "FLAT", "◆ BALANCED / WAIT"
 
+    state_code, alert_title = _evaluate_925_state(sym, spot, c925, today_str, oi_code)
+    if not alert_title:
+        return
+
+    st = load_settings()
+    if not (st.get("telegramBotToken") and st.get("telegramChatId")):
+        return
+
+    now_ts = time.time()
+    alert_key = f"{sym}:{state_code}"
+    if (now_ts - _REF925_ALERT_TS.get(alert_key, 0.0)) < 900.0:
+        return
+    _REF925_ALERT_TS[alert_key] = now_ts
+
+    diff = spot - c925
+    pct = (diff / c925) * 100.0
     buf_pts = c925 * 0.0012
     atm_idx = min(range(len(rows)), key=lambda i: abs(float(rows[i]["strike"]) - spot)) if rows else 0
     win = rows[max(0, atm_idx - 10): min(len(rows), atm_idx + 11)] if rows else []
@@ -193,9 +257,9 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     b_res = raw_ce if (raw_ce and res_row and float(raw_ce["strike"]) < spot and raw_ce["strike"] != res_row["strike"]) else None
 
     lines = [
-        f"⚡ <b>NEAR 09:25 CANDLE ALERT: {sym}</b>",
+        f"<b>{alert_title} • {sym}</b>",
         f"Spot: <b>₹{spot:,.2f}</b> | 09:25 Close: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
-        f"Zone: ±0.12% (±{buf_pts:.0f} pts)",
+        f"Retest Zone: ±0.12% (±{buf_pts:.0f} pts) | Break: ±0.20% | Momentum: ±0.40%",
         f"Call OI Chg: <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg: <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
         f"OI Bias: <b>{bias}</b>",
         f"Active Res: <b>{res or '—'}</b> | Active Sup: <b>{sup or '—'}</b>",
