@@ -892,6 +892,9 @@
       for (const s of appState.strategies) for (const l of (s.legs || [])) if (l.openQty !== 0) needed.add(chainKey(l.symbol, l.expiry));
       for (const l of sbLegs) needed.add(chainKey(l.symbol, l.expiry));
       await Promise.all(Array.from(needed).map((k) => { const [sym, exp] = k.split("|"); return fetchChain(sym, exp === "nearest" ? "" : exp, force); }));
+      if ($("tab-chart")?.classList.contains("active") && dcState.candles.length) {
+        await mergeDraftLiveBars(dcState.symbol, dcState.tf);
+      }
       $("lastTickTs").textContent = nowStr();
       renderAll();
     } finally {
@@ -1185,11 +1188,77 @@
     if (target) dcState.refLevel = Number(target[dcState.refPrice] ?? target.close);
   }
 
+  async function mergeDraftLiveBars(sym, tf) {
+    try {
+      const r = await fetch(`/api/live?symbol=${encodeURIComponent(sym)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d.ok || dcState.symbol !== sym || dcState.tf !== tf) return;
+      const cs = dcState.candles;
+      if (!cs.length) return;
+      const stepMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
+      const step = stepMap[tf];
+      if (!step) {
+        if (tf === "1d" && d.date) {
+          const last = cs[cs.length - 1];
+          if (last.date === d.date) {
+            last.close = d.close;
+            if (d.high > last.high) last.high = d.high;
+            if (d.low < last.low) last.low = d.low;
+          } else if (d.date > last.date) {
+            cs.push({ ts: d.date, date: d.date, time: "15:30", open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume || 0 });
+          }
+        }
+        return;
+      }
+      const rawBars = Array.isArray(d.recentBars) && d.recentBars.length
+        ? d.recentBars
+        : [{ ts: d.ts, date: d.date, time: d.time, open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume || 0 }];
+      const aggMap = new Map();
+      for (const b of rawBars) {
+        if (!b || !b.date || !b.time) continue;
+        const hr = Number(b.time.slice(0, 2));
+        const mn = Number(b.time.slice(3, 5));
+        const bTime = step === 60
+          ? `${String(hr).padStart(2, "0")}:00`
+          : `${String(hr).padStart(2, "0")}:${String(Math.floor(mn / step) * step).padStart(2, "0")}`;
+        const bTs = `${b.date} ${bTime}`;
+        const cur = aggMap.get(bTs);
+        if (!cur) {
+          aggMap.set(bTs, { ts: bTs, date: b.date, time: bTime, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 });
+        } else {
+          if (b.high > cur.high) cur.high = b.high;
+          if (b.low < cur.low) cur.low = b.low;
+          cur.close = b.close;
+          cur.volume += b.volume || 0;
+        }
+      }
+      const aggBars = Array.from(aggMap.values()).sort((a, b) => a.ts.localeCompare(b.ts));
+      const idxMap = new Map(cs.map((c, i) => [c.ts, i]));
+      let added = 0;
+      for (const ab of aggBars) {
+        const ex = idxMap.get(ab.ts);
+        if (ex != null) cs[ex] = ab;
+        else if (ab.ts > cs[cs.length - 1].ts) {
+          idxMap.set(ab.ts, cs.length);
+          cs.push(ab);
+          added++;
+        }
+      }
+      if (added > 0) dcState.viewEnd += added;
+      computeDraftRefLine();
+    } catch {}
+  }
+
   async function loadDraftChart(force = false) {
     const sym = appState.activeSymbol;
     const tf = $("dcTfSel")?.value || "5m";
     const range = $("dcRangeSel")?.value || "2D";
-    if (!force && dcState.symbol === sym && dcState.tf === tf && dcState.range === range && dcState.candles.length) return;
+    if (!force && dcState.symbol === sym && dcState.tf === tf && dcState.range === range && dcState.candles.length) {
+      await mergeDraftLiveBars(sym, tf);
+      renderDraftChart();
+      return;
+    }
     dcState.symbol = sym;
     dcState.tf = tf;
     dcState.range = range;
@@ -1201,6 +1270,7 @@
       if (dcState.symbol !== sym || dcState.tf !== tf || dcState.range !== range) return;
       dcState.candles = d.candles || [];
       dcState.prevClose = d.prevClose ?? null;
+      await mergeDraftLiveBars(sym, tf);
       dcState.viewEnd = dcState.candles.length + 3;
       dcState.viewStart = Math.max(-0.5, dcState.candles.length - Math.min(140, dcState.candles.length));
       computeDraftRefLine();
