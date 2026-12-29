@@ -232,10 +232,7 @@
     document.querySelectorAll(".dp-tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === tabName));
     document.querySelectorAll(".dp-tab-pane").forEach((x) => x.classList.toggle("active", x.id === `tab-${tabName}`));
     if (tabName === "payoff") requestAnimationFrame(renderPayoffChart);
-    if (tabName === "builder") {
-      if (!sbLegs.length) loadBuilderPreset("bull_put", true);
-      requestAnimationFrame(renderBuilder);
-    }
+    if (tabName === "builder") requestAnimationFrame(renderBuilder);
   }
 
   // ---------- Payoff Calculator ----------
@@ -435,7 +432,7 @@
     $("sbChkAll").checked = sbLegs.length > 0 && active.length === sbLegs.length;
 
     if (!sbLegs.length) {
-      wrap.innerHTML = `<div class="empty-cell">Click a <strong>Ready-made</strong> strategy above or <strong>+ Add Leg</strong></div>`;
+      wrap.innerHTML = `<div class="sb-empty-card"><strong>Strategy Builder is clear</strong><span>Pick any <b>Ready-made</b> preset above, click <b>+ Add Leg</b>, or click <b>⤵ Load Open</b> to analyze existing positions.</span></div>`;
     } else {
       wrap.innerHTML = sbLegs.map((l) => {
         const expOpts = (exps.includes(l.expiry) ? exps : [l.expiry, ...exps]).filter(Boolean).map((e) => `<option value="${e}" ${e === l.expiry ? "selected" : ""}>${fmtShortExp(e)}</option>`).join("");
@@ -958,7 +955,7 @@
         appState.activeSymbol = b.dataset.sym; appState.activeExpiry = "";
         const st = getActiveStrat(); if (st) st.symbol = b.dataset.sym;
         saveState();
-        refreshVisibleChains(false).then(() => { if ($("tab-builder").classList.contains("active")) loadBuilderPreset("bull_put", true); });
+        refreshVisibleChains(false);
       });
     });
     $("expirySelect").addEventListener("change", () => { appState.activeExpiry = $("expirySelect").value; refreshVisibleChains(false); });
