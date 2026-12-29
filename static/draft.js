@@ -1888,6 +1888,30 @@
       const sig = computeDirectionSignal(sym, ch);
       sendTgDirectionAlert(sym, ch, sig, true);
     });
+    $("oiPlotChartBtn")?.addEventListener("click", () => {
+      const sym = appState.activeSymbol || "NIFTY";
+      const ch = getChain(sym, appState.activeExpiry);
+      const sig = computeDirectionSignal(sym, ch);
+      const allRows = ch?.rows || [];
+      const topCe = allRows.length ? allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]) : null;
+      const topPe = allRows.length ? allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]) : null;
+      const mp = allRows.length ? computeMaxPain(allRows) : 0;
+      const qs = new URLSearchParams({ symbol: sym, tf: "5m" });
+      if (topCe?.strike) qs.set("ceRes", String(topCe.strike));
+      if (topPe?.strike) qs.set("peSup", String(topPe.strike));
+      if (mp > 0) qs.set("maxPain", String(mp));
+      if (sig.close925 > 0) qs.set("r925", String(sig.close925));
+      const url = `index.html?${qs.toString()}`;
+      const frame = $("draftChartFrame");
+      if (frame) {
+        dcLoadedSym = sym;
+        frame.src = url;
+      }
+      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live Chart + OI & 09:25 Levels`;
+      if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
+      switchTab("chart");
+      showToast(`Plotted CE Res, PE Sup, Max Pain & 09:25 on ${sym} chart`);
+    });
     const oic = $("oiChartCanvas");
     if (oic) {
       const handleOi = (x) => {

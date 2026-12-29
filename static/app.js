@@ -1339,6 +1339,36 @@
         }
       }
 
+      // OI Analysis & 09:25 Key Levels (plotted from Draft Portfolios / URL params)
+      if (Array.isArray(state.oiPlotLevels) && state.oiPlotLevels.length) {
+        ctx.save();
+        ctx.font = "bold 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textBaseline = "middle";
+        for (const lv of state.oiPlotLevels) {
+          if (lv.price == null || lv.price < yMin || lv.price > yMax) continue;
+          const ly = Math.round(priceToY(lv.price, yMin, yMax, plotH)) + 0.5;
+          ctx.setLineDash(lv.dash || [6, 4]);
+          ctx.strokeStyle = lv.color;
+          ctx.lineWidth = lv.width || 1.7;
+          ctx.beginPath();
+          ctx.moveTo(MARGIN.left, ly);
+          ctx.lineTo(MARGIN.left + plotW, ly);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const tag = `${lv.label} ${Number(lv.price).toLocaleString("en-IN", { maximumFractionDigits: 1 })}`;
+          const tw = ctx.measureText(tag).width + 12;
+          const tx = MARGIN.left + plotW - tw - 6;
+          ctx.fillStyle = lv.bg || lv.color;
+          ctx.beginPath();
+          ctx.roundRect(tx, ly - 10, tw, 20, 4);
+          ctx.fill();
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "center";
+          ctx.fillText(tag, tx + tw / 2, ly + 0.5);
+        }
+        ctx.restore();
+      }
+
       // Prev Close subtle dashed line
       if (state.prevClose != null && state.prevClose >= yMin && state.prevClose <= yMax) {
         const pcy = Math.round(priceToY(state.prevClose, yMin, yMax, plotH)) + 0.5;
@@ -3570,6 +3600,16 @@
       state.endDate = reqDate;
       if (endDateInput) endDateInput.value = reqDate;
     }
+    const oiPlot = [];
+    const pCe = Number(urlParams.get("ceRes") || 0);
+    const pPe = Number(urlParams.get("peSup") || 0);
+    const pMp = Number(urlParams.get("maxPain") || 0);
+    const p925 = Number(urlParams.get("r925") || 0);
+    if (pCe > 0) oiPlot.push({ label: "CE Res", price: pCe, color: "#ef4444", bg: "#dc2626", dash: [7, 4], width: 1.8 });
+    if (pPe > 0) oiPlot.push({ label: "PE Sup", price: pPe, color: "#22c55e", bg: "#16a34a", dash: [7, 4], width: 1.8 });
+    if (pMp > 0) oiPlot.push({ label: "Max Pain", price: pMp, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
+    if (p925 > 0) oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+    if (oiPlot.length) state.oiPlotLevels = oiPlot;
     await loadDrawings(state.symbol);
     await loadData(true);
     if (isMarketTimeIST()) {
