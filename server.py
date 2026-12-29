@@ -94,7 +94,79 @@ _GROWW_OC_SLUGS = {
     "MIDCPNIFTY": "nifty-midcap-select",
 }
 _DRAFT_OC_CACHE: dict[str, tuple[float, dict]] = {}
+# Rolling 1-min intraday OI snapshots per (symbol, expiry) for 5m/10m/15m/30m/1h OI Change deltas
+_OI_SNAPSHOTS: dict[str, list[dict]] = {}
 DRAFT_STATE_PATH = DATA_DIR / "draft_portfolios.json"
+
+
+def _record_oi_snapshot(sym_u: str, exp: str, spot: float, rows: list[dict], ts_sec: float) -> None:
+    if not exp or not rows:
+        return
+    key = f"{sym_u}:{exp}"
+    buf = _OI_SNAPSHOTS.setdefault(key, [])
+    # Record at most 1 snapshot per 55 seconds so 390 entries cover a full 09:15-15:30 session
+    if buf and (ts_sec - buf[-1]["epoch"]) < 55.0:
+        return
+    strikes = {str(r["strike"]): [int(r.get("ceOi") or 0), int(r.get("peOi") or 0)] for r in rows}
+    buf.append({
+        "epoch": ts_sec,
+        "ts": datetime.fromtimestamp(ts_sec, tz=IST).strftime("%H:%M"),
+        "spot": round(spot, 2),
+        "strikes": strikes,
+    })
+    if len(buf) > 400:
+        del buf[:-400]
+
+
+def fetch_oi_window_diff(sym: str, expiry: str = "", minutes: int = 5) -> dict:
+    """Compute strike-level Call/Put OI change over the last N minutes using rolling snapshots."""
+    chain = fetch_live_draft_chain(sym, expiry=expiry, force=False)
+    if not chain.get("ok"):
+        return chain
+    sym_u = chain["symbol"]
+    exp = chain["expiry"]
+    if minutes <= 0:
+        return {"ok": True, "symbol": sym_u, "expiry": exp, "minutes": 0, "mode": "fullday"}
+
+    buf = _OI_SNAPSHOTS.get(f"{sym_u}:{exp}") or []
+    if not buf:
+        return {"ok": True, "symbol": sym_u, "expiry": exp, "minutes": minutes, "collecting": True, "deltas": {}}
+
+    now_epoch = time.time()
+    target_epoch = now_epoch - minutes * 60.0
+    # Pick snapshot closest to target_epoch (if server started recently, use earliest snapshot)
+    base = min(buf, key=lambda s: abs(s["epoch"] - target_epoch))
+    elapsed_min = max(0, round((now_epoch - base["epoch"]) / 60.0))
+
+    deltas = {}
+    tot_ce_chg = 0
+    tot_pe_chg = 0
+    for r in chain.get("rows") or []:
+        k_str = str(r["strike"])
+        b_pair = base["strikes"].get(k_str)
+        if not b_pair:
+            continue
+        d_ce = int(r.get("ceOi") or 0) - b_pair[0]
+        d_pe = int(r.get("peOi") or 0) - b_pair[1]
+        deltas[k_str] = [d_ce, d_pe]
+        tot_ce_chg += d_ce
+        tot_pe_chg += d_pe
+
+    return {
+        "ok": True,
+        "symbol": sym_u,
+        "expiry": exp,
+        "minutes": minutes,
+        "elapsedMin": elapsed_min,
+        "fromTs": base["ts"],
+        "toTs": datetime.now(IST).strftime("%H:%M"),
+        "fromSpot": base["spot"],
+        "toSpot": chain["spot"],
+        "totCeChg": tot_ce_chg,
+        "totPeChg": tot_pe_chg,
+        "snapshots": len(buf),
+        "deltas": deltas,
+    }
 
 
 def fetch_live_draft_chain(sym: str, expiry: str = "", force: bool = False) -> dict:
@@ -221,6 +293,7 @@ def fetch_live_draft_chain(sym: str, expiry: str = "", force: bool = False) -> d
     }
     _DRAFT_OC_CACHE[cache_key] = (now_ts, payload)
     _DRAFT_OC_CACHE[f"{sym_u}:{selected_exp}"] = (now_ts, payload)
+    _record_oi_snapshot(sym_u, selected_exp, spot, rows, now_ts)
     return payload
 
 
@@ -1278,6 +1351,16 @@ class NSEHandler(BaseHTTPRequestHandler):
         if path == "/api/draft/ref925":
             req_sym = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").strip().upper()
             self._send_json(fetch_ref_925_level(symbols, req_sym))
+            return
+
+        if path == "/api/draft/oi-window":
+            req_sym = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").strip().upper()
+            exp = (qs.get("expiry", [""])[0] or "").strip()
+            try:
+                mins = int(qs.get("minutes", ["5"])[0] or "5")
+            except ValueError:
+                mins = 5
+            self._send_json(fetch_oi_window_diff(req_sym, expiry=exp, minutes=mins))
             return
 
         if path == "/api/draft/state":

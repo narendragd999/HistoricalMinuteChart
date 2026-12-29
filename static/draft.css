@@ -1382,3 +1382,36 @@ html, body {
   .oi-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dp-bias-chip { width: 100%; justify-content: center; }
 }
+
+.oi-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+.oi-win-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+.oi-win-btn {
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.oi-win-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.oi-win-meta {
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  color: var(--muted);
+}

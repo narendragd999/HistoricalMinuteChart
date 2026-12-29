@@ -975,6 +975,9 @@
       if ($("tab-chart")?.classList.contains("active") && dcState.candles.length) {
         await mergeDraftLiveBars(dcState.symbol, dcState.tf);
       }
+      if ($("tab-oi")?.classList.contains("active") && oiWindowMin > 0) {
+        await fetchOiWindow(appState.activeSymbol, appState.activeExpiry, oiWindowMin);
+      }
       $("lastTickTs").textContent = nowStr();
       renderAll();
     } finally {
@@ -1401,8 +1404,22 @@
   // ---------- Smart OI Analysis & 09:25 Direction Compass ----------
   const ref925Cache = new Map();
   let oiMode = "chg"; // "chg" | "total"
+  let oiWindowMin = 0; // 0 = Full Day, 5/10/15/30/60 = rolling intraday window
+  let oiWindowData = null;
   let oiHoverIdx = -1;
   let lastOiBiasCat = "neutral";
+
+  async function fetchOiWindow(sym, exp, mins) {
+    if (!mins || mins <= 0) { oiWindowData = null; return; }
+    try {
+      const qs = new URLSearchParams({ symbol: sym, minutes: String(mins) });
+      if (exp) qs.set("expiry", exp);
+      const r = await fetch(`/api/draft/oi-window?${qs.toString()}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.ok && appState.activeSymbol === sym && oiWindowMin === mins) oiWindowData = d;
+    } catch {}
+  }
 
   const fmtOI = (v) => {
     const abs = Math.abs(Number(v || 0));
@@ -1525,7 +1542,28 @@
       $("oi925Kpi").className = "";
     }
 
-    const allRows = ch?.rows || [];
+    const allRowsRaw = ch?.rows || [];
+    const useWin = (oiMode === "chg" && oiWindowMin > 0 && oiWindowData && oiWindowData.symbol === sym && oiWindowData.deltas);
+    const allRows = useWin
+      ? allRowsRaw.map((r) => {
+          const d = oiWindowData.deltas[String(r.strike)];
+          return d ? { ...r, ceChgOi: d[0], peChgOi: d[1] } : { ...r, ceChgOi: 0, peChgOi: 0 };
+        })
+      : allRowsRaw;
+    const winMeta = $("oiWinMeta");
+    if (winMeta) {
+      if (oiWindowMin <= 0) {
+        winMeta.textContent = "Showing Full Day OI Change vs previous close";
+      } else if (useWin) {
+        const sDiff = Number(oiWindowData.toSpot || 0) - Number(oiWindowData.fromSpot || 0);
+        const sSign = sDiff >= 0 ? "+" : "";
+        const netW = Number(oiWindowData.totPeChg || 0) - Number(oiWindowData.totCeChg || 0);
+        const wBias = netW > 0 ? "▲ BULLISH" : netW < 0 ? "▼ BEARISH" : "◆ FLAT";
+        winMeta.innerHTML = `${oiWindowData.fromTs} → ${oiWindowData.toTs} (${oiWindowData.elapsedMin}m) | Spot: ${sSign}${sDiff.toFixed(1)} | Call Δ: <strong class="${oiWindowData.totCeChg >= 0 ? "down" : "up"}">${fmtOISigned(oiWindowData.totCeChg)}</strong> | Put Δ: <strong class="${oiWindowData.totPeChg >= 0 ? "up" : "down"}">${fmtOISigned(oiWindowData.totPeChg)}</strong> | <strong>${wBias}</strong>`;
+      } else {
+        winMeta.textContent = `Collecting live snapshots for ${oiWindowMin}m window… (auto-fills every minute)`;
+      }
+    }
     if (!allRows.length) {
       $("oiMaxPain").textContent = "—";
       $("oiTopCe").textContent = "—";
@@ -1702,6 +1740,18 @@
       });
     });
     $("oiRangeSel")?.addEventListener("change", () => renderOiAnalysis());
+    document.querySelectorAll("#oiWinBtns .oi-win-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        oiWindowMin = Number(b.dataset.min || 0);
+        document.querySelectorAll("#oiWinBtns .oi-win-btn").forEach((x) => x.classList.toggle("active", x === b));
+        if (oiWindowMin > 0) {
+          fetchOiWindow(appState.activeSymbol, appState.activeExpiry, oiWindowMin).then(renderOiAnalysis);
+        } else {
+          oiWindowData = null;
+          renderOiAnalysis();
+        }
+      });
+    });
     $("oiActionBtn")?.addEventListener("click", () => {
       const catTab = document.querySelector(`#sbCatTabs .sb-cat-tab[data-cat="${lastOiBiasCat}"]`);
       if (catTab) catTab.click();

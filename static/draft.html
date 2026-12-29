@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=13" />
+  <link rel="stylesheet" href="draft.css?v=14" />
 </head>
 <body>
   <div class="dp-shell">
@@ -413,6 +413,18 @@
             <span><i class="oi-sw spot"></i> Live Spot</span>
           </div>
 
+          <div class="oi-window-bar">
+            <div class="oi-win-btns" id="oiWinBtns">
+              <button type="button" class="oi-win-btn" data-min="5">Last 5m</button>
+              <button type="button" class="oi-win-btn" data-min="10">Last 10m</button>
+              <button type="button" class="oi-win-btn" data-min="15">Last 15m</button>
+              <button type="button" class="oi-win-btn" data-min="30">Last 30m</button>
+              <button type="button" class="oi-win-btn" data-min="60">Last 1 Hr</button>
+              <button type="button" class="oi-win-btn active" data-min="0">Full Day</button>
+            </div>
+            <div class="oi-win-meta" id="oiWinMeta">Showing Full Day OI Change vs previous close</div>
+          </div>
+
           <div class="oi-canvas-wrap">
             <canvas id="oiChartCanvas"></canvas>
             <div class="oi-tooltip" id="oiTooltip" hidden></div>
@@ -570,6 +582,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=12"></script>
+  <script src="draft.js?v=13"></script>
 </body>
 </html>
