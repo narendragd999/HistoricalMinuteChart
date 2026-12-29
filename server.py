@@ -183,19 +183,31 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     win = rows[max(0, atm_idx - 10): min(len(rows), atm_idx + 11)] if rows else []
     below = [r for r in win if float(r["strike"]) <= spot]
     above = [r for r in win if float(r["strike"]) >= spot]
-    sup = max(below, key=lambda r: int(r.get("peOi") or 0))["strike"] if below else None
-    res = max(above, key=lambda r: int(r.get("ceOi") or 0))["strike"] if above else None
+    raw_pe = max(win, key=lambda r: int(r.get("peOi") or 0)) if win else None
+    raw_ce = max(win, key=lambda r: int(r.get("ceOi") or 0)) if win else None
+    sup_row = max(below, key=lambda r: int(r.get("peOi") or 0)) if below else raw_pe
+    res_row = max(above, key=lambda r: int(r.get("ceOi") or 0)) if above else raw_ce
+    sup = sup_row["strike"] if sup_row else None
+    res = res_row["strike"] if res_row else None
+    b_sup = raw_pe if (raw_pe and sup_row and float(raw_pe["strike"]) > spot and raw_pe["strike"] != sup_row["strike"]) else None
+    b_res = raw_ce if (raw_ce and res_row and float(raw_ce["strike"]) < spot and raw_ce["strike"] != res_row["strike"]) else None
 
-    msg = "\n".join([
+    lines = [
         f"⚡ <b>NEAR 09:25 CANDLE ALERT: {sym}</b>",
         f"Spot: <b>₹{spot:,.2f}</b> | 09:25 Close: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
         f"Zone: ±0.12% (±{buf_pts:.0f} pts)",
         f"Call OI Chg: <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg: <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
         f"OI Bias: <b>{bias}</b>",
         f"Active Res: <b>{res or '—'}</b> | Active Sup: <b>{sup or '—'}</b>",
-        f"Time: {now_ist.strftime('%H:%M:%S')} IST",
-    ])
-    send_telegram_message(msg)
+    ]
+    if b_sup:
+        st_lbl = "Unwinding — Breakdown" if int(b_sup.get("peChgOi") or 0) < 0 else "Adding — Trap Watch"
+        lines.append(f"⚠ Broken Sup (Trap PE): <b>{b_sup['strike']}</b> ({st_lbl})")
+    if b_res:
+        st_lbl = "Covering — Breakout" if int(b_res.get("ceChgOi") or 0) < 0 else "Adding — Trap Watch"
+        lines.append(f"⚠ Broken Res (Trap CE): <b>{b_res['strike']}</b> ({st_lbl})")
+    lines.append(f"Time: {now_ist.strftime('%H:%M:%S')} IST")
+    send_telegram_message("\n".join(lines))
 
 
 def _oi_recorder_loop() -> None:
