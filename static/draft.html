@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Draft Portfolios • Live Options Paper Trade</title>
+  <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=1" />
+  <link rel="stylesheet" href="draft.css?v=2" />
 </head>
 <body>
   <div class="dp-shell">
@@ -39,7 +39,7 @@
 
     <!-- Main Body -->
     <div class="dp-body">
-      <!-- Left Sidebar (Strategies & Totals) -->
+      <!-- Left Sidebar (Strategies & Summary) -->
       <aside class="dp-sidebar" id="dpSidebar">
         <div class="dp-card dp-side-summary">
           <div class="dp-ss-head">
@@ -111,12 +111,13 @@
           </div>
 
           <div class="dp-sh-actions">
-            <button class="dp-btn primary" id="addLegBtn">+ Add Orders</button>
+            <button class="dp-btn" id="openBuilderBtn">🛠 Builder</button>
+            <button class="dp-btn primary" id="addLegBtn">+ Add Order</button>
             <button class="dp-btn danger-soft" id="exitAllBtn">Exit All</button>
           </div>
         </div>
 
-        <!-- Underlying & Payoff Metrics Bar -->
+        <!-- Underlying & Live Spot Bar -->
         <div class="dp-card dp-metrics-bar">
           <div class="dp-mb-left">
             <div class="dp-sym-pills" id="symPills">
@@ -148,7 +149,8 @@
         <!-- Tabs -->
         <div class="dp-tabs">
           <button class="dp-tab active" data-tab="positions">Net Positions</button>
-          <button class="dp-tab" data-tab="chain">Option Chain (1-Click Build)</button>
+          <button class="dp-tab" data-tab="builder">🛠 Strategy Builder</button>
+          <button class="dp-tab" data-tab="chain">Option Chain (1-Click)</button>
           <button class="dp-tab" data-tab="payoff">Payoff Chart</button>
           <button class="dp-tab" data-tab="orderbook">Orderbook <span class="dp-badge" id="obCount">0</span></button>
         </div>
@@ -159,7 +161,7 @@
             <table class="dp-table">
               <thead>
                 <tr>
-                  <th style="width:32px;"><input type="checkbox" id="chkAllLegs" /></th>
+                  <th style="width:32px;"><input type="checkbox" id="chkAllLegs" checked /></th>
                   <th>Instrument</th>
                   <th class="num">Qty (Lots)</th>
                   <th class="num">Avg</th>
@@ -172,6 +174,155 @@
               </thead>
               <tbody id="positionsBody"></tbody>
             </table>
+          </div>
+        </section>
+
+        <!-- Tab: Pro Strategy Builder (Sensibull-style) -->
+        <section class="dp-card dp-tab-pane" id="tab-builder">
+          <div class="sb-grid">
+            <!-- Builder Left: Legs & Controls -->
+            <div class="sb-left">
+              <div class="sb-presets-wrap">
+                <span class="sb-lbl">Ready-made:</span>
+                <div class="sb-presets" id="sbPresets">
+                  <button class="sb-preset" data-p="bull_put">Bull Put Spread</button>
+                  <button class="sb-preset" data-p="bear_call">Bear Call Spread</button>
+                  <button class="sb-preset" data-p="bull_call">Bull Call Spread</button>
+                  <button class="sb-preset" data-p="bear_put">Bear Put Spread</button>
+                  <button class="sb-preset" data-p="short_straddle">Short Straddle</button>
+                  <button class="sb-preset" data-p="short_strangle">Short Strangle</button>
+                  <button class="sb-preset" data-p="iron_condor">Iron Condor</button>
+                  <button class="sb-preset" data-p="iron_fly">Iron Butterfly</button>
+                  <button class="sb-preset" data-p="long_straddle">Long Straddle</button>
+                </div>
+              </div>
+
+              <div class="sb-head-row">
+                <label class="dp-chk-inline">
+                  <input type="checkbox" id="sbChkAll" checked />
+                  <span id="sbTitleCount">0 selected</span>
+                </label>
+                <div class="sb-head-btns">
+                  <button class="dp-nav-btn sm" id="sbLoadActiveBtn" title="Load active strategy open positions into builder">⤵ Load Open</button>
+                  <button class="dp-nav-btn sm" id="sbResetPricesBtn" title="Sync all leg prices to live LTP">↻ Reset Prices</button>
+                  <button class="dp-nav-btn sm" id="sbClearBtn">Clear</button>
+                </div>
+              </div>
+
+              <div class="sb-legs-wrap" id="sbLegsWrap"></div>
+
+              <div class="sb-add-row">
+                <button class="dp-btn sm" id="sbAddLegBtn">+ Add Leg</button>
+                <div class="sb-shifters">
+                  <span class="sb-ctrl">Shift
+                    <button class="sb-step" id="sbShiftDn">−</button>
+                    <button class="sb-step" id="sbShiftUp">+</button>
+                  </span>
+                  <span class="sb-ctrl">Width
+                    <button class="sb-step" id="sbWidthDn">−</button>
+                    <button class="sb-step" id="sbWidthUp">+</button>
+                  </span>
+                  <button class="dp-nav-btn sm" id="sbHedgeBtn" title="Auto-add protective hedge wing">+ Hedge</button>
+                  <label class="sb-ctrl">Mult
+                    <select id="sbMultSel" class="dp-select sm">
+                      <option value="1" selected>1x</option>
+                      <option value="2">2x</option>
+                      <option value="3">3x</option>
+                      <option value="5">5x</option>
+                      <option value="10">10x</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div class="sb-exec-bar">
+                <div class="sb-premium-box">
+                  <span id="sbPremLabel">Net Premium:</span>
+                  <strong id="sbPremVal" class="dp-mono">₹0</strong>
+                </div>
+                <div class="sb-exec-btns">
+                  <button class="dp-btn" id="sbAddToNewBtn">+ New Draft</button>
+                  <button class="dp-btn primary" id="sbTradeAllBtn">Trade All → Active</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Builder Right: Analytics, Payoff, P&L Table, Greeks -->
+            <div class="sb-right">
+              <div class="sb-kpis">
+                <div class="sb-kpi"><span>Max Profit</span><strong id="sbMaxP" class="up">—</strong></div>
+                <div class="sb-kpi"><span>Max Loss</span><strong id="sbMaxL" class="down">—</strong></div>
+                <div class="sb-kpi"><span>Breakeven</span><strong id="sbBE">—</strong></div>
+                <div class="sb-kpi"><span>Reward / Risk</span><strong id="sbRR">—</strong></div>
+                <div class="sb-kpi"><span>POP</span><strong id="sbPOP">—</strong></div>
+                <div class="sb-kpi"><span>Time Value</span><strong id="sbTimeVal">—</strong></div>
+                <div class="sb-kpi"><span>Intrinsic</span><strong id="sbIntrVal">—</strong></div>
+                <div class="sb-kpi"><span>Est. Margin</span><strong id="sbMargin">—</strong></div>
+              </div>
+
+              <div class="sb-subtabs">
+                <button class="sb-subtab active" data-sub="graph">Payoff Graph</button>
+                <button class="sb-subtab" data-sub="table">P&amp;L Table</button>
+                <button class="sb-subtab" data-sub="greeks">Greeks</button>
+                <label class="dp-chk-inline sb-lot-mul" id="sbGreeksMulWrap" style="margin-left:auto; display:none;">
+                  <input type="checkbox" id="sbGreeksMulChk" checked />
+                  <span>× Lot Size</span>
+                </label>
+              </div>
+
+              <div class="sb-subpane active" id="sb-sub-graph">
+                <div class="sb-canvas-wrap">
+                  <canvas id="sbPayoffCanvas"></canvas>
+                </div>
+                <div class="sb-hover-line" id="sbPayoffHover">Hover payoff curve for live P&amp;L at any spot price</div>
+              </div>
+
+              <div class="sb-subpane" id="sb-sub-table">
+                <div class="dp-table-wrap">
+                  <table class="dp-table">
+                    <thead>
+                      <tr>
+                        <th>Target Spot</th>
+                        <th class="num">% Move</th>
+                        <th class="num">Today / Target P&amp;L</th>
+                        <th class="num">Expiry P&amp;L</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sbPnlTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="sb-subpane" id="sb-sub-greeks">
+                <div class="dp-table-wrap">
+                  <table class="dp-table">
+                    <thead>
+                      <tr>
+                        <th>Instrument</th>
+                        <th class="num">Delta (Δ)</th>
+                        <th class="num">Theta (Θ)</th>
+                        <th class="num">Gamma (Γ)</th>
+                        <th class="num">Vega (ν)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sbGreeksBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Target Spot & DTE Simulation Sliders -->
+              <div class="sb-sim-bar">
+                <label class="sb-sim-item">
+                  <span>Target Spot: <strong id="sbTargetSpotLbl" class="dp-mono">—</strong></span>
+                  <input type="range" id="sbTargetSpotRange" min="-5" max="5" step="0.1" value="0" />
+                </label>
+                <label class="sb-sim-item">
+                  <span>Days Simulated: <strong id="sbDteLbl" class="dp-mono">0D</strong></span>
+                  <input type="range" id="sbDteRange" min="0" max="15" step="0.5" value="0" />
+                </label>
+                <button class="dp-nav-btn sm" id="sbSimResetBtn">Reset Sim</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -206,7 +357,7 @@
           </div>
         </section>
 
-        <!-- Tab: Payoff Chart -->
+        <!-- Tab: Payoff Chart (Active Draft Strategy) -->
         <section class="dp-card dp-tab-pane" id="tab-payoff">
           <div class="dp-payoff-head">
             <div class="dp-legend">
@@ -318,6 +469,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=1"></script>
+  <script src="draft.js?v=2"></script>
 </body>
 </html>
