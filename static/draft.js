@@ -1441,7 +1441,7 @@
       const r = await fetch("/api/telegram/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, force: true }),
       });
       const j = await r.json().catch(() => ({}));
       if (manual) {

@@ -2799,9 +2799,10 @@
   document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomBy(1.33, 0.5));
   document.getElementById("resetViewBtn").addEventListener("click", () => {
     state.highlightDate = null;
+    state.oiPlotLevels = null;
     resetView();
     render();
-    showToast("Chart view reset");
+    showToast("Chart view & plotted OI levels reset");
   });
 
   autoScaleBtn.addEventListener("click", () => {
@@ -2997,11 +2998,12 @@
 
   document.getElementById("clearDrawingsBtn").addEventListener("click", async () => {
     state.drawingsBySymbol[state.symbol] = [];
+    state.oiPlotLevels = null;
     try {
       await fetch(`/api/drawings?symbol=${encodeURIComponent(state.symbol)}`, { method: "DELETE" });
     } catch {}
     render();
-    showToast(`Cleared ${state.symbol} drawings`);
+    showToast(`Cleared ${state.symbol} drawings & plotted OI levels`);
   });
 
   // Keyboard shortcuts matching screenshot footer
