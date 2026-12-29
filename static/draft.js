@@ -548,6 +548,33 @@
     $("sbPremLabel").textContent = netPrem >= 0 ? "Net Credit (Get):" : "Net Debit (Pay):";
     $("sbPremVal").textContent = fmtINR(Math.abs(netPrem), 0);
     $("sbPremVal").className = `dp-mono ${netPrem >= 0 ? "up" : "down"}`;
+    const sbFeesEl = $("sbEstFees");
+    if (sbFeesEl) {
+      if (calcLegs.length) {
+        const rtOrders = [];
+        for (const l of calcLegs) {
+          const qAbs = Math.abs(l.signedQty || 0);
+          const oppSide = l.side === "BUY" ? "SELL" : "BUY";
+          rtOrders.push({ symbol: l.symbol, side: l.side, qty: qAbs, price: l.price });
+          rtOrders.push({ symbol: l.symbol, side: oppSide, qty: qAbs, price: l.price });
+        }
+        const fb = estimateChargesBreakdown(rtOrders);
+        const legTag = calcLegs.length === 1 ? "1L" : `${calcLegs.length}L`;
+        sbFeesEl.textContent = `Est. Fees (${legTag} RT): ₹${Math.round(fb.total)}`;
+        sbFeesEl.title = [
+          `Estimated Round-Trip Fees (${calcLegs.length} ${calcLegs.length === 1 ? "leg" : "legs"}, entry + exit = ${rtOrders.length} orders):`,
+          `• Brokerage (${rtOrders.length} × ₹20): ₹${fb.brok.toFixed(0)}`,
+          `• STT / CTT: ₹${fb.tax.toFixed(1)}`,
+          `• Exchange Txn: ₹${fb.exch.toFixed(1)}`,
+          `• Stamp + SEBI: ₹${(fb.stamp + fb.sebi).toFixed(1)}`,
+          `• GST (18%): ₹${fb.gst.toFixed(1)}`,
+          `Total Est.: ₹${Math.round(fb.total)}`,
+        ].join("\n");
+      } else {
+        sbFeesEl.textContent = "Fees: ₹0";
+        sbFeesEl.title = "Select 1 leg or a spread to estimate round-trip brokerage & taxes.";
+      }
+    }
 
     const stats = calcPayoffStats(calcLegs, spot, sbSimDays);
     if (stats) {
@@ -968,8 +995,16 @@
     }
     const feesLbl = $("mainFeesLabel");
     if (feesLbl) {
-      feesLbl.textContent = `Fees: ₹${Math.round(fees)}`;
-      feesLbl.title = tipText;
+      const nLegs = sm.totalLegs || 0;
+      const nOrd = (strat.orders || []).length;
+      if (nOrd > 0) {
+        const tag = nLegs === 1 ? "1L" : nLegs > 1 ? `${nLegs}L` : `${nOrd}O`;
+        feesLbl.textContent = `Fees (${tag}): ₹${Math.round(fees)}`;
+        feesLbl.title = tipText;
+      } else {
+        feesLbl.textContent = "Fees: ₹0";
+        feesLbl.title = "Add a single leg or spread to calculate brokerage & taxes.";
+      }
     }
     const slBtn = $("slTgtBtn");
     if (slBtn) {

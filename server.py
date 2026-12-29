@@ -548,13 +548,22 @@ def fetch_mcx_candles_payload(sym_u: str, tf: str = "5m", rng: str = "Max") -> d
     mult = fx_price * basis
 
     candles = []
+    is_intraday = tf_norm not in ("1d", "1w", "1mo")
     for i, ts in enumerate(ts_list):
         if i >= len(opens) or opens[i] is None or highs[i] is None or lows[i] is None or closes[i] is None:
             continue
         dt_i = datetime.fromtimestamp(ts, tz=IST)
+        if is_intraday:
+            # Strict MCX India session hours: Mon-Fri 09:00 AM - 11:30 PM IST
+            if dt_i.weekday() >= 5:
+                continue
+            t_s = dt_i.strftime("%H:%M")
+            if not ("09:00" <= t_s <= "23:30"):
+                continue
+        else:
+            t_s = "00:00"
         d_s = dt_i.strftime("%Y-%m-%d")
-        t_s = "00:00" if tf_norm in ("1d", "1w", "1mo") else dt_i.strftime("%H:%M")
-        ts_s = d_s if tf_norm in ("1d", "1w", "1mo") else f"{d_s} {t_s}"
+        ts_s = d_s if not is_intraday else f"{d_s} {t_s}"
         candles.append({
             "ts": ts_s,
             "date": d_s,
