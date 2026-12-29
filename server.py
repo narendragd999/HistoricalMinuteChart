@@ -490,6 +490,153 @@ def fetch_mcx_intraday_chart(sym_u: str, force: bool = False) -> dict:
     return payload
 
 
+_MCX_CANDLES_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def fetch_mcx_candles_payload(sym_u: str, tf: str = "5m", rng: str = "Max") -> dict:
+    """Return index.html-compatible candles payload for MCX CRUDEOIL / CRUDEOILM.
+    Fetches live multi-day CL=F (WTI Crude) x INR=X candles from Yahoo Finance anchored to
+    Groww's live MCX INR spot so ALL index.html drawing tools, indicators, replay, zoom,
+    and OI S/R overlays work identically for Crude Oil.
+    """
+    sym_u = sym_u.upper()
+    tf_norm = (tf or "5m").strip().lower()
+    yf_int_map = {
+        "1m": ("1m", "5d"),
+        "5m": ("5m", "1mo"),
+        "15m": ("15m", "1mo"),
+        "30m": ("30m", "1mo"),
+        "1h": ("60m", "3mo"),
+        "1d": ("1d", "2y"),
+        "1w": ("1wk", "5y"),
+        "1mo": ("1mo", "5y"),
+    }
+    yf_int, yf_rng = yf_int_map.get(tf_norm, ("5m", "1mo"))
+    now_ts = time.time()
+    ckey = f"{sym_u}:{tf_norm}"
+    cached = _MCX_CANDLES_CACHE.get(ckey)
+    if cached and (now_ts - cached[0]) < 25.0:
+        return cached[1]
+
+    cfg = _MCX_OC_CONFIG[sym_u]
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    try:
+        cl_raw = json.loads(urllib.request.urlopen(urllib.request.Request(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/CL=F?interval={yf_int}&range={yf_rng}", headers=headers
+        ), timeout=8).read().decode("utf-8"))
+        fx_raw = json.loads(urllib.request.urlopen(urllib.request.Request(
+            "https://query1.finance.yahoo.com/v8/finance/chart/INR=X?interval=1d&range=5d", headers=headers
+        ), timeout=7).read().decode("utf-8"))
+        cl_res = cl_raw["chart"]["result"][0]
+        fx_res = fx_raw["chart"]["result"][0]
+        cl_price = float(cl_res["meta"].get("regularMarketPrice") or 0)
+        fx_price = float(fx_res["meta"].get("regularMarketPrice") or 85.0)
+        ts_list = cl_res.get("timestamp") or []
+        qd = (cl_res.get("indicators", {}).get("quote") or [{}])[0]
+        opens, highs, lows, closes, vols = qd.get("open") or [], qd.get("high") or [], qd.get("low") or [], qd.get("close") or [], qd.get("volume") or []
+    except Exception:
+        if cached:
+            return cached[1]
+        return {"symbol": sym_u, "label": sym_u, "name": f"MCX {sym_u}", "hasVolume": False, "tf": tf_norm, "range": rng, "startDate": "", "sessionDate": "", "prevClose": None, "count": 0, "candles": []}
+
+    base = _fetch_groww_mcx_page(cfg["base_slug"], timeout=6.0)
+    lp = (base or {}).get("livePriceDetails") or {}
+    mcx_spot = float(lp.get("ltp") or 0)
+    mcx_prev = float(lp.get("close") or 0)
+    raw_last = cl_price * fx_price
+    basis = (mcx_spot / raw_last) if (mcx_spot > 0 and raw_last > 0) else 1.0
+    mult = fx_price * basis
+
+    candles = []
+    for i, ts in enumerate(ts_list):
+        if i >= len(opens) or opens[i] is None or highs[i] is None or lows[i] is None or closes[i] is None:
+            continue
+        dt_i = datetime.fromtimestamp(ts, tz=IST)
+        d_s = dt_i.strftime("%Y-%m-%d")
+        t_s = "00:00" if tf_norm in ("1d", "1w", "1mo") else dt_i.strftime("%H:%M")
+        ts_s = d_s if tf_norm in ("1d", "1w", "1mo") else f"{d_s} {t_s}"
+        candles.append({
+            "ts": ts_s,
+            "date": d_s,
+            "time": t_s,
+            "open": round(float(opens[i]) * mult, 2),
+            "high": round(float(highs[i]) * mult, 2),
+            "low": round(float(lows[i]) * mult, 2),
+            "close": round(float(closes[i]) * mult, 2),
+            "volume": int(vols[i] or 0) if i < len(vols) and vols[i] is not None else 0,
+        })
+
+    if mcx_spot > 0 and candles:
+        candles[-1]["close"] = round(mcx_spot, 2)
+        candles[-1]["high"] = max(candles[-1]["high"], round(mcx_spot, 2))
+        candles[-1]["low"] = min(candles[-1]["low"], round(mcx_spot, 2))
+
+    label = "MCX CRUDE OIL" if sym_u == "CRUDEOIL" else "MCX CRUDE OIL MINI"
+    name = "MCX Crude Oil (100 bbl, INR)" if sym_u == "CRUDEOIL" else "MCX Crude Oil Mini (10 bbl, INR)"
+    payload = {
+        "symbol": sym_u,
+        "label": label,
+        "name": name,
+        "hasVolume": True,
+        "tf": tf_norm,
+        "range": rng,
+        "startDate": candles[0]["date"] if candles else "",
+        "sessionDate": candles[-1]["date"] if candles else "",
+        "prevClose": round(mcx_prev, 2) if mcx_prev > 0 else None,
+        "count": len(candles),
+        "candles": candles,
+    }
+    _MCX_CANDLES_CACHE[ckey] = (now_ts, payload)
+    return payload
+
+
+def fetch_mcx_meta(sym_u: str) -> dict:
+    p = fetch_mcx_candles_payload(sym_u, tf="1d", rng="Max")
+    cs = p.get("candles") or []
+    lo = min((c["low"] for c in cs), default=0)
+    hi = max((c["high"] for c in cs), default=0)
+    return {
+        "symbol": sym_u,
+        "label": p["label"],
+        "name": p["name"],
+        "color": "#f59e0b" if sym_u == "CRUDEOIL" else "#fb923c",
+        "hasVolume": True,
+        "minDate": p["startDate"],
+        "maxDate": p["sessionDate"],
+        "tradingDays": len(cs),
+        "total1mRows": len(cs),
+        "allTimeLow": round(float(lo), 2),
+        "allTimeHigh": round(float(hi), 2),
+        "latestClose": cs[-1]["close"] if cs else None,
+        "prevClose": p["prevClose"],
+    }
+
+
+def fetch_mcx_live(sym_u: str) -> dict:
+    d = fetch_mcx_intraday_chart(sym_u, force=False)
+    if not d.get("ok"):
+        return {"ok": False, "error": d.get("error", "MCX live unavailable")}
+    bars = d.get("bars") or []
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
+    recent = [
+        {"date": today_str, "time": b["time"], "open": b["o"], "high": b["h"], "low": b["l"], "close": b["c"], "volume": 0}
+        for b in bars[-10:]
+    ]
+    return {
+        "ok": True,
+        "symbol": sym_u,
+        "price": d["spot"],
+        "prevClose": d["prevClose"],
+        "dayChange": d["dayChange"],
+        "dayChangePct": d["dayChangePct"],
+        "date": today_str,
+        "time": d["timestamp"],
+        "marketOpen": True,
+        "source": "groww-mcx",
+        "recentBars": recent,
+    }
+
+
 def _fetch_groww_mcx_page(slug: str, timeout: float = 6.0) -> dict | None:
     """Fetch public Groww MCX commodity/option page and extract embedded staticData JSON."""
     url = f"https://groww.in/commodities/{slug}"
@@ -1817,6 +1964,7 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         symbols = load_symbols()
+        req_sym_raw = (qs.get("symbol", [""])[0] or "").strip().upper()
         sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
 
         if path == "/api/settings":
@@ -1832,6 +1980,14 @@ class NSEHandler(BaseHTTPRequestHandler):
 
         if path == "/api/symbols":
             items = [m for k in symbols if (m := fetch_symbol_meta(symbols, k)) is not None]
+            for mcx_s in ("CRUDEOIL", "CRUDEOILM"):
+                items.append({
+                    "symbol": mcx_s,
+                    "label": "MCX CRUDE OIL" if mcx_s == "CRUDEOIL" else "MCX CRUDE OIL MINI",
+                    "name": "MCX Crude Oil (100 bbl, INR)" if mcx_s == "CRUDEOIL" else "MCX Crude Oil Mini (10 bbl, INR)",
+                    "color": "#f59e0b" if mcx_s == "CRUDEOIL" else "#fb923c",
+                    "hasVolume": True,
+                })
             self._send_json({"symbols": items})
             return
 
@@ -2018,6 +2174,9 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/live":
+            if req_sym_raw in _MCX_OC_CONFIG:
+                self._send_json(fetch_mcx_live(req_sym_raw))
+                return
             if not sym:
                 self._send_json({"ok": False, "error": "Missing symbol"}, status=400)
                 return
@@ -2120,6 +2279,9 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/meta":
+            if req_sym_raw in _MCX_OC_CONFIG:
+                self._send_json(fetch_mcx_meta(req_sym_raw))
+                return
             self._send_json(fetch_symbol_meta(symbols, sym))
             return
 
@@ -2127,6 +2289,9 @@ class NSEHandler(BaseHTTPRequestHandler):
             tf = qs.get("tf", ["5m"])[0]
             rng = qs.get("range", ["Max"])[0]
             end = qs.get("end", [None])[0]
+            if req_sym_raw in _MCX_OC_CONFIG:
+                self._send_json(fetch_mcx_candles_payload(req_sym_raw, tf, rng))
+                return
             conn = get_conn(symbols, sym)
             try:
                 self._send_json(fetch_candles(conn, symbols[sym], tf, rng, end))
@@ -2138,6 +2303,9 @@ class NSEHandler(BaseHTTPRequestHandler):
             tf = qs.get("tf", ["5m"])[0]
             rng = qs.get("range", ["Max"])[0]
             end = qs.get("end", [None])[0]
+            if req_sym_raw in _MCX_OC_CONFIG:
+                self._send_json(compute_stats(fetch_mcx_candles_payload(req_sym_raw, tf, rng)))
+                return
             conn = get_conn(symbols, sym)
             try:
                 self._send_json(compute_stats(fetch_candles(conn, symbols[sym], tf, rng, end)))
@@ -2478,6 +2646,7 @@ class NSEHandler(BaseHTTPRequestHandler):
             return
         qs = parse_qs(parsed.query)
         symbols = load_symbols()
+        req_sym_raw = (qs.get("symbol", [""])[0] or "").strip().upper()
         sym = resolve_symbol(symbols, qs.get("symbol", [None])[0])
         if parsed.path == "/api/drawings" and sym:
             p = drawings_path(sym, symbols[sym]["slug"])

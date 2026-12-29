@@ -2576,20 +2576,9 @@
     const frame = $("draftChartFrame");
     const mcxWrap = $("mcxChartWrap");
     if (!frame) return;
-    const sym = appState.activeSymbol || "NIFTY";
-    const isMcx = sym === "CRUDEOIL" || sym === "CRUDEOILM";
-    if (isMcx) {
-      frame.style.display = "none";
-      if (mcxWrap) mcxWrap.style.display = "flex";
-      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live MCX INR 5m Chart (with OI S/R & Max Pain)`;
-      const growwUrl = sym === "CRUDEOILM" ? "https://groww.in/commodities/mcx_crudeoilm" : "https://groww.in/commodities/mcx_crudeoil";
-      if ($("dcOpenFullLink")) $("dcOpenFullLink").href = growwUrl;
-      dcLoadedSym = sym;
-      loadMcxChart(sym, force);
-      return;
-    }
     if (mcxWrap) mcxWrap.style.display = "none";
     frame.style.display = "";
+    const sym = appState.activeSymbol || "NIFTY";
     const url = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m`;
     if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Full Interactive Chart`;
     if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
