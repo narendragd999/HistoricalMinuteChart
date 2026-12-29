@@ -233,6 +233,7 @@
     document.querySelectorAll(".dp-tab-pane").forEach((x) => x.classList.toggle("active", x.id === `tab-${tabName}`));
     if (tabName === "payoff") requestAnimationFrame(renderPayoffChart);
     if (tabName === "builder") requestAnimationFrame(renderBuilder);
+    if (tabName === "chart") { loadDraftChart(); requestAnimationFrame(renderDraftChart); }
   }
 
   // ---------- Payoff Calculator ----------
@@ -779,6 +780,7 @@
     renderOrderbook(strat);
     if ($("tab-payoff").classList.contains("active")) renderPayoffChart();
     if ($("tab-builder").classList.contains("active")) renderBuilderAnalytics();
+    if ($("tab-chart")?.classList.contains("active")) renderDraftChart();
   }
 
   // ---------- Order Ops ----------
@@ -959,6 +961,7 @@
         saveState();
         // Update UI immediately (0ms feedback) — never wait for background pollInFlight
         renderAll();
+        if ($("tab-chart")?.classList.contains("active")) loadDraftChart(true);
         fetchChain(nextSym, "", false).then((ch) => {
           if (appState.activeSymbol !== nextSym || !ch) return;
           appState.activeExpiry = ch.expiry || "";
@@ -1122,7 +1125,355 @@
     window.addEventListener("resize", () => {
       if ($("tab-payoff").classList.contains("active")) renderPayoffChart();
       if ($("tab-builder").classList.contains("active")) renderBuilderAnalytics();
+      if ($("tab-chart")?.classList.contains("active")) renderDraftChart();
     });
+
+    // Live Index Chart controls
+    $("dcTfSel")?.addEventListener("change", () => loadDraftChart(true));
+    $("dcRangeSel")?.addEventListener("change", () => loadDraftChart(true));
+    $("dcPsychBtn")?.addEventListener("click", () => {
+      dcState.psych = !dcState.psych;
+      $("dcPsychBtn").classList.toggle("on", dcState.psych);
+      $("dcPsychBtn").textContent = dcState.psych ? "Psych Levels: ON" : "Psych Levels: OFF";
+      renderDraftChart();
+    });
+    $("dcDrawRefBtn")?.addEventListener("click", () => {
+      dcState.refTime = ($("dcRefTimeInput").value || "09:25").trim();
+      dcState.refPrice = $("dcRefPriceSel").value || "close";
+      dcState.refEnabled = true;
+      computeDraftRefLine();
+      renderDraftChart();
+      if (dcState.refLevel != null) showToast(`${dcState.refTime} (${dcState.refPrice}) line: ${fmtNum(dcState.refLevel, 2)}`);
+    });
+    $("dcClearRefBtn")?.addEventListener("click", () => {
+      dcState.refEnabled = false;
+      dcState.refLevel = null;
+      renderDraftChart();
+    });
+    $("dcResetBtn")?.addEventListener("click", () => {
+      dcState.viewEnd = dcState.candles.length + 3;
+      dcState.viewStart = Math.max(-0.5, dcState.candles.length - 120);
+      renderDraftChart();
+    });
+    wireDraftChartInteractions();
+  }
+
+  // ---------- Embedded Live Index Chart (Psych Levels + 9:25 Line) ----------
+  const dcState = {
+    symbol: "",
+    tf: "5m",
+    range: "2D",
+    candles: [],
+    prevClose: null,
+    psych: true,
+    refEnabled: true,
+    refTime: "09:25",
+    refPrice: "close",
+    refLevel: null,
+    viewStart: 0,
+    viewEnd: 100,
+    hoverIdx: -1,
+    loading: false,
+  };
+
+  function computeDraftRefLine() {
+    dcState.refLevel = null;
+    if (!dcState.refEnabled || !dcState.candles.length) return;
+    const latestDate = dcState.candles[dcState.candles.length - 1].date;
+    const target = dcState.candles.find((c) => c.date === latestDate && c.time === dcState.refTime)
+      || [...dcState.candles].reverse().find((c) => c.time === dcState.refTime);
+    if (target) dcState.refLevel = Number(target[dcState.refPrice] ?? target.close);
+  }
+
+  async function loadDraftChart(force = false) {
+    const sym = appState.activeSymbol;
+    const tf = $("dcTfSel")?.value || "5m";
+    const range = $("dcRangeSel")?.value || "2D";
+    if (!force && dcState.symbol === sym && dcState.tf === tf && dcState.range === range && dcState.candles.length) return;
+    dcState.symbol = sym;
+    dcState.tf = tf;
+    dcState.range = range;
+    if ($("dcOhlcBar")) $("dcOhlcBar").textContent = `Loading ${sym} ${tf} (${range})…`;
+    try {
+      const r = await fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&tf=${encodeURIComponent(tf)}&range=${encodeURIComponent(range)}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      if (dcState.symbol !== sym || dcState.tf !== tf || dcState.range !== range) return;
+      dcState.candles = d.candles || [];
+      dcState.prevClose = d.prevClose ?? null;
+      dcState.viewEnd = dcState.candles.length + 3;
+      dcState.viewStart = Math.max(-0.5, dcState.candles.length - Math.min(140, dcState.candles.length));
+      computeDraftRefLine();
+      if ($("dcPsychBtn")) {
+        $("dcPsychBtn").classList.toggle("on", dcState.psych);
+        $("dcPsychBtn").textContent = dcState.psych ? "Psych Levels: ON" : "Psych Levels: OFF";
+      }
+      renderDraftChart();
+    } catch {
+      if ($("dcOhlcBar")) $("dcOhlcBar").textContent = `Could not load ${sym} chart right now.`;
+    }
+  }
+
+  function renderDraftChart() {
+    const canvas = $("draftChartCanvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 60 || rect.height < 60) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+    const isLight = document.documentElement.dataset.theme === "light";
+
+    ctx.fillStyle = isLight ? "#ffffff" : "#0b1019";
+    ctx.fillRect(0, 0, W, H);
+
+    const cs = dcState.candles;
+    if (!cs.length) {
+      ctx.fillStyle = isLight ? "#64748b" : "#8b9bb4";
+      ctx.font = "13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Loading chart candles…", W / 2, H / 2);
+      return;
+    }
+
+    // Update last candle close with live spot from active chain if available
+    const ch = getChain(dcState.symbol, appState.activeExpiry);
+    if (ch?.spot && cs.length) {
+      const last = cs[cs.length - 1];
+      if (ch.spot > 0 && last.close !== ch.spot) {
+        const todayIso = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+        if (last.date === todayIso) {
+          last.close = ch.spot;
+          if (ch.spot > last.high) last.high = ch.spot;
+          if (ch.spot < last.low) last.low = ch.spot;
+        }
+      }
+    }
+
+    const pad = { l: 8, r: 72, t: 16, b: 26 };
+    const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
+    const vCount = Math.max(10, dcState.viewEnd - dcState.viewStart);
+    const i0 = Math.max(0, Math.floor(dcState.viewStart));
+    const i1 = Math.min(cs.length - 1, Math.ceil(dcState.viewEnd));
+    let yMin = Infinity, yMax = -Infinity;
+    for (let i = i0; i <= i1; i++) {
+      if (cs[i].low < yMin) yMin = cs[i].low;
+      if (cs[i].high > yMax) yMax = cs[i].high;
+    }
+    if (dcState.refLevel != null && dcState.refLevel >= yMin * 0.99 && dcState.refLevel <= yMax * 1.01) {
+      yMin = Math.min(yMin, dcState.refLevel);
+      yMax = Math.max(yMax, dcState.refLevel);
+    }
+    if (!isFinite(yMin) || !isFinite(yMax) || yMax <= yMin) { yMin = 0; yMax = 1; }
+    const yPad = (yMax - yMin) * 0.08;
+    yMin -= yPad; yMax += yPad;
+    const xOf = (idx) => pad.l + ((idx - dcState.viewStart) / vCount) * pW;
+    const yOf = (p) => pad.t + ((yMax - p) / (yMax - yMin)) * pH;
+
+    // Price grid
+    ctx.strokeStyle = isLight ? "#eef1f6" : "#151f30";
+    ctx.lineWidth = 1;
+    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= 5; i++) {
+      const yy = Math.round(pad.t + (pH * i) / 5) + 0.5;
+      const pv = yMax - ((yMax - yMin) * i) / 5;
+      ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(pad.l + pW, yy); ctx.stroke();
+      ctx.fillStyle = isLight ? "#64748b" : "#8b9bb4";
+      ctx.fillText(pv.toFixed(1), pad.l + pW + 6, yy);
+    }
+
+    // Psychological levels (bold & theme-aware)
+    if (dcState.psych) {
+      const span = yMax - yMin;
+      const isLarge = dcState.symbol === "BANKNIFTY" || dcState.symbol === "SENSEX";
+      let step = isLarge ? 500 : 100;
+      let major = isLarge ? 1000 : 500;
+      if (!isLarge) {
+        if (span > 3500) { step = 1000; major = 2000; }
+        else if (span > 1800) { step = 500; major = 1000; }
+        else if (span < 180) { step = 50; major = 100; }
+      } else {
+        if (span > 12000) { step = 2000; major = 5000; }
+        else if (span > 6000) { step = 1000; major = 2000; }
+        else if (span < 450) { step = 100; major = 500; }
+      }
+      ctx.save();
+      ctx.font = "bold 10px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      for (let lv = Math.ceil(yMin / step) * step; lv <= yMax; lv += step) {
+        const y = Math.round(yOf(lv)) + 0.5;
+        const isMaj = lv % major === 0;
+        ctx.setLineDash(isMaj ? [7, 4] : [3, 4]);
+        ctx.strokeStyle = isMaj
+          ? (isLight ? "rgba(180, 83, 9, 0.90)" : "rgba(251, 191, 36, 0.88)")
+          : (isLight ? "rgba(180, 83, 9, 0.48)" : "rgba(245, 158, 11, 0.50)");
+        ctx.lineWidth = isMaj ? 1.7 : 1.1;
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pW, y); ctx.stroke();
+        ctx.fillStyle = isMaj ? (isLight ? "#92400e" : "#fde047") : (isLight ? "rgba(146, 64, 14, 0.8)" : "rgba(252, 211, 77, 0.8)");
+        ctx.fillText(lv.toLocaleString("en-IN"), pad.l + 6, y - 2);
+      }
+      ctx.restore();
+    }
+
+    // Day separators & X-axis labels
+    let lastX = -999;
+    ctx.save();
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (let i = i0; i <= i1; i++) {
+      const x = xOf(i);
+      const isNewDay = i > 0 && cs[i].date !== cs[i - 1].date;
+      if (isNewDay) {
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isLight ? "#cbd5e1" : "#25334a";
+        ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + pH); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if ((isNewDay || x - lastX > 90) && x > pad.l + 24 && x < pad.l + pW - 24) {
+        ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+        ctx.fillText(isNewDay ? fmtShortExp(cs[i].date) : cs[i].time, x, pad.t + pH + 6);
+        lastX = x;
+      }
+    }
+    ctx.restore();
+
+    // Candlesticks
+    const bw = Math.max(1.5, Math.min(11, (pW / vCount) * 0.68));
+    for (let i = i0; i <= i1; i++) {
+      const c = cs[i], x = xOf(i);
+      const up = c.close >= c.open;
+      const col = up ? (isLight ? "#089981" : "#22c55e") : (isLight ? "#f23645" : "#ef4444");
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, yOf(c.high));
+      ctx.lineTo(x, yOf(c.low));
+      ctx.stroke();
+      const yO = yOf(c.open), yC = yOf(c.close);
+      ctx.fillStyle = col;
+      ctx.fillRect(x - bw / 2, Math.min(yO, yC), bw, Math.max(1.5, Math.abs(yC - yO)));
+    }
+
+    // 09:25 reference line
+    if (dcState.refEnabled && dcState.refLevel != null && dcState.refLevel >= yMin && dcState.refLevel <= yMax) {
+      const ry = Math.round(yOf(dcState.refLevel)) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(pad.l, ry); ctx.lineTo(pad.l + pW, ry); ctx.stroke();
+      ctx.fillStyle = "#0284c7";
+      ctx.fillRect(pad.l + pW + 2, ry - 9, pad.r - 4, 18);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${dcState.refTime} ${dcState.refLevel.toFixed(0)}`, pad.l + pW + pad.r / 2, ry);
+      ctx.restore();
+    }
+
+    // Last price pill
+    const lc = cs[cs.length - 1];
+    if (lc && lc.close >= yMin && lc.close <= yMax) {
+      const ly = Math.round(yOf(lc.close)) + 0.5;
+      const isUp = lc.close >= lc.open;
+      ctx.fillStyle = isUp ? (isLight ? "#089981" : "#16a34a") : (isLight ? "#f23645" : "#ef4444");
+      ctx.fillRect(pad.l + pW + 2, ly - 9, pad.r - 4, 18);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lc.close.toFixed(1), pad.l + pW + pad.r / 2, ly);
+    }
+
+    // Crosshair + OHLC readout
+    const hIdx = dcState.hoverIdx >= 0 && dcState.hoverIdx < cs.length ? dcState.hoverIdx : cs.length - 1;
+    const hc = cs[hIdx];
+    if (hc) {
+      if (dcState.hoverIdx >= 0) {
+        const hx = Math.round(xOf(dcState.hoverIdx)) + 0.5;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isLight ? "#64748b" : "#94a3b8";
+        ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + pH); ctx.stroke();
+        ctx.restore();
+      }
+      const chg = hc.close - hc.open;
+      const pct = hc.open ? (chg / hc.open) * 100 : 0;
+      const cls = chg >= 0 ? "up" : "down";
+      const bar = $("dcOhlcBar");
+      if (bar) {
+        bar.innerHTML = `<strong>${dcState.symbol}</strong> (${dcState.tf}) • ${hc.date} ${hc.time} • O:${hc.open.toFixed(2)} H:${hc.high.toFixed(2)} L:${hc.low.toFixed(2)} C:${hc.close.toFixed(2)} <span class="${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)</span>`;
+      }
+    }
+  }
+
+  function wireDraftChartInteractions() {
+    const c = $("draftChartCanvas");
+    if (!c) return;
+    let dragging = false, startX = 0, startVS = 0, startVE = 0, pinchD = null, pinchCnt = 0;
+    const toIdx = (clientX) => {
+      const rect = c.getBoundingClientRect();
+      const pW = rect.width - 80;
+      const frac = (clientX - rect.left - 8) / Math.max(1, pW);
+      return Math.round(dcState.viewStart + frac * (dcState.viewEnd - dcState.viewStart));
+    };
+    c.addEventListener("wheel", (e) => {
+      if (!dcState.candles.length) return;
+      e.preventDefault();
+      const cnt = dcState.viewEnd - dcState.viewStart;
+      const next = Math.max(15, Math.min(dcState.candles.length + 10, cnt * (e.deltaY > 0 ? 1.15 : 0.87)));
+      const mid = (dcState.viewStart + dcState.viewEnd) / 2;
+      dcState.viewStart = mid - next / 2;
+      dcState.viewEnd = mid + next / 2;
+      renderDraftChart();
+    }, { passive: false });
+    c.addEventListener("mousedown", (e) => { dragging = true; startX = e.clientX; startVS = dcState.viewStart; startVE = dcState.viewEnd; });
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const rect = c.getBoundingClientRect();
+      const shift = ((e.clientX - startX) / Math.max(1, rect.width - 80)) * (startVE - startVS);
+      dcState.viewStart = startVS - shift;
+      dcState.viewEnd = startVE - shift;
+      renderDraftChart();
+    });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    c.addEventListener("mousemove", (e) => { if (!dragging) { dcState.hoverIdx = toIdx(e.clientX); renderDraftChart(); } });
+    c.addEventListener("mouseleave", () => { dcState.hoverIdx = -1; renderDraftChart(); });
+    c.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        pinchD = Math.hypot(e.touches[1].clientX - e.touches[0].clientX, e.touches[1].clientY - e.touches[0].clientY) || 1;
+        pinchCnt = dcState.viewEnd - dcState.viewStart;
+      } else if (e.touches.length === 1) {
+        dragging = true; startX = e.touches[0].clientX; startVS = dcState.viewStart; startVE = dcState.viewEnd;
+      }
+    }, { passive: true });
+    c.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchD) {
+        e.preventDefault();
+        const d = Math.hypot(e.touches[1].clientX - e.touches[0].clientX, e.touches[1].clientY - e.touches[0].clientY) || 1;
+        const next = Math.max(15, Math.min(dcState.candles.length + 10, pinchCnt * (pinchD / d)));
+        const mid = (dcState.viewStart + dcState.viewEnd) / 2;
+        dcState.viewStart = mid - next / 2;
+        dcState.viewEnd = mid + next / 2;
+        renderDraftChart();
+      } else if (e.touches.length === 1 && dragging) {
+        e.preventDefault();
+        const rect = c.getBoundingClientRect();
+        const shift = ((e.touches[0].clientX - startX) / Math.max(1, rect.width - 80)) * (startVE - startVS);
+        dcState.viewStart = startVS - shift;
+        dcState.viewEnd = startVE - shift;
+        dcState.hoverIdx = toIdx(e.touches[0].clientX);
+        renderDraftChart();
+      }
+    }, { passive: false });
+    c.addEventListener("touchend", () => { dragging = false; pinchD = null; });
   }
 
   // Bind UI FIRST so clicks work instantaneously, then hydrate state & live chains

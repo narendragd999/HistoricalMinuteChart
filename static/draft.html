@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=6" />
+  <link rel="stylesheet" href="draft.css?v=7" />
 </head>
 <body>
   <div class="dp-shell">
@@ -152,6 +152,7 @@
           <button class="dp-tab" data-tab="builder">🛠 Strategy Builder</button>
           <button class="dp-tab" data-tab="chain">Option Chain (1-Click)</button>
           <button class="dp-tab" data-tab="payoff">Payoff Chart</button>
+          <button class="dp-tab" data-tab="chart">📈 Live Chart</button>
           <button class="dp-tab" data-tab="orderbook">Orderbook <span class="dp-badge" id="obCount">0</span></button>
         </div>
 
@@ -372,6 +373,46 @@
           </div>
         </section>
 
+        <!-- Tab: Live Index Chart (with Psych Levels & 9:25 Line) -->
+        <section class="dp-card dp-tab-pane" id="tab-chart">
+          <div class="dc-toolbar">
+            <div class="dc-tb-grp">
+              <select id="dcTfSel" class="dp-select sm" title="Chart timeframe">
+                <option value="1m">1m</option>
+                <option value="5m" selected>5m</option>
+                <option value="15m">15m</option>
+                <option value="30m">30m</option>
+                <option value="1h">1h</option>
+                <option value="1d">1D</option>
+              </select>
+              <select id="dcRangeSel" class="dp-select sm" title="Duration">
+                <option value="1D">1D</option>
+                <option value="2D" selected>2D</option>
+                <option value="5D">5D</option>
+                <option value="10D">10D</option>
+                <option value="1M">1M</option>
+              </select>
+              <button class="dp-nav-btn sm dc-psych-btn" id="dcPsychBtn" title="Toggle round-number psychological levels">Psych Levels: ON</button>
+            </div>
+            <div class="dc-tb-grp">
+              <input type="text" id="dcRefTimeInput" class="dp-num-in" value="09:25" maxlength="5" title="Reference candle time (HH:MM)" style="width:54px;text-align:center;" />
+              <select id="dcRefPriceSel" class="dp-select sm" title="Reference price">
+                <option value="close" selected>Close</option>
+                <option value="open">Open</option>
+                <option value="high">High</option>
+                <option value="low">Low</option>
+              </select>
+              <button class="dp-btn primary sm" id="dcDrawRefBtn">Draw</button>
+              <button class="dp-btn danger-soft sm" id="dcClearRefBtn" title="Clear 9:25 line">×</button>
+              <button class="dp-nav-btn sm" id="dcResetBtn" title="Reset zoom &amp; pan">↺ Reset</button>
+            </div>
+          </div>
+          <div class="dc-ohlc-bar" id="dcOhlcBar">Loading live chart…</div>
+          <div class="dc-canvas-wrap">
+            <canvas id="draftChartCanvas"></canvas>
+          </div>
+        </section>
+
         <!-- Tab: Orderbook -->
         <section class="dp-card dp-tab-pane" id="tab-orderbook">
           <div class="dp-table-wrap">
@@ -469,6 +510,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=4"></script>
+  <script src="draft.js?v=5"></script>
 </body>
 </html>
