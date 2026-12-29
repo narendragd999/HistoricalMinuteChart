@@ -240,7 +240,28 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+  padding-bottom: 10px;
+}
+.dp-main::-webkit-scrollbar,
+.dp-sidebar::-webkit-scrollbar,
+.dp-table-wrap::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.dp-main::-webkit-scrollbar-thumb,
+.dp-sidebar::-webkit-scrollbar-thumb,
+.dp-table-wrap::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 999px;
+}
+.dp-main::-webkit-scrollbar-track,
+.dp-sidebar::-webkit-scrollbar-track,
+.dp-table-wrap::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .dp-strat-hdr {
@@ -1312,11 +1333,19 @@ html, body {
 .oi-sw.ce-hol { border: 2px solid #ef4444; background: transparent; }
 .oi-sw.spot { background: #f59e0b; width: 3px; height: 12px; }
 
+#tab-oi.active {
+  flex: none;
+  overflow: visible;
+}
 .oi-canvas-wrap {
-  flex: 1 1 0;
-  min-height: 280px;
+  flex: none;
+  height: 360px;
+  min-height: 360px;
   position: relative;
   width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 #oiChartCanvas {
   width: 100%;

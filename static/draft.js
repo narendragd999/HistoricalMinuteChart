@@ -1556,7 +1556,7 @@
     const isLight = document.documentElement.dataset.theme === "light";
     ctx.clearRect(0, 0, W, H);
 
-    const pad = { l: 58, r: 16, t: 26, b: 40 };
+    const pad = { l: 58, r: 16, t: 28, b: 54 };
     const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
     let maxVal = 1;
     for (const r of rows) {
