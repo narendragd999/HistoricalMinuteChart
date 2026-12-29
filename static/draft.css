@@ -839,45 +839,97 @@ html, body {
 .sb-empty-card strong { color: var(--text); font-size: 13px; }
 
 @media (max-width: 1120px) {
+  html, body {
+    height: auto;
+    overflow-y: auto;
+  }
   .dp-shell {
+    display: block;
     height: auto;
     min-height: 100dvh;
     overflow: visible;
   }
   .dp-body {
+    display: block;
     overflow: visible;
-    flex: none;
+    padding: 8px;
   }
   .dp-main {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     overflow: visible;
   }
   .dp-tab-pane {
+    display: none;
     overflow: visible;
-    flex: none;
+    height: auto;
+    min-height: 0;
+  }
+  .dp-tab-pane.active {
+    display: block;
+    height: auto;
   }
   .sb-grid {
-    grid-template-columns: 1fr;
+    display: block;
+    height: auto;
     overflow: visible;
   }
   .sb-left {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
+    display: block;
+    height: auto;
     max-height: none;
+    min-height: auto;
     overflow: visible;
+    border-right: none;
+    border-bottom: 2px solid var(--border);
   }
   .sb-right {
+    display: block;
+    height: auto;
+    min-height: auto;
     overflow: visible;
   }
   .sb-legs-wrap {
-    flex: none;
+    display: flex;
+    flex-direction: column;
+    height: auto;
     max-height: none;
+    min-height: auto;
+    overflow: visible;
+    padding: 8px;
+    gap: 8px;
+  }
+  .sb-subpane {
+    display: none;
+    height: auto;
+    min-height: 0;
     overflow: visible;
   }
+  .sb-subpane.active {
+    display: block;
+  }
+  .sb-canvas-wrap {
+    display: block;
+    width: 100%;
+    height: 240px;
+    min-height: 240px;
+  }
+  .dp-canvas-wrap {
+    display: block;
+    width: 100%;
+    height: 280px;
+    min-height: 280px;
+  }
   .sb-exec-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     position: static;
     background: var(--panel-2);
     border-top: 1px solid var(--border);
     padding: 10px;
+    gap: 8px;
   }
   .sb-exec-btns {
     width: 100%;
@@ -887,18 +939,19 @@ html, body {
   }
   .sb-exec-btns .dp-btn {
     justify-content: center;
-    min-height: 40px;
+    min-height: 42px;
     font-size: 13px;
   }
   .sb-kpis {
     grid-template-columns: repeat(2, 1fr);
   }
-  .sb-canvas-wrap {
-    min-height: 220px;
-  }
   .dp-table-wrap {
-    max-height: 60vh;
-    overflow: auto;
+    max-height: none;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dp-tabs {
+    padding-bottom: 2px;
     -webkit-overflow-scrolling: touch;
   }
 }
