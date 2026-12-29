@@ -44,7 +44,30 @@
   };
   const uid = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const nowStr = () => new Date().toLocaleTimeString("en-IN", { hour12: false });
+  const nowDateTimeStr = () => {
+    const d = new Date();
+    const mon = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()];
+    return `${String(d.getDate()).padStart(2, "0")} ${mon} ${d.toLocaleTimeString("en-IN", { hour12: false })}`;
+  };
   const escapeHtml = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // Live intraday tick buffer per option contract (key: "SYM|EXP|STRIKE|TYPE")
+  const strikeTicks = new Map();
+  let activeStrikeModal = null;
+  let scHoverIdx = -1;
+  const strikeKey = (sym, exp, strike, type) => `${sym}|${exp}|${Number(strike)}|${type}`;
+  function recordStrikeTick(sym, exp, strike, type, ltp) {
+    if (!(ltp > 0)) return;
+    const k = strikeKey(sym, exp, strike, type);
+    let arr = strikeTicks.get(k);
+    if (!arr) { arr = []; strikeTicks.set(k, arr); }
+    const last = arr[arr.length - 1];
+    const ts = nowStr();
+    if (!last || last.ltp !== ltp || last.ts !== ts) {
+      arr.push({ ts, ltp });
+      if (arr.length > 500) arr.shift();
+    }
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -191,7 +214,10 @@
   }
   function getLegQuote(leg) {
     const q = getStrikeQuote(leg.symbol, leg.expiry, leg.strike, leg.type);
-    if (q.ltp > 0) leg.lastLtp = q.ltp;
+    if (q.ltp > 0) {
+      leg.lastLtp = q.ltp;
+      recordStrikeTick(leg.symbol, leg.expiry, leg.strike, leg.type, q.ltp);
+    }
     if (q.iv > 0) leg.lastIv = q.iv;
     return {
       ltp: q.ltp > 0 ? q.ltp : (leg.lastLtp ?? leg.avg ?? 0),
@@ -616,16 +642,23 @@
         <input type="checkbox" class="si-chk" data-id="${s.id}" ${selSet.has(s.id) ? "checked" : ""} />
         <div class="dp-si-info"><div class="dp-si-name">${escapeHtml(s.name)}</div><div class="dp-si-meta">${sm.openCount} of ${sm.totalLegs} positions</div></div>
         <div class="dp-si-pnl ${sm.total > 0.01 ? "up" : sm.total < -0.01 ? "down" : ""}">${fmtSigned(sm.total, 0)}</div>
+        <button type="button" class="dp-icon-btn si-del-btn" data-id="${s.id}" title="Delete strategy">🗑</button>
       </div>`;
     }).join("");
     document.querySelectorAll(".dp-strat-item").forEach((el) => {
       el.addEventListener("click", (e) => {
-        if (e.target.classList.contains("si-chk")) return;
+        if (e.target.classList.contains("si-chk") || e.target.closest(".si-del-btn")) return;
         appState.activeStrategyId = el.dataset.id;
         const st = getActiveStrat();
         if (st?.symbol) appState.activeSymbol = st.symbol;
         $("dpSidebar").classList.remove("open");
         saveState(); renderAll(); refreshVisibleChains(false);
+      });
+    });
+    document.querySelectorAll(".si-del-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteStrategyById(btn.dataset.id);
       });
     });
     document.querySelectorAll(".si-chk").forEach((cb) => {
@@ -684,9 +717,16 @@
       const lotSize = l.lotSize || LOT_SIZES[l.symbol] || 1;
       const lots = l.openQty / lotSize;
       const inst = l.type === "FUT" ? `${fmtShortExp(l.expiry)} ${l.symbol} FUT` : `${fmtShortExp(l.expiry)} ${l.strike} ${l.type}`;
+      const timeMeta = [
+        l.entryTime ? `In: ${l.entryTime}` : "",
+        l.exitTime ? `Out: ${l.exitTime}` : "",
+      ].filter(Boolean).join(" • ");
       return `<tr class="${isClosed ? "closed-row" : ""}">
         <td><input type="checkbox" class="leg-chk" data-id="${l.id}" checked /></td>
-        <td><span class="dp-bs ${sideCls}">${sideCls.toUpperCase()}</span><strong>${inst}</strong> <span style="color:var(--muted);font-size:11px;">${l.symbol}</span></td>
+        <td>
+          <div><span class="dp-bs ${sideCls}">${sideCls.toUpperCase()}</span><strong class="dp-strike-link" data-leg-id="${l.id}" title="Click to view live strike chart">${inst}</strong> <span style="color:var(--muted);font-size:11px;">${l.symbol}</span></div>
+          ${timeMeta ? `<div class="dp-leg-times">${escapeHtml(timeMeta)}</div>` : ""}
+        </td>
         <td class="num">${l.openQty} <span style="color:var(--muted);font-size:11px;">(${Number.isInteger(lots) ? lots : lots.toFixed(1)}L)</span></td>
         <td class="num">${fmtNum(l.avg, 2)}</td>
         <td class="num ${flash}"><strong>${fmtNum(p.ltp, 2)}</strong></td>
@@ -708,6 +748,12 @@
         else if (act === "edit") openEditLeg(id);
         else if (act === "exit") exitLeg(id);
         else if (act === "del") deleteLeg(id);
+      });
+    });
+    body.querySelectorAll(".dp-strike-link").forEach((el) => {
+      el.addEventListener("click", () => {
+        const leg = getActiveStrat()?.legs.find((x) => x.id === el.dataset.legId);
+        if (leg) openStrikeChartModal(leg);
       });
     });
   }
@@ -754,15 +800,29 @@
     $("obCount").textContent = String(orders.length);
     const body = $("orderbookBody");
     if (!orders.length) { body.innerHTML = `<tr><td colspan="7" class="empty-cell">No paper orders placed yet.</td></tr>`; return; }
-    body.innerHTML = [...orders].reverse().map((o) => `<tr>
+    body.innerHTML = [...orders].reverse().map((o, i) => `<tr>
       <td class="dp-mono">${escapeHtml(o.time)}</td>
       <td><span class="dp-bs ${o.side === "BUY" ? "b" : "s"}">${o.side[0]}</span>${o.side}</td>
-      <td><strong>${escapeHtml(o.instrument)}</strong></td>
+      <td><strong class="dp-strike-link ob-strike-link" data-oidx="${orders.length - 1 - i}" title="Click to view strike chart">${escapeHtml(o.instrument)}</strong></td>
       <td class="num">${o.qty}</td>
       <td class="num">${fmtNum(o.price, 2)}</td>
       <td class="num ${o.realizedPnl > 0.01 ? "up" : o.realizedPnl < -0.01 ? "down" : ""}">${o.realizedPnl != null ? fmtSigned(o.realizedPnl, 0) : "—"}</td>
       <td style="color:var(--muted);">${escapeHtml(o.note || "")}</td>
     </tr>`).join("");
+    body.querySelectorAll(".ob-strike-link").forEach((el) => {
+      el.addEventListener("click", () => {
+        const o = orders[Number(el.dataset.oidx)];
+        if (!o) return;
+        const m = String(o.instrument || "").match(/^([A-Z]+)\s+(\d+\s+\w+)\s+(\d+(?:\.\d+)?)\s+(CE|PE)$/);
+        if (o.symbol && o.expiry && o.strike && o.type) {
+          openStrikeChartModal({ symbol: o.symbol, expiry: o.expiry, strike: o.strike, type: o.type, avg: o.price, openQty: o.side === "BUY" ? o.qty : -o.qty });
+        } else if (m) {
+          const leg = (getActiveStrat()?.legs || []).find((l) => l.symbol === m[1] && Number(l.strike) === Number(m[3]) && l.type === m[4]);
+          if (leg) openStrikeChartModal(leg);
+          else showToast("Strike chart available for active/recent legs");
+        }
+      });
+    });
   }
 
   function renderPayoffChart() {
@@ -788,6 +848,7 @@
     if ($("tab-payoff").classList.contains("active")) renderPayoffChart();
     if ($("tab-builder").classList.contains("active")) renderBuilderAnalytics();
     if ($("tab-chart")?.classList.contains("active")) renderDraftChart();
+    if (activeStrikeModal && !$("strikeChartModal")?.hidden) renderStrikeChart();
   }
 
   // ---------- Order Ops ----------
@@ -798,6 +859,7 @@
     const inst = type === "FUT" ? `${fmtShortExp(expiry)} ${symbol} FUT` : `${fmtShortExp(expiry)} ${strike} ${type}`;
     const existing = strat.legs.find((l) => l.symbol === symbol && l.expiry === expiry && l.type === type && Number(l.strike) === Number(strike) && l.openQty !== 0);
     let realized = null;
+    const tsNow = nowDateTimeStr();
     if (existing) {
       const sameDir = (existing.openQty > 0 && signedQty > 0) || (existing.openQty < 0 && signedQty < 0);
       if (sameDir) {
@@ -810,15 +872,19 @@
         existing.booked = (existing.booked || 0) + realized;
         const rem = existing.openQty + signedQty;
         existing.openQty = rem;
-        if (rem !== 0 && (rem > 0) !== (existing.initialSide === "BUY")) {
+        if (rem === 0) {
+          existing.exitTime = tsNow;
+        } else if ((rem > 0) !== (existing.initialSide === "BUY")) {
           existing.avg = price;
           existing.initialSide = rem > 0 ? "BUY" : "SELL";
+          existing.entryTime = tsNow;
+          existing.exitTime = "";
         }
       }
     } else {
-      strat.legs.push({ id: uid(), symbol, expiry, strike: Number(strike), type, initialSide: side, openQty: signedQty, lotSize, avg: price, lastLtp: price, lastIv: iv || 14, booked: 0 });
+      strat.legs.push({ id: uid(), symbol, expiry, strike: Number(strike), type, initialSide: side, openQty: signedQty, lotSize, avg: price, lastLtp: price, lastIv: iv || 14, booked: 0, entryTime: tsNow, exitTime: "" });
     }
-    strat.orders.push({ time: nowStr(), side, instrument: `${symbol} ${inst}`, qty: Math.abs(signedQty), price, realizedPnl: realized, note: `${lots}L × ${lotSize}` });
+    strat.orders.push({ time: tsNow, side, instrument: `${symbol} ${inst}`, symbol, expiry, strike: Number(strike), type, qty: Math.abs(signedQty), price, realizedPnl: realized, note: `${lots}L × ${lotSize}` });
     saveState(); renderAll();
     if (!silent) showToast(`${side} ${Math.abs(signedQty)} ${inst} @ ₹${fmtNum(price, 2)}`);
   }
@@ -947,14 +1013,7 @@
     const renameFn = () => { const st = getActiveStrat(); if (!st) return; const n = prompt("Rename strategy:", st.name); if (n && n.trim()) { st.name = n.trim(); saveState(); renderAll(); } };
     $("renameStratBtn").addEventListener("click", renameFn);
     $("activeStratName").addEventListener("click", renameFn);
-    $("deleteStratBtn").addEventListener("click", () => {
-      if (appState.strategies.length <= 1) { showToast("Keep at least 1 strategy"); return; }
-      const st = getActiveStrat(); if (!st || !confirm(`Delete "${st.name}"?`)) return;
-      appState.strategies = appState.strategies.filter((s) => s.id !== st.id);
-      appState.selectedStrategyIds = appState.selectedStrategyIds.filter((id) => id !== st.id);
-      appState.activeStrategyId = appState.strategies[0].id;
-      saveState(); renderAll();
-    });
+    $("deleteStratBtn").addEventListener("click", () => deleteStrategyById(appState.activeStrategyId));
     $("exitAllBtn").addEventListener("click", () => {
       const open = (getActiveStrat()?.legs || []).filter((l) => l.openQty !== 0);
       if (!open.length) { showToast("No open positions"); return; }
@@ -1195,6 +1254,135 @@
     if (target) dcState.refLevel = Number(target[dcState.refPrice] ?? target.close);
   }
 
+  function deleteStrategyById(id) {
+    const st = appState.strategies.find((s) => s.id === id);
+    if (!st) return;
+    if (!confirm(`Delete strategy "${st.name}"?`)) return;
+    appState.strategies = appState.strategies.filter((s) => s.id !== id);
+    appState.selectedStrategyIds = appState.selectedStrategyIds.filter((x) => x !== id);
+    if (!appState.strategies.length) {
+      const fresh = makeDefaultStrategy(appState.activeSymbol || "NIFTY");
+      appState.strategies = [fresh];
+      appState.activeStrategyId = fresh.id;
+      appState.selectedStrategyIds = [fresh.id];
+    } else if (appState.activeStrategyId === id) {
+      appState.activeStrategyId = appState.strategies[0].id;
+    }
+    saveState();
+    renderAll();
+    showToast(`Deleted "${st.name}"`);
+  }
+
+  function openStrikeChartModal(leg) {
+    activeStrikeModal = {
+      symbol: leg.symbol,
+      expiry: leg.expiry,
+      strike: Number(leg.strike),
+      type: leg.type,
+      avg: Number(leg.avg || 0),
+      openQty: Number(leg.openQty || 0),
+    };
+    scHoverIdx = -1;
+    const modal = $("strikeChartModal");
+    if (modal) modal.hidden = false;
+    renderStrikeChart();
+  }
+
+  function renderStrikeChart() {
+    if (!activeStrikeModal) return;
+    const m = activeStrikeModal;
+    const q = getStrikeQuote(m.symbol, m.expiry, m.strike, m.type);
+    const ltp = q.ltp > 0 ? q.ltp : m.avg;
+    recordStrikeTick(m.symbol, m.expiry, m.strike, m.type, ltp);
+    const ticks = strikeTicks.get(strikeKey(m.symbol, m.expiry, m.strike, m.type)) || [{ ts: nowStr(), ltp }];
+    const pts = ticks.length === 1 ? [{ ts: "Entry", ltp: m.avg || ltp }, ticks[0]] : ticks;
+
+    const inst = m.type === "FUT" ? `${fmtShortExp(m.expiry)} ${m.symbol} FUT` : `${fmtShortExp(m.expiry)} ${m.strike} ${m.type}`;
+    const pnl = m.openQty !== 0 ? (ltp - m.avg) * m.openQty : 0;
+    const diff = ltp - m.avg;
+    const pct = m.avg > 0 ? (diff / m.avg) * 100 : 0;
+    $("scModalTitle").textContent = `${m.symbol} ${inst}`;
+    $("scModalSub").innerHTML = `Avg: ₹${fmtNum(m.avg, 2)} • Live LTP: <strong>₹${fmtNum(ltp, 2)}</strong> (${diff >= 0 ? "+" : ""}${diff.toFixed(2)}, ${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)` +
+      (m.openQty !== 0 ? ` • P&L: <strong class="${pnl >= 0 ? "up" : "down"}">${fmtSigned(pnl, 0)}</strong>` : "");
+
+    const canvas = $("strikeChartCanvas");
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.clearRect(0, 0, W, H);
+
+    const pad = { l: 56, r: 16, t: 18, b: 26 };
+    const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
+    let yMin = m.avg > 0 ? m.avg : Infinity, yMax = m.avg > 0 ? m.avg : -Infinity;
+    for (const p of pts) { if (p.ltp < yMin) yMin = p.ltp; if (p.ltp > yMax) yMax = p.ltp; }
+    const yPad = Math.max(0.5, (yMax - yMin) * 0.18);
+    yMin -= yPad; yMax += yPad;
+    const xOf = (i) => pad.l + (i / Math.max(1, pts.length - 1)) * pW;
+    const yOf = (v) => pad.t + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * pH;
+
+    // Grid
+    ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
+    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= 4; i++) {
+      const yy = pad.t + (pH * i) / 4;
+      const val = yMax - ((yMax - yMin) * i) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
+      ctx.fillStyle = isLight ? "#64748b" : "#8b9bb4";
+      ctx.fillText(val.toFixed(2), pad.l - 6, yy);
+    }
+
+    // Entry Avg dashed line
+    if (m.avg >= yMin && m.avg <= yMax) {
+      const ay = Math.round(yOf(m.avg)) + 0.5;
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(pad.l, ay); ctx.lineTo(W - pad.r, ay); ctx.stroke();
+      ctx.fillStyle = "#f59e0b";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`Avg ${m.avg.toFixed(2)}`, pad.l + 4, ay - 2);
+      ctx.restore();
+    }
+
+    // Price line + soft fill
+    const isProfit = m.openQty === 0 ? diff >= 0 : pnl >= 0;
+    const lineCol = isProfit ? "#22c55e" : "#ef4444";
+    ctx.beginPath();
+    pts.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.ltp)) : ctx.moveTo(xOf(i), yOf(p.ltp)));
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.lineTo(xOf(pts.length - 1), pad.t + pH);
+    ctx.lineTo(xOf(0), pad.t + pH);
+    ctx.closePath();
+    ctx.fillStyle = isProfit ? "rgba(34, 197, 94, 0.14)" : "rgba(239, 68, 68, 0.14)";
+    ctx.fill();
+
+    // Hover point
+    const hi = scHoverIdx >= 0 && scHoverIdx < pts.length ? scHoverIdx : pts.length - 1;
+    const hp = pts[hi];
+    ctx.fillStyle = lineCol;
+    ctx.beginPath(); ctx.arc(xOf(hi), yOf(hp.ltp), 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(pts[0].ts, pad.l + 24, pad.t + pH + 6);
+    ctx.fillText(pts[pts.length - 1].ts, W - pad.r - 24, pad.t + pH + 6);
+    $("scHoverInfo").textContent = `${hp.ts} • Option Price: ₹${fmtNum(hp.ltp, 2)} • ${ticks.length} live tick(s) recorded`;
+  }
+
   let dcLoadedSym = "";
   function loadDraftChart(force = false) {
     const frame = $("draftChartFrame");
@@ -1211,6 +1399,30 @@
   function mergeDraftLiveBars() { return Promise.resolve(); }
   function wireDraftChartInteractions() {
     $("dcReloadFrameBtn")?.addEventListener("click", () => loadDraftChart(true));
+    $("closeStrikeChartModal")?.addEventListener("click", () => { $("strikeChartModal").hidden = true; activeStrikeModal = null; });
+    $("scOpenIdxBtn")?.addEventListener("click", () => {
+      if (activeStrikeModal) {
+        appState.activeSymbol = activeStrikeModal.symbol;
+        $("strikeChartModal").hidden = true;
+        activeStrikeModal = null;
+        switchTab("chart");
+      }
+    });
+    const sc = $("strikeChartCanvas");
+    if (sc) {
+      const handle = (x) => {
+        if (!activeStrikeModal) return;
+        const rect = sc.getBoundingClientRect();
+        const ticks = strikeTicks.get(strikeKey(activeStrikeModal.symbol, activeStrikeModal.expiry, activeStrikeModal.strike, activeStrikeModal.type)) || [];
+        if (ticks.length < 2) return;
+        const frac = Math.max(0, Math.min(1, (x - rect.left - 56) / Math.max(1, rect.width - 72)));
+        scHoverIdx = Math.round(frac * (ticks.length - 1));
+        renderStrikeChart();
+      };
+      sc.addEventListener("mousemove", (e) => handle(e.clientX));
+      sc.addEventListener("touchmove", (e) => { if (e.touches[0]) handle(e.touches[0].clientX); }, { passive: true });
+      sc.addEventListener("mouseleave", () => { scHoverIdx = -1; renderStrikeChart(); });
+    }
   }
 
 

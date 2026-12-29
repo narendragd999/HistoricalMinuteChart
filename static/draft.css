@@ -1144,3 +1144,35 @@ html, body {
     min-height: 540px;
   }
 }
+
+/* Strategy sidebar delete button & clickable strike links */
+.dp-strat-item .si-del-btn {
+  opacity: 0.55;
+  padding: 2px 5px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.dp-strat-item:hover .si-del-btn,
+.dp-strat-item .si-del-btn:hover {
+  opacity: 1;
+  color: #f87171;
+}
+.dp-strike-link {
+  cursor: pointer;
+  text-decoration: underline dotted rgba(96, 165, 250, 0.55);
+  text-underline-offset: 3px;
+}
+.dp-strike-link:hover {
+  color: #60a5fa;
+  text-decoration-style: solid;
+}
+.dp-leg-times {
+  font-size: 10px;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  margin-top: 2px;
+  padding-left: 26px;
+}
+.dp-modal-card.lg {
+  max-width: 720px;
+}
