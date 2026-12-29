@@ -535,15 +535,24 @@
       signedQty: (l.side === "BUY" ? 1 : -1) * Math.round(l.lots * sbMult * (l.lotSize || LOT_SIZES[l.symbol] || 1)),
     }));
 
-    // Net Premium
-    let netPrem = 0, timeVal = 0, intrVal = 0, marginEst = 0;
+    // Net Premium + Zerodha-style Estimated Margin & Funds Needed (BUY-hedge-first assumption)
+    let netPrem = 0, timeVal = 0, intrVal = 0, nakedShortMargin = 0, longPrem = 0, hasShort = false, hasLong = false, isMcxStrat = false;
     for (const l of calcLegs) {
+      const symL = String(l.symbol || "").toUpperCase();
+      const isMcxL = symL === "CRUDEOIL" || symL === "CRUDEOILM";
+      if (isMcxL) isMcxStrat = true;
+      const baseRate = isMcxL ? 0.20 : 0.105; // Est. SPAN+Exp: ~20% MCX Crude Oil vs ~10.5% Equity Index
       netPrem += -l.price * l.signedQty; // positive = Credit (Get), negative = Debit (Pay)
       const iv0 = l.type === "FUT" ? 0 : (l.type === "CE" ? Math.max(0, spot - l.strike) : Math.max(0, l.strike - spot));
       intrVal += iv0 * l.signedQty;
       timeVal += (l.price - iv0) * l.signedQty;
-      if (l.signedQty < 0) marginEst += Math.abs(l.signedQty) * spot * 0.085;
-      else marginEst += Math.abs(l.signedQty) * l.price;
+      if (l.signedQty < 0) {
+        hasShort = true;
+        nakedShortMargin += Math.abs(l.signedQty) * spot * baseRate;
+      } else {
+        hasLong = true;
+        longPrem += Math.abs(l.signedQty) * l.price;
+      }
     }
     $("sbPremLabel").textContent = netPrem >= 0 ? "Net Credit (Get):" : "Net Debit (Pay):";
     $("sbPremVal").textContent = fmtINR(Math.abs(netPrem), 0);
@@ -587,9 +596,45 @@
       $("sbPOP").textContent = `${stats.pop}%`;
       $("sbTimeVal").textContent = fmtSigned(timeVal, 0);
       $("sbIntrVal").textContent = fmtSigned(intrVal, 0);
-      $("sbMargin").textContent = fmtINR(Math.min(marginEst, stats.maxL != null ? Math.max(Math.abs(stats.maxL), marginEst * 0.4) : marginEst), 0);
+      const isHedged = hasShort && hasLong && stats.maxL != null;
+      const finalMargin = !hasShort
+        ? longPrem
+        : isHedged
+        ? Math.min(nakedShortMargin, Math.max(Math.abs(stats.maxL) * 1.15, nakedShortMargin * 0.25))
+        : nakedShortMargin + longPrem;
+      // Zerodha rule: BUY hedge first → peak cash ≈ longPrem + hedged short requirement
+      const fundsNeeded = !hasShort
+        ? longPrem
+        : isHedged
+        ? Math.max(finalMargin, longPrem + Math.abs(stats.maxL) * 1.05)
+        : finalMargin;
+      const hedgeBenefit = isHedged ? Math.max(0, (nakedShortMargin + longPrem) - finalMargin) : 0;
+
+      $("sbMargin").textContent = fmtINR(finalMargin, 0);
+      const subEl = $("sbMarginSub");
+      if (subEl) {
+        if (isHedged && hedgeBenefit > 0) {
+          subEl.innerHTML = `Funds: <b>${fmtINR(fundsNeeded, 0)}</b> · <span style="color:#4ade80">Saved ${fmtINR(hedgeBenefit, 0)}</span>`;
+        } else if (hasShort) {
+          subEl.textContent = `Funds: ${fmtINR(fundsNeeded, 0)} (naked)`;
+        } else {
+          subEl.textContent = `Premium only (BUY)`;
+        }
+      }
+      const boxEl = $("sbMarginBox");
+      if (boxEl) {
+        boxEl.title = [
+          `Estimated Zerodha-Style Margin (${isMcxStrat ? "MCX ~20% base" : "Index ~10.5% base"})`,
+          `• Final Margin (blocked): ${fmtINR(finalMargin, 0)}`,
+          `• Funds Needed (BUY-hedge-first): ${fmtINR(fundsNeeded, 0)}`,
+          hedgeBenefit > 0 ? `• Hedge Benefit (saved): ${fmtINR(hedgeBenefit, 0)}` : `• Hedge Benefit: ₹0 (add protective BUY leg to reduce margin)`,
+          hasShort && hasLong ? `• Tip: On Zerodha, execute BUY hedge leg FIRST → SELL leg second.` : "",
+          `Note: Estimated only — exact SPAN/Exposure requires broker API.`,
+        ].filter(Boolean).join("\n");
+      }
     } else {
       ["sbMaxP","sbMaxL","sbBE","sbRR","sbPOP","sbTimeVal","sbIntrVal","sbMargin"].forEach((id) => { $(id).textContent = "—"; });
+      if ($("sbMarginSub")) $("sbMarginSub").textContent = "";
     }
 
     drawPayoffCanvas($("sbPayoffCanvas"), calcLegs, spot, sbHoverSpot, "sbPayoffHover", sbSimDays, targetSpot);

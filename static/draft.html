@@ -317,7 +317,11 @@
                 <div class="sb-kpi"><span>POP</span><strong id="sbPOP">—</strong></div>
                 <div class="sb-kpi"><span>Time Value</span><strong id="sbTimeVal">—</strong></div>
                 <div class="sb-kpi"><span>Intrinsic</span><strong id="sbIntrVal">—</strong></div>
-                <div class="sb-kpi"><span>Est. Margin</span><strong id="sbMargin">—</strong></div>
+                <div class="sb-kpi" id="sbMarginBox" style="cursor:help;" title="Estimated Zerodha-style margin (exact SPAN requires broker API)">
+                  <span>Est. Margin</span>
+                  <strong id="sbMargin">—</strong>
+                  <span id="sbMarginSub" style="font-size:9.5px;color:#94a3b8;line-height:1.15;margin-top:2px;"></span>
+                </div>
               </div>
 
               <div class="sb-subtabs">
@@ -686,6 +690,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=30"></script>
+  <script src="draft.js?v=31"></script>
 </body>
 </html>
