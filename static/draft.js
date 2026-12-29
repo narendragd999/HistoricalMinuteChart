@@ -952,13 +952,32 @@
 
     document.querySelectorAll("#symPills .dp-pill").forEach((b) => {
       b.addEventListener("click", () => {
-        appState.activeSymbol = b.dataset.sym; appState.activeExpiry = "";
-        const st = getActiveStrat(); if (st) st.symbol = b.dataset.sym;
+        const nextSym = b.dataset.sym;
+        appState.activeSymbol = nextSym;
+        appState.activeExpiry = "";
+        const st = getActiveStrat(); if (st) st.symbol = nextSym;
         saveState();
-        refreshVisibleChains(false);
+        // Update UI immediately (0ms feedback) — never wait for background pollInFlight
+        renderAll();
+        fetchChain(nextSym, "", false).then((ch) => {
+          if (appState.activeSymbol !== nextSym || !ch) return;
+          appState.activeExpiry = ch.expiry || "";
+          $("lastTickTs").textContent = nowStr();
+          renderAll();
+        });
       });
     });
-    $("expirySelect").addEventListener("change", () => { appState.activeExpiry = $("expirySelect").value; refreshVisibleChains(false); });
+    $("expirySelect").addEventListener("change", () => {
+      const sym = appState.activeSymbol;
+      const exp = $("expirySelect").value;
+      appState.activeExpiry = exp;
+      renderAll();
+      fetchChain(sym, exp, false).then((ch) => {
+        if (appState.activeSymbol !== sym || appState.activeExpiry !== exp || !ch) return;
+        $("lastTickTs").textContent = nowStr();
+        renderAll();
+      });
+    });
     document.querySelectorAll(".dp-tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
 
     // Builder Events
@@ -1115,5 +1134,11 @@
     renderAll();
     await refreshVisibleChains(false);
     startPolling();
+    // Quietly warm cache for all 5 indices so switching pills feels instantaneous
+    setTimeout(() => {
+      ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"].forEach((s) => {
+        if (!chains.has(chainKey(s, ""))) fetchChain(s, "", false);
+      });
+    }, 800);
   })();
 })();
