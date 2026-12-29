@@ -2059,6 +2059,51 @@
     } catch {}
   }
 
+  function getIstDateInfo() {
+    const now = new Date();
+    const istDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(now);
+    const istTime = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit", minute: "2-digit", hour12: false,
+    }).format(now);
+    return { istDate, istTime };
+  }
+
+  function tradingDaysToExpiry(expIso, todayIst) {
+    if (!expIso || !todayIst) return 1;
+    if (expIso <= todayIst) return 0;
+    const [y1, m1, d1] = todayIst.split("-").map(Number);
+    const [y2, m2, d2] = expIso.split("-").map(Number);
+    const cur = new Date(Date.UTC(y1, m1 - 1, d1));
+    const end = new Date(Date.UTC(y2, m2 - 1, d2));
+    let count = 0;
+    while (cur < end) {
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      const dow = cur.getUTCDay();
+      if (dow !== 0 && dow !== 6) count++;
+    }
+    return count;
+  }
+
+  function trackStraddleBaseline(sym, exp, strike, sum, todayIst, istTime) {
+    const key = `dp_strad_base_${todayIst}_${sym}_${exp}`;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Number(parsed.basePrice) > 0) return parsed;
+      }
+      const entry = { strike: Number(strike), basePrice: Number(sum), timeStr: istTime };
+      localStorage.setItem(key, JSON.stringify(entry));
+      return entry;
+    } catch {
+      return { strike: Number(strike), basePrice: Number(sum), timeStr: istTime };
+    }
+  }
+
   function updateExtraBadges() {
     const sb = $("state925Badge");
     if (sb) {
@@ -2079,6 +2124,7 @@
     if (vb && lastVix?.value) {
       const v = lastVix.value;
       const sgn = lastVix.chgPct >= 0 ? "+" : "";
+      const vix1dPct = v / Math.sqrt(252);
       const regime = v < 12 ? "Very Low / Calm Vol (strong theta decay, breakout watch)"
         : v < 16 ? "Normal / Calm Vol (ideal for option sellers)"
         : v < 20 ? "Elevated Vol (wider swings, hedge strictly)"
@@ -2088,7 +2134,7 @@
         : "Mild intraday change → steady volatility.";
       vb.textContent = `VIX ${v.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)`;
       vb.className = `dp-mini-pill ${lastVix.chgPct >= 2 ? "bear" : lastVix.chgPct <= -2 ? "bull" : ""}`;
-      vb.title = `India VIX: ${v.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)\n• Regime: ${regime}\n• Today: ${moveNote}\n• Typical range: 11–18`;
+      vb.title = `India VIX: ${v.toFixed(2)} (${sgn}${lastVix.chgPct.toFixed(1)}%)\n• Regime: ${regime}\n• Implied 1-day 1σ move: ±${vix1dPct.toFixed(2)}% (VIX ÷ √252)\n• Today: ${moveNote}\n• Typical range: 11–18`;
     }
     const stradB = $("straddleBadge");
     if (stradB) {
@@ -2096,13 +2142,57 @@
       const atmRow = ch?.map?.get(Number(ch.atmStrike));
       if (atmRow && (atmRow.ceLtp > 0 || atmRow.peLtp > 0)) {
         const sum = Number(atmRow.ceLtp || 0) + Number(atmRow.peLtp || 0);
-        const lo = Math.round(ch.spot - sum);
-        const hi = Math.round(ch.spot + sum);
-        stradB.textContent = `${ch.atmStrike} Straddle: ₹${sum.toFixed(1)}`;
-        stradB.title = `ATM Straddle (${fmtShortExp(ch.expiry)} ${ch.atmStrike} CE + PE): ₹${sum.toFixed(1)}\n• Expected move by expiry: ±${Math.round(sum)} pts\n• Implied range: ${lo.toLocaleString("en-IN")} – ${hi.toLocaleString("en-IN")}\n• Falling straddle = range-bound theta decay (good for sellers).\n• Rising straddle = expansion / breakout move.`;
+        const { istDate, istTime } = getIstDateInfo();
+        const dte = tradingDaysToExpiry(ch.expiry, istDate);
+        const isExpiry = dte === 0;
+        const base = trackStraddleBaseline(appState.activeSymbol, ch.expiry, ch.atmStrike, sum, istDate, istTime);
+        const diff = sum - base.basePrice;
+        const diffPct = base.basePrice > 0 ? (diff / base.basePrice) * 100 : 0;
+        const trendIcon = diffPct <= -2 ? "↓" : diffPct >= 2 ? "↑" : "→";
+        const trendTag = Math.abs(diffPct) >= 0.5 ? ` ${trendIcon}${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(1)}%` : "";
+        const trendNote = diffPct <= -2
+          ? `Falling (${diff.toFixed(1)} / ${diffPct.toFixed(1)}% vs ${base.timeStr}) → Theta decay / range-bound (favors sellers).`
+          : diffPct >= 2
+          ? `Rising (+${diff.toFixed(1)} / +${diffPct.toFixed(1)}% vs ${base.timeStr}) → Vol expansion / breakout building (favors buyers).`
+          : `Steady (${diff >= 0 ? "+" : ""}${diff.toFixed(1)} vs ${base.timeStr}) → Balanced decay / controlled move.`;
+
+        const expLo = Math.round(ch.spot - sum);
+        const expHi = Math.round(ch.spot + sum);
+        const vixLine = lastVix?.value
+          ? `• VIX 1-day cross-check (1σ): ±${Math.round(ch.spot * (lastVix.value / Math.sqrt(252)) / 100)} pts (±${(lastVix.value / Math.sqrt(252)).toFixed(2)}%)\n`
+          : "";
+
+        if (isExpiry) {
+          stradB.textContent = `EXPIRY ${ch.atmStrike} Strad: ₹${sum.toFixed(1)}${trendTag}`;
+          stradB.className = `dp-mini-pill ${diffPct >= 2 ? "bear" : diffPct <= -2 ? "bull" : "retest"}`;
+          stradB.title = [
+            `🔥 EXPIRY DAY ATM Straddle (${fmtShortExp(ch.expiry)} ${ch.atmStrike} CE+PE): ₹${sum.toFixed(1)}`,
+            `• TODAY's remaining expected move: ±${Math.round(sum)} pts`,
+            `• Today's outer range: ${expLo.toLocaleString("en-IN")} – ${expHi.toLocaleString("en-IN")}`,
+            vixLine.trimEnd(),
+            `• Intraday trend: ${trendNote}`,
+            `• Rule: Breaking morning Straddle high = gamma spike; falling fast after 1:30 PM = sideways pin.`,
+          ].filter(Boolean).join("\n");
+        } else {
+          const dayMove = sum / Math.sqrt(dte);
+          const dayLo = Math.round(ch.spot - dayMove);
+          const dayHi = Math.round(ch.spot + dayMove);
+          stradB.textContent = `${ch.atmStrike} Strad: ₹${sum.toFixed(1)} (~±${Math.round(dayMove)}/d)${trendTag}`;
+          stradB.className = `dp-mini-pill ${diffPct >= 2 ? "bear" : diffPct <= -2 ? "bull" : ""}`;
+          stradB.title = [
+            `ATM Straddle (${fmtShortExp(ch.expiry)} ${ch.atmStrike} CE+PE): ₹${sum.toFixed(1)}`,
+            `• TODAY's est. intraday move (÷√${dte} DTE): ±${Math.round(dayMove)} pts`,
+            `• Intraday range: ${dayLo.toLocaleString("en-IN")} – ${dayHi.toLocaleString("en-IN")}`,
+            vixLine.trimEnd(),
+            `• Full move by expiry (${dte} trading ${dte === 1 ? "day" : "days"}): ±${Math.round(sum)} pts (${expLo.toLocaleString("en-IN")} – ${expHi.toLocaleString("en-IN")})`,
+            `• Intraday trend: ${trendNote}`,
+            `• Combo: 09:25 Breakout + Rising Straddle = real trend; Falling Straddle = fakeout risk.`,
+          ].filter(Boolean).join("\n");
+        }
       } else {
         stradB.textContent = "Straddle: —";
-        stradB.title = "Combined ATM Call + Put premium (market's expected move to expiry).";
+        stradB.className = "dp-mini-pill";
+        stradB.title = "Combined ATM Call + Put premium (shows today's est. intraday move & expiry range).";
       }
     }
   }
