@@ -1481,16 +1481,37 @@
   }
 
   function maybeAutoTgAlert(sym, ch, sig) {
-    if (!tgAlertOn || !sig || !ch?.rows?.length) return;
-    // Alert only on decisive signals (STRONG / AT 9:25 OI breakout), not choppy WAIT
-    if (!/STRONG|AT 9:25 • OI/.test(sig.label)) return;
+    if (!tgAlertOn || !sig || !ch?.rows?.length || !(sig.spot > 0)) return;
+    const allRows = ch.rows;
+    const topCe = allRows.reduce((a, b) => (b.ceOi || 0) > (a.ceOi || 0) ? b : a, allRows[0]);
+    const topPe = allRows.reduce((a, b) => (b.peOi || 0) > (a.peOi || 0) ? b : a, allRows[0]);
+    const srTol = sig.spot * 0.0015; // ±0.15% around major OI support/resistance wall
+
+    const nearSupport = topPe?.strike > 0 && Math.abs(sig.spot - topPe.strike) <= srTol;
+    const nearResistance = topCe?.strike > 0 && Math.abs(sig.spot - topCe.strike) <= srTol;
+    const near925Decisive = sig.near925 && /AT 9:25 • OI/.test(sig.label);
+
+    let triggerKey = "";
+    let triggerTitle = "";
+    if (near925Decisive) {
+      triggerKey = `925:${sig.label}`;
+      triggerTitle = sig.label;
+    } else if (nearSupport) {
+      triggerKey = `SUP:${topPe.strike}`;
+      triggerTitle = `🟢 AT STRONG SUPPORT ${topPe.strike} (PE OI ${fmtOI(topPe.peOi)})`;
+    } else if (nearResistance) {
+      triggerKey = `RES:${topCe.strike}`;
+      triggerTitle = `🔴 AT STRONG RESISTANCE ${topCe.strike} (CE OI ${fmtOI(topCe.ceOi)})`;
+    } else {
+      return; // Silent everywhere else — sniper setups only!
+    }
+
     const prev = tgLastSignal.get(sym);
     const now = Date.now();
-    if (prev && prev.label === sig.label && (now - prev.ts) < 300000) return;
-    if (prev && prev.label === sig.label) return;
-    tgLastSignal.set(sym, { label: sig.label, ts: now });
-    sendTgDirectionAlert(sym, ch, sig, false);
-    showToast(`🔔 TG Alert: ${sym} ${sig.label}`);
+    if (prev && prev.key === triggerKey && (now - prev.ts) < 300000) return;
+    tgLastSignal.set(sym, { key: triggerKey, ts: now });
+    sendTgDirectionAlert(sym, ch, { ...sig, label: triggerTitle }, false);
+    showToast(`🔔 TG Alert: ${sym} ${triggerTitle}`);
   }
 
   async function fetchOiWindow(sym, exp, mins) {
