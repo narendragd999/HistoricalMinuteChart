@@ -7,6 +7,7 @@ import csv
 import json
 import math
 import os
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -14,6 +15,7 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -376,11 +378,199 @@ def fetch_oi_window_diff(sym: str, expiry: str = "", minutes: int = 5) -> dict:
     }
 
 
+_MCX_OC_CONFIG = {
+    "CRUDEOIL": {"base_slug": "mcx_crudeoil", "step": 50, "lot_size": 100, "search_q": "crude oil call"},
+    "CRUDEOILM": {"base_slug": "mcx_crudeoilm", "step": 50, "lot_size": 10, "search_q": "crude oil mini call"},
+}
+_MCX_NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+_MCX_EXPIRY_CACHE: dict[str, tuple[float, list[str]]] = {}
+
+
+def _fetch_groww_mcx_page(slug: str, timeout: float = 6.0) -> dict | None:
+    """Fetch public Groww MCX commodity/option page and extract embedded staticData JSON."""
+    url = f"https://groww.in/commodities/{slug}"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+    }
+    try:
+        resp = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)
+        html = resp.read().decode("utf-8", errors="ignore")
+        m = _MCX_NEXT_DATA_RE.search(html)
+        if not m:
+            return None
+        data = json.loads(m.group(1))
+        return (data.get("props") or {}).get("pageProps", {}).get("staticData") or None
+    except Exception:
+        return None
+
+
+def _discover_mcx_option_expiries(sym_u: str) -> list[str]:
+    """Discover upcoming MCX option expiry dates (YYYY-MM-DD) via Groww public search API."""
+    now_ts = time.time()
+    cached = _MCX_EXPIRY_CACHE.get(sym_u)
+    if cached and (now_ts - cached[0]) < 1800.0 and cached[1]:
+        return cached[1]
+    cfg = _MCX_OC_CONFIG[sym_u]
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
+    found: set[str] = set()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+        "Referer": "https://groww.in/",
+    }
+    for q in (cfg["search_q"], f"{sym_u.lower()} ce", f"{sym_u.lower()} pe"):
+        try:
+            url = f"https://groww.in/v1/api/search/v3/query/global/st_p_query?page=0&query={quote(q)}&size=15"
+            raw = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5).read().decode("utf-8"))
+            for item in (raw.get("data") or {}).get("content") or []:
+                if (item.get("exchange") or "").upper() != "MCX":
+                    continue
+                exp = str(item.get("expiry") or "")
+                sid = str(item.get("search_id") or "").lower()
+                if len(exp) == 10 and exp >= today_str and sid.startswith(cfg["base_slug"]):
+                    found.add(exp)
+        except Exception:
+            continue
+    exps = sorted(found)
+    if exps:
+        _MCX_EXPIRY_CACHE[sym_u] = (now_ts, exps)
+    return exps
+
+
+def fetch_mcx_option_chain(sym_u: str, expiry: str = "", force: bool = False) -> dict:
+    """Live MCX option chain for CRUDEOIL / CRUDEOILM using Groww public commodity pages.
+    Returns the exact same schema as Groww index option chains so all Draft features work identically.
+    Cached for 12s per symbol+expiry to keep live polling instant and respectful.
+    """
+    cfg = _MCX_OC_CONFIG[sym_u]
+    now_ts = time.time()
+    cache_key = f"{sym_u}:{expiry or 'nearest'}"
+    cached = _DRAFT_OC_CACHE.get(cache_key)
+    if cached and (now_ts - cached[0]) < 12.0 and not force:
+        out = dict(cached[1])
+        out["cached"] = True
+        return out
+
+    base = _fetch_groww_mcx_page(cfg["base_slug"], timeout=7.0)
+    if not base or not base.get("livePriceDetails"):
+        if cached:
+            out = dict(cached[1])
+            out["cached"] = True
+            return out
+        return {"ok": False, "error": f"{sym_u} live MCX feed unavailable"}
+
+    live = base["livePriceDetails"]
+    spot = float(live.get("ltp") or live.get("close") or 0)
+    prev_c = float(live.get("close") or 0)
+    day_chg = float(live.get("dayChange") or 0)
+    if day_chg == 0 and prev_c > 0 and spot > 0:
+        day_chg = spot - prev_c
+    day_chg_pct = round((day_chg / prev_c) * 100.0, 2) if prev_c > 0 else 0.0
+
+    expiries = _discover_mcx_option_expiries(sym_u)
+    selected_exp = expiry if (expiry and expiry in expiries) else (expiries[0] if expiries else "")
+    if not selected_exp:
+        return {"ok": False, "error": f"{sym_u} option expiry not found"}
+
+    try:
+        exp_dt = datetime.strptime(selected_exp, "%Y-%m-%d").replace(hour=23, minute=30, tzinfo=IST)
+        exp_code = exp_dt.strftime("%d%b%y").lower()  # e.g. 15jan27
+        diff_sec = max(60.0, (exp_dt - datetime.now(IST)).total_seconds())
+        t_years = diff_sec / (365.0 * 86400.0)
+    except Exception:
+        return {"ok": False, "error": f"{sym_u} invalid expiry {selected_exp}"}
+
+    step = int(cfg["step"])
+    atm = int(round(spot / step) * step) if spot > 0 else 0
+    strikes = [atm + i * step for i in range(-8, 9) if atm + i * step > 0]
+    tasks = []
+    for k in strikes:
+        tasks.append((k, "CE", f"{cfg['base_slug']}{exp_code}{k}ce"))
+        tasks.append((k, "PE", f"{cfg['base_slug']}{exp_code}{k}pe"))
+
+    def _worker(item):
+        k, typ, slug = item
+        sd = _fetch_groww_mcx_page(slug, timeout=5.5)
+        lp = (sd or {}).get("livePriceDetails") or {}
+        if not lp:
+            return k, typ, None
+        return k, typ, lp
+
+    by_strike: dict[int, dict] = {k: {"ce": {}, "pe": {}} for k in strikes}
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        for k, typ, lp in ex.map(_worker, tasks):
+            if lp:
+                by_strike[k][typ.lower()] = lp
+
+    rows = []
+    for k in sorted(by_strike.keys()):
+        ce = by_strike[k]["ce"]
+        pe = by_strike[k]["pe"]
+        if not ce and not pe:
+            continue
+        ce_ltp = round(float(ce.get("ltp") or 0), 2)
+        pe_ltp = round(float(pe.get("ltp") or 0), 2)
+        ce_oi = int(ce.get("openInterest") or 0)
+        pe_oi = int(pe.get("openInterest") or 0)
+        ce_prev_oi = int(ce.get("prevOpenInterest") or 0)
+        pe_prev_oi = int(pe.get("prevOpenInterest") or 0)
+        ce_chg_oi = int(ce.get("oiDayChange") if ce.get("oiDayChange") is not None else (ce_oi - ce_prev_oi))
+        pe_chg_oi = int(pe.get("oiDayChange") if pe.get("oiDayChange") is not None else (pe_oi - pe_prev_oi))
+        ce_iv = _bs_implied_vol(spot, float(k), t_years, ce_ltp, True) if (t_years > 0 and ce_ltp > 0) else 0.0
+        pe_iv = _bs_implied_vol(spot, float(k), t_years, pe_ltp, False) if (t_years > 0 and pe_ltp > 0) else 0.0
+        rows.append({
+            "strike": float(k),
+            "ceLtp": ce_ltp,
+            "ceChg": round(float(ce.get("dayChange") or 0), 2),
+            "ceIv": ce_iv,
+            "ceOi": ce_oi,
+            "ceChgOi": ce_chg_oi,
+            "peLtp": pe_ltp,
+            "peChg": round(float(pe.get("dayChange") or 0), 2),
+            "peIv": pe_iv,
+            "peOi": pe_oi,
+            "peChgOi": pe_chg_oi,
+        })
+
+    if not rows:
+        if cached:
+            out = dict(cached[1])
+            out["cached"] = True
+            return out
+        return {"ok": False, "error": f"{sym_u} option chain returned no strikes"}
+
+    atm_row = min(rows, key=lambda r: abs(r["strike"] - spot)) if spot else rows[len(rows) // 2]
+    ts_in = live.get("tsInMillis")
+    ts_str = datetime.fromtimestamp(ts_in, tz=IST).strftime("%H:%M:%S") if ts_in else datetime.now(IST).strftime("%H:%M:%S")
+    payload = {
+        "ok": True,
+        "symbol": sym_u,
+        "exchange": "MCX",
+        "source": "groww-mcx",
+        "cached": False,
+        "spot": round(spot, 2),
+        "dayChange": round(day_chg, 2),
+        "dayChangePct": round(day_chg_pct, 2),
+        "expiry": selected_exp,
+        "expiries": expiries[:6],
+        "atmStrike": atm_row["strike"] if atm_row else 0,
+        "timestamp": ts_str,
+        "rows": rows,
+    }
+    _DRAFT_OC_CACHE[cache_key] = (now_ts, payload)
+    _DRAFT_OC_CACHE[f"{sym_u}:{selected_exp}"] = (now_ts, payload)
+    _record_oi_snapshot(sym_u, selected_exp, spot, rows, now_ts)
+    return payload
+
+
 def fetch_live_draft_chain(sym: str, expiry: str = "", force: bool = False) -> dict:
     """Fast live option chain for Paper Trade / Draft Portfolios (2s cache per symbol+expiry).
-    Uses Groww public endpoint for the 5 indices (all strikes incl. deep OTM), with NSE fallback for stocks.
+    Uses Groww public endpoint for the 5 indices (all strikes incl. deep OTM), MCX public pages for CRUDEOIL/CRUDEOILM, and NSE fallback for stocks.
     """
     sym_u = (sym or "NIFTY").strip().upper()
+    if sym_u in _MCX_OC_CONFIG:
+        return fetch_mcx_option_chain(sym_u, expiry=expiry, force=force)
     slug = _GROWW_OC_SLUGS.get(sym_u)
     if not slug:
         res = fetch_nse_option_chain(sym_u, expiry=expiry, force=force)
@@ -510,6 +700,8 @@ _REF925_CACHE: dict[str, tuple[str, float, str]] = {}
 def fetch_ref_925_level(symbols: dict[str, dict], sym: str) -> dict:
     """Return today's (or latest session's) 09:25 5m candle close as a major directional reference level."""
     sym_u = (sym or "NIFTY").strip().upper()
+    if sym_u in _MCX_OC_CONFIG:
+        return {"ok": False, "symbol": sym_u, "error": "MCX session starts 09:00 IST — no NSE 09:25 candle"}
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     cached = _REF925_CACHE.get(sym_u)
     if cached and cached[0] == today_str:

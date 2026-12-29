@@ -1,6 +1,6 @@
 (() => {
-  const LOT_SIZES = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 65, MIDCPNIFTY: 120, SENSEX: 20 };
-  const STRIKE_STEPS = { NIFTY: 50, BANKNIFTY: 100, FINNIFTY: 50, MIDCPNIFTY: 25, SENSEX: 100 };
+  const LOT_SIZES = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 65, MIDCPNIFTY: 120, SENSEX: 20, CRUDEOIL: 100, CRUDEOILM: 10 };
+  const STRIKE_STEPS = { NIFTY: 50, BANKNIFTY: 100, FINNIFTY: 50, MIDCPNIFTY: 25, SENSEX: 100, CRUDEOIL: 50, CRUDEOILM: 50 };
   const LS_KEY = "hnse_draft_portfolios_v1";
 
   let appState = {
@@ -427,7 +427,7 @@
     const ch = getChain(sym, appState.activeExpiry);
     const step = STRIKE_STEPS[sym] || 50;
     const lotSize = LOT_SIZES[sym] || 50;
-    const atm = ch?.atmStrike || (sym === "SENSEX" ? 82000 : sym === "BANKNIFTY" ? 62700 : 25200);
+    const atm = ch?.atmStrike || (sym === "SENSEX" ? 82000 : sym === "BANKNIFTY" ? 62700 : (sym === "CRUDEOIL" || sym === "CRUDEOILM") ? 7550 : 25200);
     const exp = ch?.expiry || appState.activeExpiry || "";
     const mk = (side, off, type) => {
       const k = atm + off * step;
