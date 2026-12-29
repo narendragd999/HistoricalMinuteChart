@@ -90,6 +90,23 @@
           <button class="dp-btn primary sm" id="newStratBtn">+ New Strategy</button>
         </div>
 
+        <div class="dp-date-filter" id="stratDateFilter" style="display:flex;flex-direction:column;gap:5px;padding:6px 0 8px;">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <select id="stratDatePreset" class="dp-select" style="flex:1;font-size:11px;padding:4px 6px;" title="Filter strategies by date">
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="range">Date Range</option>
+              <option value="all">All Dates</option>
+            </select>
+            <span id="stratFilterMeta" style="font-size:10.5px;color:var(--muted);white-space:nowrap;"></span>
+          </div>
+          <div id="stratDateRangeRow" style="display:none;gap:4px;align-items:center;">
+            <input type="date" id="stratDateFrom" class="dp-select" style="flex:1;font-size:10.5px;padding:3px 4px;" title="From date" />
+            <span style="color:var(--muted);font-size:11px;">→</span>
+            <input type="date" id="stratDateTo" class="dp-select" style="flex:1;font-size:10.5px;padding:3px 4px;" title="To date" />
+          </div>
+        </div>
+
         <div class="dp-strat-list" id="stratList"></div>
       </aside>
 
@@ -124,7 +141,8 @@
             </div>
             <div class="dp-big-kpi">
               <span class="dp-k-lbl">Net (after fees)</span>
-              <strong id="mainNetPnl" title="Estimated F&O brokerage & statutory charges">₹0</strong>
+              <strong id="mainNetPnl" title="Estimated brokerage & statutory charges">₹0</strong>
+              <span id="mainFeesLabel" style="font-size:10px;color:var(--muted);cursor:help;margin-top:1px;" title="Hover for brokerage & taxes breakdown">Fees: ₹0</span>
             </div>
           </div>
 
@@ -667,6 +685,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=27"></script>
+  <script src="draft.js?v=28"></script>
 </body>
 </html>

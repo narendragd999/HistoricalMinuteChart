@@ -626,27 +626,130 @@
     }
   }
 
+  // Day-wise / Date Range Strategy Filter (defaults to Today so historical clutter is hidden)
+  let stratDatePreset = "today";
+  let stratDateFrom = "";
+  let stratDateTo = "";
+  let stratDateBound = false;
+
+  function toIstYmd(dtOrIso) {
+    try {
+      const d = dtOrIso instanceof Date ? dtOrIso : new Date(dtOrIso);
+      if (isNaN(d.getTime())) return "";
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+      }).format(d);
+    } catch { return ""; }
+  }
+
+  function getIstYesterdayYmd() {
+    const d = new Date(Date.now() - 86400 * 1000);
+    return toIstYmd(d);
+  }
+
+  function getStrategyDates(s) {
+    const dates = new Set();
+    if (s?.createdAt) {
+      const ymd = toIstYmd(s.createdAt);
+      if (ymd) dates.add(ymd);
+    }
+    const monMap = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
+    const yr = toIstYmd(new Date()).slice(0, 4);
+    for (const o of (s?.orders || [])) {
+      if (o.isoTime) {
+        const ymd = toIstYmd(o.isoTime);
+        if (ymd) { dates.add(ymd); continue; }
+      }
+      const m = String(o.time || "").match(/^(\d{2})\s+([A-Za-z]{3})/);
+      if (m && monMap[m[2]]) dates.add(`${yr}-${monMap[m[2]]}-${m[1]}`);
+    }
+    if (!dates.size) dates.add(toIstYmd(new Date()));
+    return dates;
+  }
+
+  function getFilteredStrategies() {
+    const all = appState.strategies || [];
+    if (stratDatePreset === "all") return all;
+    const today = toIstYmd(new Date());
+    const yest = getIstYesterdayYmd();
+    return all.filter((s) => {
+      const dates = getStrategyDates(s);
+      const hasOpen = (s.legs || []).some((l) => l.openQty !== 0);
+      if (stratDatePreset === "today") return dates.has(today) || hasOpen;
+      if (stratDatePreset === "yesterday") return dates.has(yest);
+      if (stratDatePreset === "range") {
+        const f = stratDateFrom || "0000-01-01";
+        const t = stratDateTo || "9999-12-31";
+        for (const d of dates) if (d >= f && d <= t) return true;
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function bindStratDateFilter() {
+    if (stratDateBound) return;
+    const preset = $("stratDatePreset");
+    const row = $("stratDateRangeRow");
+    const fEl = $("stratDateFrom");
+    const tEl = $("stratDateTo");
+    if (!preset) return;
+    stratDateBound = true;
+    const today = toIstYmd(new Date());
+    if (fEl && !fEl.value) fEl.value = today;
+    if (tEl && !tEl.value) tEl.value = today;
+    preset.value = stratDatePreset;
+    preset.addEventListener("change", () => {
+      stratDatePreset = preset.value;
+      if (row) row.style.display = stratDatePreset === "range" ? "flex" : "none";
+      if (stratDatePreset === "range") {
+        stratDateFrom = fEl?.value || today;
+        stratDateTo = tEl?.value || today;
+      }
+      renderSidebar();
+    });
+    const onRange = () => {
+      stratDateFrom = fEl?.value || "";
+      stratDateTo = tEl?.value || "";
+      renderSidebar();
+    };
+    fEl?.addEventListener("change", onRange);
+    tEl?.addEventListener("change", onRange);
+  }
+
   // ---------- Render Draft Workspace ----------
   function renderSidebar() {
     ensureStrategy();
+    bindStratDateFilter();
+    const visible = getFilteredStrategies();
+    const totalAll = appState.strategies.length;
     const selSet = new Set(appState.selectedStrategyIds);
-    let gTot = 0, gUnb = 0, gBk = 0, gTheta = 0;
-    for (const s of appState.strategies) {
+    let gTot = 0, gUnb = 0, gBk = 0, gTheta = 0, visSel = 0;
+    for (const s of visible) {
       if (selSet.has(s.id)) {
+        visSel++;
         const sm = strategySummary(s);
         gTot += sm.total; gUnb += sm.unbooked; gBk += sm.booked; gTheta += sm.netTheta;
       }
     }
-    $("selCountLabel").textContent = `${selSet.size} of ${appState.strategies.length} Strateg${appState.strategies.length === 1 ? "y" : "ies"}`;
+    const metaEl = $("stratFilterMeta");
+    if (metaEl) metaEl.textContent = visible.length === totalAll ? `${totalAll} total` : `${visible.length}/${totalAll} shown`;
+    $("selCountLabel").textContent = `${visSel} of ${visible.length} Strateg${visible.length === 1 ? "y" : "ies"}`;
     const setC = (el, val) => { el.textContent = fmtSigned(val, 0); el.classList.toggle("up", val > 0.01); el.classList.toggle("down", val < -0.01); };
     setC($("sideTotalPnl"), gTot); setC($("sideUnbookedPnl"), gUnb); setC($("sideBookedPnl"), gBk);
     $("sideDecay").textContent = fmtSigned(gTheta, 0);
-    $("selectAllStratChk").checked = selSet.size === appState.strategies.length && appState.strategies.length > 0;
-    $("stratList").innerHTML = appState.strategies.map((s) => {
+    $("selectAllStratChk").checked = visSel === visible.length && visible.length > 0;
+    if (!visible.length) {
+      $("stratList").innerHTML = `<div style="padding:14px 10px;text-align:center;color:var(--muted);font-size:11.5px;">No strategies for selected date.<br/>Switch filter to <b>All Dates</b> or create one.</div>`;
+      return;
+    }
+    $("stratList").innerHTML = visible.map((s) => {
       const sm = strategySummary(s);
+      const datesArr = Array.from(getStrategyDates(s)).sort();
+      const dLabel = datesArr[datesArr.length - 1] ? datesArr[datesArr.length - 1].slice(5) : "";
       return `<div class="dp-strat-item ${s.id === appState.activeStrategyId ? "active" : ""}" data-id="${s.id}">
         <input type="checkbox" class="si-chk" data-id="${s.id}" ${selSet.has(s.id) ? "checked" : ""} />
-        <div class="dp-si-info"><div class="dp-si-name">${escapeHtml(s.name)}</div><div class="dp-si-meta">${sm.openCount} of ${sm.totalLegs} positions</div></div>
+        <div class="dp-si-info"><div class="dp-si-name">${escapeHtml(s.name)}</div><div class="dp-si-meta">${sm.openCount} of ${sm.totalLegs} pos${dLabel ? ` · ${dLabel}` : ""}</div></div>
         <div class="dp-si-pnl ${sm.total > 0.01 ? "up" : sm.total < -0.01 ? "down" : ""}">${fmtSigned(sm.total, 0)}</div>
         <button type="button" class="dp-icon-btn si-del-btn" data-id="${s.id}" title="Delete strategy">🗑</button>
       </div>`;
@@ -846,12 +949,27 @@
     $("activeStratSub").textContent = `${sm.openCount} of ${sm.totalLegs} Positions`;
     const setK = (el, val) => { el.textContent = fmtSigned(val, 0); el.classList.toggle("up", val > 0.01); el.classList.toggle("down", val < -0.01); };
     setK($("mainTotalPnl"), sm.total); setK($("mainUnbookedPnl"), sm.unbooked); setK($("mainBookedPnl"), sm.booked);
-    const fees = estimateCharges(strat.orders || []);
+    const fb = estimateChargesBreakdown(strat.orders || []);
+    const fees = fb.total;
     const netEl = $("mainNetPnl");
+    const tipText = [
+      `Gross P&L: ${fmtSigned(sm.total, 0)}`,
+      `• Brokerage (${(strat.orders || []).length} orders × ₹20): ₹${fb.brok.toFixed(0)}`,
+      `• STT / CTT: ₹${fb.tax.toFixed(1)}`,
+      `• Exchange Txn: ₹${fb.exch.toFixed(1)}`,
+      `• Stamp + SEBI: ₹${(fb.stamp + fb.sebi).toFixed(1)}`,
+      `• GST (18%): ₹${fb.gst.toFixed(1)}`,
+      `Total Charges: ₹${Math.round(fees)}`,
+    ].join("\n");
     if (netEl) {
       const netVal = sm.total - fees;
       setK(netEl, netVal);
-      netEl.title = `Gross: ${fmtSigned(sm.total, 0)} | Est. F&O Charges: ₹${Math.round(fees)} (${(strat.orders || []).length} orders)`;
+      netEl.title = tipText;
+    }
+    const feesLbl = $("mainFeesLabel");
+    if (feesLbl) {
+      feesLbl.textContent = `Fees: ₹${Math.round(fees)}`;
+      feesLbl.title = tipText;
     }
     const slBtn = $("slTgtBtn");
     if (slBtn) {
@@ -2008,19 +2126,25 @@
   let lastVix = { value: null, chgPct: 0 };
   let lastSigFetchTs = 0;
 
-  function estimateCharges(orders) {
-    let total = 0;
+  function estimateChargesBreakdown(orders) {
+    let brok = 0, tax = 0, exch = 0, sebi = 0, stamp = 0, gst = 0;
     for (const o of (orders || [])) {
+      const sym = String(o.symbol || "").toUpperCase();
+      const isMcx = sym === "CRUDEOIL" || sym === "CRUDEOILM";
       const turnover = Math.abs(Number(o.qty || 0)) * Number(o.price || 0);
-      const brok = 20;
-      const stt = o.side === "SELL" ? turnover * 0.001 : 0;
-      const exch = turnover * 0.0003503;
-      const sebi = turnover * 0.000001;
-      const stamp = o.side === "BUY" ? turnover * 0.00003 : 0;
-      const gst = (brok + exch + sebi) * 0.18;
-      total += brok + stt + exch + sebi + stamp + gst;
+      const b = 20;
+      const t = o.side === "SELL" ? turnover * (isMcx ? 0.0005 : 0.001) : 0;   // CTT 0.05% (MCX) vs STT 0.1% (NSE/BSE)
+      const e = turnover * (isMcx ? 0.000418 : 0.0003503);                   // Exch txn charge
+      const sb = turnover * 0.000001;
+      const st = o.side === "BUY" ? turnover * 0.00003 : 0;
+      const g = (b + e + sb) * 0.18;
+      brok += b; tax += t; exch += e; sebi += sb; stamp += st; gst += g;
     }
-    return total;
+    return { brok, tax, exch, sebi, stamp, gst, total: brok + tax + exch + sebi + stamp + gst };
+  }
+
+  function estimateCharges(orders) {
+    return estimateChargesBreakdown(orders).total;
   }
 
   let autoExitLock = false;
