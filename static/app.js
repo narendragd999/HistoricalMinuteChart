@@ -2850,14 +2850,37 @@
   document.getElementById("plotOiBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("plotOiBtn");
     const sym = state.symbol || "SENSEX";
+    const selDate = state.sessionDate || state.endDate || "";
+    const maxD = endDateInput?.max || "";
+    const isPastDate = Boolean(selDate && maxD && selDate < maxD);
     const origTxt = btn ? btn.textContent : "📍 Plot OI";
     if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
     try {
+      const oiPlot = [];
+      let p925 = 0;
+
+      // For a past End Date: compute exact 09:25 Close straight from loaded candles (don't overlay today's live OI walls!)
+      if (isPastDate) {
+        const dayBars = (state.candles || []).filter((c) => c.date === selDate);
+        const bar925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+        if (bar925) p925 = Number(bar925.close || 0);
+        if (p925 > 0) {
+          oiPlot.push({ label: `09:25 Close (${selDate})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+          state.oiPlotLevels = oiPlot;
+          render();
+          showToast(`Plotted 09:25 Close & ±0.12% SL for ${selDate} (live OI walls are today-only)`);
+        } else {
+          showToast(`No 09:25 candle found for ${selDate} (try 5m or 1m timeframe)`);
+        }
+        return;
+      }
+
       const [chRes, refRes] = await Promise.all([
         fetch(`/api/draft/chain?symbol=${encodeURIComponent(sym)}`).then((r) => r.json()).catch(() => null),
         fetch(`/api/draft/ref925?symbol=${encodeURIComponent(sym)}`).then((r) => r.json()).catch(() => null),
       ]);
-      const oiPlot = [];
       if (chRes?.ok && Array.isArray(chRes.rows) && chRes.rows.length) {
         const spot = Number(chRes.spot || 0);
         const rows = chRes.rows;
@@ -2891,7 +2914,7 @@
         if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: Number(bRes.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
         if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
       }
-      const p925 = Number(refRes?.ok ? refRes.close925 : 0);
+      p925 = Number(refRes?.ok ? refRes.close925 : 0);
       if (p925 > 0) {
         oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
         oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
