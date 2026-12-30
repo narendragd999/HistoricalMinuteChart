@@ -314,42 +314,76 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     b_sup = raw_pe if (raw_pe and sup_row and float(raw_pe["strike"]) > spot and raw_pe["strike"] != sup_row["strike"]) else None
     b_res = raw_ce if (raw_ce and res_row and float(raw_ce["strike"]) < spot and raw_ce["strike"] != res_row["strike"]) else None
 
+    # Step 1: Market Mood / Weather (India VIX + ATM Straddle in plain English)
+    vix_d = fetch_india_vix() or {}
+    vix_val = float(vix_d.get("value") or 0)
+    vix_chg = float(vix_d.get("chgPct") or 0)
+    if vix_val > 0:
+        vix_note = "Market is calm (good for option sellers)" if vix_val < 16 else ("Big swings possible — keep hedges on" if vix_val < 20 else "High fear / wild moves — trade small!")
+        vix_line = f"VIX: <b>{vix_val:.2f}</b> ({vix_chg:+.1f}%) — {vix_note}"
+    else:
+        vix_line = "VIX: <b>—</b>"
+    atm_row = rows[atm_idx] if rows else None
+    strad_line = ""
+    if atm_row and (float(atm_row.get("ceLtp") or 0) > 0 or float(atm_row.get("peLtp") or 0) > 0):
+        strad_sum = float(atm_row.get("ceLtp") or 0) + float(atm_row.get("peLtp") or 0)
+        strad_line = f"Straddle ({int(atm_row['strike'])}): <b>₹{strad_sum:.1f}</b> — Falling = sideways · Rising = big move"
+
     lines = [
         f"<b>{alert_title} • {sym}</b>",
-        f"Spot: <b>₹{spot:,.2f}</b> | 09:25 Close: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
-        f"Retest Zone: ±0.12% (±{buf_pts:.0f} pts) | Break Armed: ±0.20%",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "<b>1️⃣ MARKET MOOD (WEATHER)</b>",
+        vix_line,
     ]
+    if strad_line:
+        lines.append(strad_line)
+    lines.extend([
+        "",
+        "<b>2️⃣ PRICE RULE (MOST IMPORTANT)</b>",
+        f"Now: <b>₹{spot:,.2f}</b> | 09:25 Level: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
+    ])
     if state_code == "BULL_RETEST":
-        lines.append(f"Hard Escape SL: <b>₹{c925 * (1 - 0.0012):,.0f}</b> (−0.12% below 09:25)")
+        lines.append(f"What to do: <b>If a 5m green candle closes ABOVE ₹{c925:,.0f}, BUY/BULLISH is valid.</b>")
+        lines.append(f"Safety Exit (SL): <b>₹{c925 * (1 - 0.0012):,.0f}</b> (exit if it drops here)")
     elif state_code == "BEAR_RETEST":
-        lines.append(f"Hard Escape SL: <b>₹{c925 * (1 + 0.0012):,.0f}</b> (+0.12% above 09:25)")
+        lines.append(f"What to do: <b>If a 5m red candle closes BELOW ₹{c925:,.0f}, SELL/BEARISH is valid.</b>")
+        lines.append(f"Safety Exit (SL): <b>₹{c925 * (1 + 0.0012):,.0f}</b> (exit if it rises here)")
     elif state_code in ("BULL_FAILED", "BEAR_FAILED"):
-        lines.append("Action: <b>EXIT failed trade immediately</b>. Flip only if OI aligns.")
+        lines.append("What to do: <b>Setup FAILED — EXIT immediately!</b> Don't wait or average down.")
+        lines.append("Next: Only take the opposite trade if OI below agrees.")
     elif state_code in ("BULL_WATCH", "BEAR_WATCH"):
-        lines.append("Action: <b>Wait for 5m close</b> to hold 09:25 before entering.")
+        lines.append("What to do: <b>WAIT — don't buy/sell just on touch!</b> Let the 5m candle close first.")
     p_step = _PSYCH_STEP.get(sym)
     if p_step:
         near_wall = round(spot / p_step) * p_step
         if abs(spot - near_wall) / spot <= 0.0020:
-            lines.append(f"⚠ Psych Wall Nearby: <b>{near_wall:,.0f}</b> (watch rejection!)")
+            lines.append(f"⚠ Big Round Number Near: <b>{near_wall:,.0f}</b> (price often stops/reverses here!)")
+
     top_ce = sorted(win, key=lambda r: int(r.get("ceChgOi") or 0), reverse=True)[:2]
     top_pe = sorted(win, key=lambda r: int(r.get("peChgOi") or 0), reverse=True)[:2]
     ce_str = ", ".join(f"{int(r['strike'])} (+{_fmt_oi_short(int(r.get('ceChgOi') or 0))})" for r in top_ce if int(r.get("ceChgOi") or 0) > 0) or "—"
     pe_str = ", ".join(f"{int(r['strike'])} (+{_fmt_oi_short(int(r.get('peChgOi') or 0))})" for r in top_pe if int(r.get("peChgOi") or 0) > 0) or "—"
+    simple_oi = "Put sellers stronger (supports UP)" if oi_code == "BULL" else ("Call sellers stronger (pushes DOWN)" if oi_code == "BEAR" else "No clear side yet (mixed)")
     lines.extend([
-        f"Call OI Chg (ATM±10): <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg (ATM±10): <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
-        f"Top CE+ Strikes: <b>{ce_str}</b>",
-        f"Top PE+ Strikes: <b>{pe_str}</b>",
-        f"OI Bias: <b>{bias}</b>",
-        f"Active Res: <b>{res or '—'}</b> | Active Sup: <b>{sup or '—'}</b>",
+        "",
+        "<b>3️⃣ OI CHECK (EXTRA CONFIRMATION ONLY)</b>",
+        f"Calls Added: <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Puts Added: <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b> <i>(ATM±10)</i>",
+        f"Strongest Call Walls: <b>{ce_str}</b>",
+        f"Strongest Put Walls: <b>{pe_str}</b>",
+        f"Meaning: <b>{simple_oi}</b>",
+        f"Ceiling (Res): <b>{res or '—'}</b> | Floor (Sup): <b>{sup or '—'}</b>",
     ])
     if b_sup:
-        st_lbl = "Unwinding — Breakdown" if int(b_sup.get("peChgOi") or 0) < 0 else "Adding — Trap Watch"
-        lines.append(f"⚠ Broken Sup (Trap PE): <b>{b_sup['strike']}</b> ({st_lbl})")
+        st_lbl = "Sellers panicking — can fall faster" if int(b_sup.get("peChgOi") or 0) < 0 else "Put sellers trapped here — watch closely"
+        lines.append(f"⚠ Broken Floor: <b>{int(b_sup['strike'])}</b> ({st_lbl})")
     if b_res:
-        st_lbl = "Covering — Breakout" if int(b_res.get("ceChgOi") or 0) < 0 else "Adding — Trap Watch"
-        lines.append(f"⚠ Broken Res (Trap CE): <b>{b_res['strike']}</b> ({st_lbl})")
-    lines.append(f"Time: {now_ist.strftime('%H:%M:%S')} IST")
+        st_lbl = "Sellers panicking — can rise faster" if int(b_res.get("ceChgOi") or 0) < 0 else "Call sellers trapped here — watch closely"
+        lines.append(f"⚠ Broken Ceiling: <b>{int(b_res['strike'])}</b> ({st_lbl})")
+    lines.extend([
+        "━━━━━━━━━━━━━━━━━━━━",
+        "<i>Golden Rule: Mood (VIX/Straddle) → Price (09:25 + 5m close) → OI check → Exit fast at SL.</i>",
+        f"🕒 {now_ist.strftime('%H:%M:%S')} IST",
+    ])
     send_telegram_message("\n".join(lines))
 
 
