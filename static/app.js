@@ -1343,10 +1343,22 @@
         }
       }
 
-      // OI Analysis & 09:25 Key Levels (plotted from Draft Portfolios / URL params)
+      // OI Analysis & 09:25 Key Levels (compact, never blocks candles on mobile!)
       if (Array.isArray(state.oiPlotLevels) && state.oiPlotLevels.length) {
+        const isNarrow = plotW < 520;
+        const shortTag = (lbl) => {
+          const s = String(lbl || "");
+          if (/^09:25/.test(s)) return "9:25";
+          if (/SL \+/.test(s)) return "SL+";
+          if (/SL -/.test(s)) return "SL-";
+          if (/Broken Sup/.test(s)) return "B-Sup";
+          if (/Broken Res/.test(s)) return "B-Res";
+          if (/CE Res/.test(s)) return "Res";
+          if (/PE Sup/.test(s)) return "Sup";
+          if (/Max Pain/.test(s)) return "MP";
+          return s.slice(0, 6);
+        };
         ctx.save();
-        ctx.font = "bold 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textBaseline = "middle";
         for (const lv of state.oiPlotLevels) {
           if (lv.price == null || lv.price < yMin || lv.price > yMax) continue;
@@ -1359,16 +1371,49 @@
           ctx.lineTo(MARGIN.left + plotW, ly);
           ctx.stroke();
           ctx.setLineDash([]);
-          const tag = `${lv.label} ${Number(lv.price).toLocaleString("en-IN", { maximumFractionDigits: 1 })}`;
-          const tw = ctx.measureText(tag).width + 12;
-          const tx = MARGIN.left + plotW - tw - 6;
-          ctx.fillStyle = lv.bg || lv.color;
-          ctx.beginPath();
-          ctx.roundRect(tx, ly - 10, tw, 20, 4);
-          ctx.fill();
-          ctx.fillStyle = "#fff";
-          ctx.textAlign = "center";
-          ctx.fillText(tag, tx + tw / 2, ly + 0.5);
+
+          if (isNarrow) {
+            // 1. Price pill cleanly on the RIGHT price axis gutter (0% candle overlap!)
+            const pTxt = Number(lv.price).toFixed(0);
+            ctx.font = "bold 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+            const axX = MARGIN.left + plotW + 2;
+            const axW = Math.max(44, MARGIN.right - 4);
+            ctx.fillStyle = lv.bg || lv.color;
+            ctx.beginPath();
+            ctx.roundRect(axX, ly - 8, axW, 16, 3);
+            ctx.fill();
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.fillText(pTxt, axX + axW / 2, ly + 0.5);
+
+            // 2. Tiny label pill pinned on the far LEFT edge, sitting just above the line
+            const lbl = shortTag(lv.label);
+            ctx.font = "bold 8.5px system-ui, -apple-system, sans-serif";
+            const lw = ctx.measureText(lbl).width + 6;
+            ctx.globalAlpha = 0.88;
+            ctx.fillStyle = lv.bg || lv.color;
+            ctx.beginPath();
+            ctx.roundRect(MARGIN.left + 2, ly - 15, lw, 13, 3);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "left";
+            ctx.fillText(lbl, MARGIN.left + 5, ly - 8.5);
+          } else {
+            ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            const tag = `${lv.label} ${Number(lv.price).toLocaleString("en-IN", { maximumFractionDigits: 1 })}`;
+            const tw = ctx.measureText(tag).width + 12;
+            const tx = MARGIN.left + plotW - tw - 6;
+            ctx.globalAlpha = 0.9;
+            ctx.fillStyle = lv.bg || lv.color;
+            ctx.beginPath();
+            ctx.roundRect(tx, ly - 9, tw, 18, 4);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.fillText(tag, tx + tw / 2, ly + 0.5);
+          }
         }
         ctx.restore();
       }
