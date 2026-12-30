@@ -2908,6 +2908,14 @@
     const maxD = endDateInput?.max || "";
     const isPastDate = Boolean(selDate && maxD && selDate < maxD);
     const origTxt = btn ? btn.textContent : "📍 Plot OI";
+    if (!silent && !state.ov.psych) {
+      state.ov.psych = true;
+      const pb = document.getElementById("psychBtn");
+      if (pb) {
+        pb.classList.add("on");
+        pb.textContent = "Psych Levels: ON";
+      }
+    }
     if (!silent && btn) { btn.disabled = true; btn.textContent = "Loading…"; }
     try {
       const oiPlot = [];
