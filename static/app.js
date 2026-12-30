@@ -2797,6 +2797,70 @@
 
   document.getElementById("zoomInBtn")?.addEventListener("click", () => zoomBy(0.75, 0.5));
   document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomBy(1.33, 0.5));
+  document.getElementById("plotOiBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("plotOiBtn");
+    const sym = state.symbol || "SENSEX";
+    const origTxt = btn ? btn.textContent : "📍 Plot OI";
+    if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
+    try {
+      const [chRes, refRes] = await Promise.all([
+        fetch(`/api/draft/chain?symbol=${encodeURIComponent(sym)}`).then((r) => r.json()).catch(() => null),
+        fetch(`/api/draft/ref925?symbol=${encodeURIComponent(sym)}`).then((r) => r.json()).catch(() => null),
+      ]);
+      const oiPlot = [];
+      if (chRes?.ok && Array.isArray(chRes.rows) && chRes.rows.length) {
+        const spot = Number(chRes.spot || 0);
+        const rows = chRes.rows;
+        const atmIdx = spot > 0
+          ? rows.reduce((best, r, i) => (Math.abs(Number(r.strike) - spot) < Math.abs(Number(rows[best].strike) - spot) ? i : best), 0)
+          : Math.floor(rows.length / 2);
+        const win = rows.slice(Math.max(0, atmIdx - 10), Math.min(rows.length, atmIdx + 11));
+        const below = win.filter((r) => Number(r.strike) <= spot);
+        const above = win.filter((r) => Number(r.strike) >= spot);
+        const rawPe = win.reduce((b, r) => (!b || (r.peOi || 0) > (b.peOi || 0) ? r : b), null);
+        const rawCe = win.reduce((b, r) => (!b || (r.ceOi || 0) > (b.ceOi || 0) ? r : b), null);
+        const supRow = below.length ? below.reduce((b, r) => (!b || (r.peOi || 0) > (b.peOi || 0) ? r : b), null) : rawPe;
+        const resRow = above.length ? above.reduce((b, r) => (!b || (r.ceOi || 0) > (b.ceOi || 0) ? r : b), null) : rawCe;
+        const bSup = rawPe && supRow && Number(rawPe.strike) > spot && rawPe.strike !== supRow.strike ? rawPe : null;
+        const bRes = rawCe && resRow && Number(rawCe.strike) < spot && rawCe.strike !== resRow.strike ? rawCe : null;
+        // Max Pain across ATM±10
+        let mpStrike = 0, mpMin = Infinity;
+        for (const cand of win) {
+          const k = Number(cand.strike);
+          let pain = 0;
+          for (const r of win) {
+            const rk = Number(r.strike);
+            if (k > rk) pain += (k - rk) * Number(r.ceOi || 0);
+            if (k < rk) pain += (rk - k) * Number(r.peOi || 0);
+          }
+          if (pain < mpMin) { mpMin = pain; mpStrike = k; }
+        }
+        if (resRow?.strike > 0) oiPlot.push({ label: "CE Res", price: Number(resRow.strike), color: "#ef4444", bg: "#dc2626", dash: [7, 4], width: 1.8 });
+        if (supRow?.strike > 0) oiPlot.push({ label: "PE Sup", price: Number(supRow.strike), color: "#22c55e", bg: "#16a34a", dash: [7, 4], width: 1.8 });
+        if (bSup?.strike > 0) oiPlot.push({ label: "Broken Sup (Trap PE)", price: Number(bSup.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
+        if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: Number(bRes.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
+        if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
+      }
+      const p925 = Number(refRes?.ok ? refRes.close925 : 0);
+      if (p925 > 0) {
+        oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+        oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+        oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+      }
+      if (oiPlot.length) {
+        state.oiPlotLevels = oiPlot;
+        render();
+        showToast(`Plotted ${oiPlot.length} OI & 09:25 SL levels for ${sym}`);
+      } else {
+        showToast(`No live OI levels available for ${sym}`);
+      }
+    } catch {
+      showToast(`Failed to fetch live OI levels for ${sym}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+    }
+  });
+
   document.getElementById("resetViewBtn").addEventListener("click", () => {
     state.highlightDate = null;
     state.oiPlotLevels = null;
