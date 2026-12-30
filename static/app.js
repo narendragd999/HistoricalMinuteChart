@@ -676,6 +676,10 @@
         return;
       }
       state.candles = data.candles || [];
+      if (!state.endDate || !state.fullCandles || state.fullSymTfRange !== `${reqSymbol}|${state.tf}|${state.range}`) {
+        state.fullCandles = state.candles;
+        state.fullSymTfRange = `${reqSymbol}|${state.tf}|${state.range}`;
+      }
       state.prevClose = data.prevClose;
       state.sessionDate = data.sessionDate || "";
       endDateInput.value = state.sessionDate;
@@ -2759,8 +2763,54 @@
   });
 
   endDateInput.addEventListener("change", () => {
-    state.endDate = endDateInput.value;
-    loadData(true);
+    const picked = endDateInput.value;
+    state.endDate = picked;
+    const isPast = Boolean(picked && endDateInput.max && picked < endDateInput.max);
+    if (isPast && state.liveMode) {
+      setLiveMode(false, false);
+    }
+    const keyNow = `${state.symbol}|${state.tf}|${state.range}`;
+    if (
+      picked &&
+      state.fullSymTfRange === keyNow &&
+      Array.isArray(state.fullCandles) &&
+      state.fullCandles.length &&
+      state.fullCandles[0].date <= picked
+    ) {
+      // Instant client-side cutoff (no 116k-bar network reload!)
+      const fc = state.fullCandles;
+      let lo = 0, hi = fc.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (fc[mid].date <= picked) lo = mid + 1;
+        else hi = mid;
+      }
+      state.candles = fc.slice(0, lo);
+      if (state.candles.length) {
+        const lastC = state.candles[state.candles.length - 1];
+        state.sessionDate = lastC.date;
+        endDateInput.value = lastC.date;
+        // Derive prevClose from last candle of the day prior to sessionDate
+        let pc = null;
+        for (let i = state.candles.length - 1; i >= 0; i--) {
+          if (state.candles[i].date < lastC.date) { pc = state.candles[i].close; break; }
+        }
+        if (pc != null) state.prevClose = pc;
+        const kind = state.metaBySymbol[state.symbol]?.hasVolume ? "Stock" : "Index";
+        const nm = state.metaBySymbol[state.symbol]?.name || state.symbol;
+        headerPill.textContent = `${nm} ${kind} • ${lastC.date}`;
+      }
+      recomputeIndicators();
+      updateHeaderPrices();
+      resetView();
+      render();
+      if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
+      showToast(`Showing up to ${state.sessionDate || picked}${isPast ? " (Live paused)" : ""}`);
+      return;
+    }
+    loadData(true).then(() => {
+      if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
+    });
   });
 
   const goToDateInput = document.getElementById("goToDateInput");
@@ -3524,6 +3574,12 @@
         const sign = d.change >= 0 ? "+" : "";
         changeVal.textContent = `${sign}${fmtNum(d.change)} (${sign}${d.changePct.toFixed(2)}%)`;
         changeVal.className = `chg-pill ${d.change >= 0 ? "up" : "down"}`;
+      }
+
+      // Never overwrite or merge live ticks when user is inspecting a historical End Date
+      const maxD = endDateInput?.max || "";
+      if (state.endDate && maxD && state.endDate < maxD) {
+        return;
       }
 
       // Smartly merge & aggregate today's live bars into the active timeframe (no gaps or 1m-in-5m mismatch)
