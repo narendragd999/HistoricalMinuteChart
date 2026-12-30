@@ -747,8 +747,9 @@
     return all.filter((s) => {
       const dates = getStrategyDates(s);
       const hasOpen = (s.legs || []).some((l) => l.openQty !== 0);
-      if (stratDatePreset === "today") return dates.has(today) || hasOpen;
+      if (stratDatePreset === "today") return dates.has(today);
       if (stratDatePreset === "yesterday") return dates.has(yest);
+      if (stratDatePreset === "open") return hasOpen;
       if (stratDatePreset === "range") {
         const f = stratDateFrom || "0000-01-01";
         const t = stratDateTo || "9999-12-31";
