@@ -2920,8 +2920,8 @@
         if (bar925) p925 = Number(bar925.close || 0);
         if (p925 > 0) {
           oiPlot.push({ label: `09:25 Close (${selDate})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
-          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
-          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           state.oiPlotLevels = oiPlot;
           render();
           if (!silent) showToast(`Plotted 09:25 Close & ±0.12% SL for ${selDate} (live OI walls are today-only)`);
@@ -2973,8 +2973,8 @@
       p925 = Number(refRes?.ok ? refRes.close925 : 0);
       if (p925 > 0) {
         oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
-        oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
-        oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+        oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+        oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
       }
       if (oiPlot.length) {
         state.oiPlotLevels = oiPlot;
@@ -3824,8 +3824,8 @@
     if (pMp > 0) oiPlot.push({ label: "Max Pain", price: pMp, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
     if (p925 > 0) {
       oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
-      oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
-      oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+      oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+      oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
     }
     if (oiPlot.length) state.oiPlotLevels = oiPlot;
     await loadDrawings(state.symbol);
