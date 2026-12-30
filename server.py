@@ -272,8 +272,11 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
         return
 
     rows = chain.get("rows") or []
-    tot_ce_chg = sum(int(r.get("ceChgOi") or 0) for r in rows)
-    tot_pe_chg = sum(int(r.get("peChgOi") or 0) for r in rows)
+    atm_idx = min(range(len(rows)), key=lambda i: abs(float(rows[i]["strike"]) - spot)) if rows else 0
+    win = rows[max(0, atm_idx - 10): min(len(rows), atm_idx + 11)] if rows else []
+    # Match OI Analysis tab exactly (ATM ±10 strikes, not deep OTM/ITM across 250+ strikes)
+    tot_ce_chg = sum(int(r.get("ceChgOi") or 0) for r in win)
+    tot_pe_chg = sum(int(r.get("peChgOi") or 0) for r in win)
     oi_diff = tot_pe_chg - tot_ce_chg
     oi_scale = max(1e4, (abs(tot_pe_chg) + abs(tot_ce_chg)) * 0.05)
     if oi_diff > oi_scale:
@@ -300,8 +303,6 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     diff = spot - c925
     pct = (diff / c925) * 100.0
     buf_pts = c925 * 0.0012
-    atm_idx = min(range(len(rows)), key=lambda i: abs(float(rows[i]["strike"]) - spot)) if rows else 0
-    win = rows[max(0, atm_idx - 10): min(len(rows), atm_idx + 11)] if rows else []
     below = [r for r in win if float(r["strike"]) <= spot]
     above = [r for r in win if float(r["strike"]) >= spot]
     raw_pe = max(win, key=lambda r: int(r.get("peOi") or 0)) if win else None
@@ -331,8 +332,14 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
         near_wall = round(spot / p_step) * p_step
         if abs(spot - near_wall) / spot <= 0.0020:
             lines.append(f"⚠ Psych Wall Nearby: <b>{near_wall:,.0f}</b> (watch rejection!)")
+    top_ce = sorted(win, key=lambda r: int(r.get("ceChgOi") or 0), reverse=True)[:2]
+    top_pe = sorted(win, key=lambda r: int(r.get("peChgOi") or 0), reverse=True)[:2]
+    ce_str = ", ".join(f"{int(r['strike'])} (+{_fmt_oi_short(int(r.get('ceChgOi') or 0))})" for r in top_ce if int(r.get("ceChgOi") or 0) > 0) or "—"
+    pe_str = ", ".join(f"{int(r['strike'])} (+{_fmt_oi_short(int(r.get('peChgOi') or 0))})" for r in top_pe if int(r.get("peChgOi") or 0) > 0) or "—"
     lines.extend([
-        f"Call OI Chg: <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg: <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
+        f"Call OI Chg (ATM±10): <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg (ATM±10): <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
+        f"Top CE+ Strikes: <b>{ce_str}</b>",
+        f"Top PE+ Strikes: <b>{pe_str}</b>",
         f"OI Bias: <b>{bias}</b>",
         f"Active Res: <b>{res or '—'}</b> | Active Sup: <b>{sup or '—'}</b>",
     ])
