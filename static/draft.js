@@ -720,10 +720,11 @@
   }
 
   function getStrategyDates(s) {
+    // Primary date = strategy creation / entry date (never overridden by closing yesterday's trade today!)
     const dates = new Set();
     if (s?.createdAt) {
       const ymd = toIstYmd(s.createdAt);
-      if (ymd) dates.add(ymd);
+      if (ymd) return new Set([ymd]);
     }
     const monMap = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
     const yr = toIstYmd(new Date()).slice(0, 4);
@@ -735,8 +736,11 @@
       const m = String(o.time || "").match(/^(\d{2})\s+([A-Za-z]{3})/);
       if (m && monMap[m[2]]) dates.add(`${yr}-${monMap[m[2]]}-${m[1]}`);
     }
-    if (!dates.size) dates.add(toIstYmd(new Date()));
-    return dates;
+    if (dates.size) {
+      const earliest = Array.from(dates).sort()[0];
+      return new Set([earliest]);
+    }
+    return new Set([toIstYmd(new Date())]);
   }
 
   function getFilteredStrategies() {
