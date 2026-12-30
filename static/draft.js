@@ -1759,16 +1759,23 @@
   }
 
   function buildTgDirectionMessage(sym, ch, sig) {
-    const sr = computeSmartSRLevels(ch, getActionableOiRows(ch, 10));
+    const winRows = getActionableOiRows(ch, 10);
+    const sr = computeSmartSRLevels(ch, winRows);
     const diffStr = sig.diff925 != null ? `${sig.diff925 >= 0 ? "+" : ""}${sig.diff925.toFixed(0)} pts` : "—";
     const chgPct = ch?.dayChangePct != null ? `${ch.dayChangePct >= 0 ? "+" : ""}${ch.dayChangePct.toFixed(2)}%` : "";
     const act = sig.cat === "bullish" ? "Check Bullish Spreads" : sig.cat === "bearish" ? "Check Bearish Spreads" : "Wait / Neutral Condor";
+    const topCe = [...winRows].sort((a, b) => (b.ceChgOi || 0) - (a.ceChgOi || 0)).slice(0, 2).filter((r) => (r.ceChgOi || 0) > 0);
+    const topPe = [...winRows].sort((a, b) => (b.peChgOi || 0) - (a.peChgOi || 0)).slice(0, 2).filter((r) => (r.peChgOi || 0) > 0);
+    const ceTopStr = topCe.map((r) => `${r.strike} (${fmtOISigned(r.ceChgOi)})`).join(", ") || "—";
+    const peTopStr = topPe.map((r) => `${r.strike} (${fmtOISigned(r.peChgOi)})`).join(", ") || "—";
     return [
       `🎯 <b>TRADE DIRECTION ALERT: ${sym}</b>`,
       `Signal: <b>${sig.label}</b>`,
       `Spot: <b>₹${fmtNum(sig.spot, 2)}</b> (${chgPct})`,
       `09:25 Close: <b>${sig.close925 > 0 ? "₹" + fmtNum(sig.close925, 2) : "—"}</b> (${diffStr})`,
-      `Call OI Chg: <b>${fmtOISigned(sig.totCeChg)}</b> | Put OI Chg: <b>${fmtOISigned(sig.totPeChg)}</b>`,
+      `Call OI Chg (ATM±10): <b>${fmtOISigned(sig.totCeChg)}</b> | Put OI Chg (ATM±10): <b>${fmtOISigned(sig.totPeChg)}</b>`,
+      `Top CE+ Strikes: <b>${ceTopStr}</b>`,
+      `Top PE+ Strikes: <b>${peTopStr}</b>`,
       `PCR: <b>${sig.pcrTotal != null ? sig.pcrTotal.toFixed(2) : "—"}</b> | Max Pain: <b>${sr.maxPain || "—"}</b>`,
       sr.activeRes && sr.activeSup ? `Active Res: <b>${sr.activeRes.strike}</b> (${fmtOI(sr.activeRes.ceOi)}) | Active Sup: <b>${sr.activeSup.strike}</b> (${fmtOI(sr.activeSup.peOi)})` : "",
       sr.brokenSup ? `⚠ Broken Sup (Trapped PE): <b>${sr.brokenSup.strike}</b> (${(sr.brokenSup.peChgOi || 0) < 0 ? "Unwinding — Breakdown" : "Adding — Trap Watch"})` : "",
@@ -1899,7 +1906,8 @@
     }
 
     let totCe = 0, totPe = 0, totCeChg = 0, totPeChg = 0;
-    for (const r of (ch?.rows || [])) {
+    const oiWinRows = ch?.rows?.length ? getActionableOiRows(ch, 10) : [];
+    for (const r of oiWinRows) {
       totCe += Number(r.ceOi || 0);
       totPe += Number(r.peOi || 0);
       totCeChg += Number(r.ceChgOi || 0);
