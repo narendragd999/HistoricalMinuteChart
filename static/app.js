@@ -2805,16 +2805,25 @@
       resetView();
       render();
       if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
-      const isHoliday = Boolean(picked && state.sessionDate && state.sessionDate < picked);
-      showToast(
-        isHoliday
-          ? `${picked} is a weekend/holiday — showing ${state.sessionDate}`
-          : `Showing up to ${state.sessionDate || picked}${isPast ? " (Live paused)" : ""}`
-      );
+      const isMissing = Boolean(picked && state.sessionDate && state.sessionDate < picked);
+      if (isMissing) {
+        const gapDays = Math.round((Date.parse(picked) - Date.parse(state.sessionDate)) / 86400000);
+        showToast(
+          gapDays > 4
+            ? `No data in DB for ${picked} (${state.symbol} gap) — showing ${state.sessionDate}`
+            : `No bars for ${picked} (weekend/holiday/data gap) — showing ${state.sessionDate}`,
+          5000
+        );
+      } else {
+        showToast(`Showing up to ${state.sessionDate || picked}${isPast ? " (Live paused)" : ""}`);
+      }
       return;
     }
     loadData(true).then(() => {
       if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
+      if (picked && state.sessionDate && state.sessionDate < picked) {
+        showToast(`No data for ${picked} — showing latest available ${state.sessionDate}`, 5000);
+      }
     });
   });
 
