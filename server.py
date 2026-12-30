@@ -162,8 +162,17 @@ def _fmt_oi_short(v: float) -> str:
     return f"{sgn}{int(round(a))}"
 
 
+_PSYCH_STEP = {
+    "SENSEX": 1000,
+    "BANKNIFTY": 1000,
+    "NIFTY": 500,
+    "FINNIFTY": 500,
+    "MIDCPNIFTY": 250,
+}
+
+
 def _evaluate_925_state(sym: str, spot: float, c925: float, date_str: str, oi_bias: str) -> tuple[str, str]:
-    """5-state 09:25 Break -> Retest OR Runaway Momentum engine.
+    """3-stage disciplined 09:25 Break -> Watch -> Confirmed / Failed (Exit/Flip) engine.
     Returns (state_code, alert_title_or_empty).
     """
     st = _REF925_STATE.get(sym)
@@ -172,8 +181,9 @@ def _evaluate_925_state(sym: str, spot: float, c925: float, date_str: str, oi_bi
             "date": date_str,
             "state": "CHOP",
             "armed": None,          # "BULL" | "BEAR"
-            "retest_alerted": None, # last alerted key
-            "mom_alerted": set(),   # {"BULL"} / {"BEAR"} once per leg
+            "in_retest": False,     # True once price enters ±0.12% zone after break
+            "retest_alerted": None,
+            "mom_alerted": set(),
         }
         _REF925_STATE[sym] = st
 
@@ -181,27 +191,61 @@ def _evaluate_925_state(sym: str, spot: float, c925: float, date_str: str, oi_bi
     abs_pct = abs(pct)
     alert_title = ""
 
-    # 1. Arm break if spot moves decisively >= 0.20% away from 09:25 close (no alert until retest!)
-    if pct >= 0.20:
-        if st["armed"] != "BULL":
-            st["armed"] = "BULL"
-            st["state"] = "BULL_BREAK"
-    elif pct <= -0.20:
-        if st["armed"] != "BEAR":
-            st["armed"] = "BEAR"
-            st["state"] = "BEAR_BREAK"
-    elif abs_pct <= 0.12:
-        # Alert strictly when price comes back into ±0.12% of 09:25 close after an armed break!
-        if st["armed"] == "BULL":
+    # 1. Fresh breakout arms the direction
+    if pct >= 0.20 and st["armed"] != "BULL":
+        was_bear_fail = st["armed"] == "BEAR" and st.get("in_retest")
+        st["armed"] = "BULL"
+        st["in_retest"] = False
+        st["state"] = "BEAR_FAILED" if was_bear_fail else "BULL_BREAK"
+        if was_bear_fail:
+            alert_title = f"🚨 BEAR RETEST FAILED — EXIT / FLIP BULLISH"
+        return st["state"], alert_title
+
+    if pct <= -0.20 and st["armed"] != "BEAR":
+        was_bull_fail = st["armed"] == "BULL" and st.get("in_retest")
+        st["armed"] = "BEAR"
+        st["in_retest"] = False
+        st["state"] = "BULL_FAILED" if was_bull_fail else "BEAR_BREAK"
+        if was_bull_fail:
+            alert_title = f"🚨 BULL RETEST FAILED — EXIT / FLIP BEARISH"
+        return st["state"], alert_title
+
+    # 2. If a break is armed, track Watch -> Confirmed -> Failed
+    if st["armed"] == "BULL":
+        if abs_pct <= 0.12:
+            if st["state"] != "BULL_WATCH":
+                st["in_retest"] = True
+                st["state"] = "BULL_WATCH"
+                alert_title = "⏳ BULLISH RETEST WATCH (Wait — don't enter on touch!)"
+        elif st.get("in_retest") and pct >= 0.13 and st["state"] in ("BULL_WATCH",):
             st["state"] = "BULL_RETEST"
             oi_tag = "OI Confirmed" if oi_bias == "BULL" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
-            alert_title = f"🔥 BULLISH RETEST ENTRY ({oi_tag})"
-        elif st["armed"] == "BEAR":
+            alert_title = f"✅ BULLISH RETEST CONFIRMED ({oi_tag})"
+        elif st.get("in_retest") and pct <= -0.12 and st["state"] in ("BULL_WATCH", "BULL_RETEST"):
+            st["state"] = "BULL_FAILED"
+            st["armed"] = "BEAR"
+            st["in_retest"] = False
+            oi_tag = "OI Bearish" if oi_bias == "BEAR" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
+            alert_title = f"🚨 BULL RETEST FAILED — EXIT / FLIP BEARISH ({oi_tag})"
+    elif st["armed"] == "BEAR":
+        if abs_pct <= 0.12:
+            if st["state"] != "BEAR_WATCH":
+                st["in_retest"] = True
+                st["state"] = "BEAR_WATCH"
+                alert_title = "⏳ BEARISH RETEST WATCH (Wait — don't enter on touch!)"
+        elif st.get("in_retest") and pct <= -0.13 and st["state"] in ("BEAR_WATCH",):
             st["state"] = "BEAR_RETEST"
             oi_tag = "OI Confirmed" if oi_bias == "BEAR" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
-            alert_title = f"🔥 BEARISH RETEST ENTRY ({oi_tag})"
-        else:
-            st["state"] = "CHOP"
+            alert_title = f"✅ BEARISH RETEST CONFIRMED ({oi_tag})"
+        elif st.get("in_retest") and pct >= 0.12 and st["state"] in ("BEAR_WATCH", "BEAR_RETEST"):
+            st["state"] = "BEAR_FAILED"
+            st["armed"] = "BULL"
+            st["in_retest"] = False
+            oi_tag = "OI Bullish" if oi_bias == "BULL" else ("OI Mixed" if oi_bias == "FLAT" else "OI Caution")
+            alert_title = f"🚨 BEAR RETEST FAILED — EXIT / FLIP BULLISH ({oi_tag})"
+    elif abs_pct <= 0.12:
+        st["state"] = "CHOP"
+
     return st["state"], alert_title
 
 
@@ -273,10 +317,25 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
         f"<b>{alert_title} • {sym}</b>",
         f"Spot: <b>₹{spot:,.2f}</b> | 09:25 Close: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
         f"Retest Zone: ±0.12% (±{buf_pts:.0f} pts) | Break Armed: ±0.20%",
+    ]
+    if state_code == "BULL_RETEST":
+        lines.append(f"Hard Escape SL: <b>₹{c925 * (1 - 0.0012):,.0f}</b> (−0.12% below 09:25)")
+    elif state_code == "BEAR_RETEST":
+        lines.append(f"Hard Escape SL: <b>₹{c925 * (1 + 0.0012):,.0f}</b> (+0.12% above 09:25)")
+    elif state_code in ("BULL_FAILED", "BEAR_FAILED"):
+        lines.append("Action: <b>EXIT failed trade immediately</b>. Flip only if OI aligns.")
+    elif state_code in ("BULL_WATCH", "BEAR_WATCH"):
+        lines.append("Action: <b>Wait for 5m close</b> to hold 09:25 before entering.")
+    p_step = _PSYCH_STEP.get(sym)
+    if p_step:
+        near_wall = round(spot / p_step) * p_step
+        if abs(spot - near_wall) / spot <= 0.0020:
+            lines.append(f"⚠ Psych Wall Nearby: <b>{near_wall:,.0f}</b> (watch rejection!)")
+    lines.extend([
         f"Call OI Chg: <b>{'+' if tot_ce_chg > 0 else ''}{_fmt_oi_short(tot_ce_chg)}</b> | Put OI Chg: <b>{'+' if tot_pe_chg > 0 else ''}{_fmt_oi_short(tot_pe_chg)}</b>",
         f"OI Bias: <b>{bias}</b>",
         f"Active Res: <b>{res or '—'}</b> | Active Sup: <b>{sup or '—'}</b>",
-    ]
+    ])
     if b_sup:
         st_lbl = "Unwinding — Breakdown" if int(b_sup.get("peChgOi") or 0) < 0 else "Adding — Trap Watch"
         lines.append(f"⚠ Broken Sup (Trap PE): <b>{b_sup['strike']}</b> ({st_lbl})")

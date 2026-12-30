@@ -2329,10 +2329,14 @@
       const st = lastSignalStates[appState.activeSymbol]?.state || "CHOP";
       const map = {
         CHOP: ["9:25: CHOP", "", "Waiting for a decisive move (±0.20%+) away from the 09:25 candle close.\n• No setup yet — avoid chop!\n• Updates live during market hours (09:30–15:30 IST)."],
-        BULL_BREAK: ["9:25: ▲ ARMED", "bull", "Price broke ≥ +0.20% ABOVE the 09:25 close.\n• Bullish Retest is ARMED.\n• Auto Telegram alert fires if price pulls back into ±0.12% of 09:25."],
-        BEAR_BREAK: ["9:25: ▼ ARMED", "bear", "Price broke ≤ −0.20% BELOW the 09:25 close.\n• Bearish Retest is ARMED.\n• Auto Telegram alert fires if price pulls back into ±0.12% of 09:25."],
-        BULL_RETEST: ["9:25: 🔥 BULL RETEST", "retest", "Price pulled back into ±0.12% of 09:25 AFTER a bullish break!\n• Tight-SL Bullish Retest entry zone.\n• Confirm Put OI writing before entering."],
-        BEAR_RETEST: ["9:25: 🔥 BEAR RETEST", "retest", "Price pulled back into ±0.12% of 09:25 AFTER a bearish break!\n• Tight-SL Bearish Retest entry zone.\n• Confirm Call OI writing before entering."],
+        BULL_BREAK: ["9:25: ▲ ARMED", "bull", "Price broke ≥ +0.20% ABOVE the 09:25 close.\n• Bullish Retest is ARMED.\n• Next: Watch alert if price pulls back into ±0.12%."],
+        BEAR_BREAK: ["9:25: ▼ ARMED", "bear", "Price broke ≤ −0.20% BELOW the 09:25 close.\n• Bearish Retest is ARMED.\n• Next: Watch alert if price pulls back into ±0.12%."],
+        BULL_WATCH: ["9:25: ⏳ WATCH", "retest", "Price touched ±0.12% of 09:25 after a BULL break.\n• Do NOT enter on touch!\n• Wait for hold above 09:25 (+0.13%) OR abort if it closes below (−0.12%)."],
+        BEAR_WATCH: ["9:25: ⏳ WATCH", "retest", "Price touched ±0.12% of 09:25 after a BEAR break.\n• Do NOT enter on touch!\n• Wait for hold below 09:25 (−0.13%) OR abort if it closes above (+0.12%)."],
+        BULL_RETEST: ["9:25: ✅ BULL CONFIRMED", "bull", "Bullish Retest CONFIRMED — price held & bounced above 09:25 (+0.13%+)!\n• Tight Escape SL: −0.12% below 09:25.\n• Confirm Put OI writing + check Psych Wall overhead."],
+        BEAR_RETEST: ["9:25: ✅ BEAR CONFIRMED", "bear", "Bearish Retest CONFIRMED — price rejected & held below 09:25 (−0.13%+)!\n• Tight Escape SL: +0.12% above 09:25.\n• Confirm Call OI writing + check Psych Wall below."],
+        BULL_FAILED: ["9:25: 🚨 BULL FAILED", "bear", "Bullish Retest FAILED — price sliced −0.12%+ BELOW 09:25!\n• EXIT bullish trade immediately.\n• Optional flip bearish if Call OI writing confirms."],
+        BEAR_FAILED: ["9:25: 🚨 BEAR FAILED", "bull", "Bearish Retest FAILED — price sliced +0.12%+ ABOVE 09:25!\n• EXIT bearish trade immediately.\n• Optional flip bullish if Put OI writing confirms."],
       };
       const [txt, cls, tip] = map[st] || ["9:25: —", "", "09:25 Retest State Machine"];
       sb.textContent = txt;
