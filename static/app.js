@@ -2766,7 +2766,7 @@
     const picked = endDateInput.value;
     state.endDate = picked;
     const isPast = Boolean(picked && endDateInput.max && picked < endDateInput.max);
-    if (isPast && state.liveMode) {
+    if (isPast && liveOn) {
       setLiveMode(false, false);
     }
     const keyNow = `${state.symbol}|${state.tf}|${state.range}`;
@@ -3543,6 +3543,7 @@
   let liveInFlight = false;
   async function pollLiveQuote(forceOnce = false) {
     if ((!liveOn && !forceOnce) || document.hidden || liveInFlight) return;
+    if (state.endDate && endDateInput?.max && state.endDate < endDateInput.max) return;
     liveInFlight = true;
     const reqSym = state.symbol;
     try {
