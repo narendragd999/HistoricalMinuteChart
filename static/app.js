@@ -2805,7 +2805,12 @@
       resetView();
       render();
       if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
-      showToast(`Showing up to ${state.sessionDate || picked}${isPast ? " (Live paused)" : ""}`);
+      const isHoliday = Boolean(picked && state.sessionDate && state.sessionDate < picked);
+      showToast(
+        isHoliday
+          ? `${picked} is a weekend/holiday — showing ${state.sessionDate}`
+          : `Showing up to ${state.sessionDate || picked}${isPast ? " (Live paused)" : ""}`
+      );
       return;
     }
     loadData(true).then(() => {
