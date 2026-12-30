@@ -2802,6 +2802,7 @@
       }
       recomputeIndicators();
       updateHeaderPrices();
+      if (typeof window._hnseAutoRefreshPlotOi === "function") window._hnseAutoRefreshPlotOi(state.sessionDate || picked);
       resetView();
       render();
       if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
@@ -2821,6 +2822,7 @@
     }
     loadData(true).then(() => {
       if (!isPast && isMarketTimeIST()) setLiveMode(true, false);
+      if (typeof window._hnseAutoRefreshPlotOi === "function") window._hnseAutoRefreshPlotOi(state.sessionDate || picked);
       if (picked && state.sessionDate && state.sessionDate < picked) {
         showToast(`No data for ${picked} — showing latest available ${state.sessionDate}`, 5000);
       }
@@ -2887,6 +2889,7 @@
       state.viewEnd = idx + half * 1.6;
       state.yZoom = 1.0;
       state.yPan = 0.0;
+      if (typeof window._hnseAutoRefreshPlotOi === "function") window._hnseAutoRefreshPlotOi(state.highlightDate);
       render();
       if (state.candles.length && target < state.candles[0].date) {
         showToast(`${state.symbol} ${state.tf} starts ${state.candles[0].date} — switch to 1D for earlier history`);
@@ -2898,14 +2901,14 @@
 
   document.getElementById("zoomInBtn")?.addEventListener("click", () => zoomBy(0.75, 0.5));
   document.getElementById("zoomOutBtn")?.addEventListener("click", () => zoomBy(1.33, 0.5));
-  document.getElementById("plotOiBtn")?.addEventListener("click", async () => {
+  async function plotOiForCurrentDate(overrideDate = "", silent = false) {
     const btn = document.getElementById("plotOiBtn");
     const sym = state.symbol || "SENSEX";
-    const selDate = state.sessionDate || state.endDate || "";
+    const selDate = overrideDate || state.sessionDate || state.endDate || "";
     const maxD = endDateInput?.max || "";
     const isPastDate = Boolean(selDate && maxD && selDate < maxD);
     const origTxt = btn ? btn.textContent : "📍 Plot OI";
-    if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
+    if (!silent && btn) { btn.disabled = true; btn.textContent = "Loading…"; }
     try {
       const oiPlot = [];
       let p925 = 0;
@@ -2921,9 +2924,11 @@
           oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
           state.oiPlotLevels = oiPlot;
           render();
-          showToast(`Plotted 09:25 Close & ±0.12% SL for ${selDate} (live OI walls are today-only)`);
+          if (!silent) showToast(`Plotted 09:25 Close & ±0.12% SL for ${selDate} (live OI walls are today-only)`);
         } else {
-          showToast(`No 09:25 candle found for ${selDate} (try 5m or 1m timeframe)`);
+          state.oiPlotLevels = null;
+          render();
+          if (!silent) showToast(`No 09:25 candle found for ${selDate} (try 5m or 1m timeframe)`);
         }
         return;
       }
@@ -2974,16 +2979,24 @@
       if (oiPlot.length) {
         state.oiPlotLevels = oiPlot;
         render();
-        showToast(`Plotted ${oiPlot.length} OI & 09:25 SL levels for ${sym}`);
-      } else {
+        if (!silent) showToast(`Plotted ${oiPlot.length} OI & 09:25 SL levels for ${sym}`);
+      } else if (!silent) {
         showToast(`No live OI levels available for ${sym}`);
       }
     } catch {
-      showToast(`Failed to fetch live OI levels for ${sym}`);
+      if (!silent) showToast(`Failed to fetch live OI levels for ${sym}`);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+      if (!silent && btn) { btn.disabled = false; btn.textContent = origTxt; }
     }
-  });
+  }
+
+  window._hnseAutoRefreshPlotOi = (targetDate) => {
+    if (Array.isArray(state.oiPlotLevels) && state.oiPlotLevels.length) {
+      plotOiForCurrentDate(targetDate, true);
+    }
+  };
+
+  document.getElementById("plotOiBtn")?.addEventListener("click", () => plotOiForCurrentDate("", false));
 
   document.getElementById("resetViewBtn").addEventListener("click", () => {
     state.highlightDate = null;
