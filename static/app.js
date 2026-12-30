@@ -2827,6 +2827,43 @@
     });
   });
 
+  function getAvailableTradingDates() {
+    const src = (Array.isArray(state.fullCandles) && state.fullCandles.length) ? state.fullCandles : (state.candles || []);
+    const dates = [];
+    let prev = "";
+    for (let i = 0; i < src.length; i++) {
+      const d = src[i].date;
+      if (d && d !== prev) { dates.push(d); prev = d; }
+    }
+    return dates;
+  }
+
+  function stepTradingDate(inputEl, dir) {
+    if (!inputEl) return;
+    const dates = getAvailableTradingDates();
+    if (!dates.length) return;
+    const cur = inputEl.value || state.sessionDate || dates[dates.length - 1];
+    let target = "";
+    if (dir < 0) {
+      for (let i = dates.length - 1; i >= 0; i--) {
+        if (dates[i] < cur) { target = dates[i]; break; }
+      }
+      if (!target) { showToast(`Already at earliest date (${dates[0]})`); return; }
+    } else {
+      for (let i = 0; i < dates.length; i++) {
+        if (dates[i] > cur) { target = dates[i]; break; }
+      }
+      if (!target) { showToast(`Already at latest date (${dates[dates.length - 1]})`); return; }
+    }
+    inputEl.value = target;
+    inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  document.getElementById("endDatePrevBtn")?.addEventListener("click", () => stepTradingDate(endDateInput, -1));
+  document.getElementById("endDateNextBtn")?.addEventListener("click", () => stepTradingDate(endDateInput, +1));
+  document.getElementById("goToDatePrevBtn")?.addEventListener("click", () => stepTradingDate(goToDateInput, -1));
+  document.getElementById("goToDateNextBtn")?.addEventListener("click", () => stepTradingDate(goToDateInput, +1));
+
   const goToDateInput = document.getElementById("goToDateInput");
   if (goToDateInput) {
     goToDateInput.addEventListener("change", async () => {

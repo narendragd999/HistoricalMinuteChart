@@ -25,10 +25,12 @@
         </button>
       </div>
       <div class="header-right">
-        <label class="date-picker-wrap" title="Jump to any historical trading date">
+        <div class="date-picker-wrap" title="Jump to any historical trading date" style="display:inline-flex;align-items:center;gap:3px;">
           <span class="muted-label">End Date</span>
+          <button type="button" class="tb-btn action-btn" id="endDatePrevBtn" title="Previous trading day" style="padding:2px 6px;min-width:0;font-size:11px;">◀</button>
           <input type="date" id="endDateInput" />
-        </label>
+          <button type="button" class="tb-btn action-btn" id="endDateNextBtn" title="Next trading day" style="padding:2px 6px;min-width:0;font-size:11px;">▶</button>
+        </div>
         <button class="hdr-btn live-btn" id="liveToggleBtn" title="Stream latest Yahoo Finance candle &amp; quote onto the chart (every 15s)">● Live: OFF</button>
         <div class="ind-dd-wrap" id="headerMenuWrap">
           <button class="hdr-btn" id="headerMenuBtn" title="Open Menu">☰ Menu ▾</button>
@@ -114,10 +116,12 @@
 
       <button class="tb-btn action-btn" id="plotOiBtn" title="Plot live OI Support/Resistance, Broken Walls, Max Pain, 09:25 Close &amp; ±0.12% Safety Exit (SL)">📍 Plot OI</button>
       <button class="tb-btn action-btn" id="resetViewBtn" title="Reset chart zoom, pan &amp; Y-scale (Double-click chart)">↺ Reset</button>
-      <label class="date-picker-wrap" title="Jump viewport directly to a specific date (keeps surrounding candles)">
+      <div class="date-picker-wrap" title="Jump viewport directly to a specific date (keeps surrounding candles)" style="display:inline-flex;align-items:center;gap:3px;">
         <span class="muted-label">Go to</span>
+        <button type="button" class="tb-btn action-btn" id="goToDatePrevBtn" title="Previous trading day" style="padding:2px 6px;min-width:0;font-size:11px;">◀</button>
         <input type="date" id="goToDateInput" />
-      </label>
+        <button type="button" class="tb-btn action-btn" id="goToDateNextBtn" title="Next trading day" style="padding:2px 6px;min-width:0;font-size:11px;">▶</button>
+      </div>
     </div>
 
     <!-- Info & Overlay Row -->
@@ -523,7 +527,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=36"></script>
+  <script src="app.js?v=37"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>
