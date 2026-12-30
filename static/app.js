@@ -3614,7 +3614,11 @@
     if (pBSup > 0) oiPlot.push({ label: "Broken Sup (Trap PE)", price: pBSup, color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
     if (pBRes > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: pBRes, color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
     if (pMp > 0) oiPlot.push({ label: "Max Pain", price: pMp, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
-    if (p925 > 0) oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+    if (p925 > 0) {
+      oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+      oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+      oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(251,191,36,0.92)", bg: "#b45309", dash: [4, 4], width: 1.3 });
+    }
     if (oiPlot.length) state.oiPlotLevels = oiPlot;
     await loadDrawings(state.symbol);
     await loadData(true);
