@@ -1679,7 +1679,7 @@
     try {
       const todayMax = shared.commonLatest || "";
       await Promise.all(panels.map(async (p) => {
-        const sym = p.cfg.symbol;
+        const sym = p.cfg.id;
         const selDate = shared.endDate || (p.candles.length ? p.candles[p.candles.length - 1].date : "");
         const isPast = Boolean(selDate && todayMax && selDate < todayMax);
         const oiPlot = [];
@@ -1727,6 +1727,11 @@
             if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.4 });
           }
           p925 = Number(refRes?.ok ? refRes.close925 : 0);
+          if (!(p925 > 0) && selDate) {
+            const dayBars = (p.candles || []).filter((c) => c.date === selDate);
+            const b925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+            if (b925) p925 = Number(b925.close || 0);
+          }
         }
 
         if (p925 > 0) {
@@ -1737,7 +1742,7 @@
         p.oiPlotLevels = oiPlot.length ? oiPlot : null;
       }));
       panels.forEach(drawPanel);
-      if (refStatus) refStatus.textContent = "OI + 09:25 + SL plotted";
+      if (refStatus) refStatus.textContent = "OI plotted";
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = orig; }
     }
