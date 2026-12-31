@@ -1642,4 +1642,11 @@ html, body {
   textarea {
     font-size: 16px !important;
   }
+  #headerMenuWrap .ind-dd-menu,
+  #indDdWrap .ind-dd-menu {
+    left: 0 !important;
+    right: auto !important;
+    max-width: calc(100vw - 20px);
+    z-index: 9999;
+  }
 }
