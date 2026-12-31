@@ -1534,9 +1534,19 @@ html, body {
     box-sizing: border-box !important;
   }
   .dp-shell,
-  .dp-main,
-  .dp-tab-pane {
+  .dp-main {
     overflow-x: hidden !important;
+  }
+  .dp-tab-pane.active {
+    display: block !important;
+    flex: none !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .dp-bias-chip {
+    white-space: normal !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
   }
   .sb-exec-bar,
   .sb-exec-btns,
