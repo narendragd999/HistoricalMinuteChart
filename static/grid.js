@@ -631,12 +631,24 @@
       } else if (d.type === "trend") {
         const x1 = idxToX(d.i1), y1 = pToY(d.p1);
         const x2 = idxToX(d.i2), y2 = pToY(d.p2);
-        ctx.strokeStyle = d.color || "#facc15";
-        ctx.lineWidth = 1.5;
+        const isSel = p.drawings.indexOf(d) === p.selectedDrawIdx;
+        ctx.strokeStyle = isSel ? "#fde047" : (d.color || "#38bdf8");
+        ctx.lineWidth = isSel ? 2.2 : 1.7;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
         ctx.stroke();
+        if (isSel || d === p.activeDrawing) {
+          for (const [ax, ay] of [[x1, y1], [x2, y2]]) {
+            ctx.fillStyle = "#0f172a";
+            ctx.strokeStyle = isSel ? "#fde047" : "#38bdf8";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(ax, ay, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
       } else if (d.type === "rect" || d.type === "range") {
         const x1 = idxToX(d.i1), y1 = pToY(d.p1);
         const x2 = idxToX(d.i2), y2 = pToY(d.p2);
@@ -696,22 +708,28 @@
         }
       } else if (d.type === "fib") {
         const x1 = idxToX(Math.min(d.i1, d.i2));
-        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 70);
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 78);
         const diff = d.p2 - d.p1;
+        // Subtle TradingView golden zone fill (0.382 – 0.618)
+        const y382 = pToY(d.p2 - diff * 0.382);
+        const y618 = pToY(d.p2 - diff * 0.618);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.08)";
+        ctx.fillRect(x1, Math.min(y382, y618), x2 - x1, Math.abs(y618 - y382));
         ctx.font = "9px ui-monospace, monospace";
         ctx.textAlign = "left";
         ctx.textBaseline = "bottom";
+        const fibCols = { 0: "#94a3b8", 0.236: "#f87171", 0.382: "#fb923c", 0.5: "#facc15", 0.618: "#4ade80", 0.786: "#38bdf8", 1: "#94a3b8" };
         for (const lv of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
           const pr = d.p2 - diff * lv;
           const y = pToY(pr);
-          ctx.strokeStyle = lv === 0.618 || lv === 0.5 ? "#f59e0b" : "rgba(148,163,184,0.55)";
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = fibCols[lv] || "rgba(148,163,184,0.55)";
+          ctx.lineWidth = lv === 0.618 || lv === 0.5 ? 1.3 : 1;
           ctx.beginPath();
           ctx.moveTo(x1, y);
           ctx.lineTo(x2, y);
           ctx.stroke();
-          ctx.fillStyle = lv === 0.618 || lv === 0.5 ? "#fcd34d" : "#cbd5e1";
-          ctx.fillText(`${(lv * 100).toFixed(1)}%`, x1 + 3, y - 1);
+          ctx.fillStyle = fibCols[lv] || "#cbd5e1";
+          ctx.fillText(`${(lv * 100).toFixed(1)}% (${pr.toFixed(1)})`, x1 + 3, y - 1);
         }
       } else if (d.type === "vline") {
         const x = Math.round(idxToX(d.idx)) + 0.5;
@@ -741,8 +759,10 @@
         ctx.stroke();
       } else if (d.type === "position") {
         const x1 = idxToX(Math.min(d.i1, d.i2));
-        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 65);
-        const entry = d.p1, target = d.p2, reward = target - entry, risk = reward * 0.5, stop = entry - risk;
+        const x2 = Math.max(idxToX(Math.max(d.i1, d.i2)), x1 + 75);
+        const entry = d.p1, target = d.p2, reward = target - entry, isLong = reward >= 0;
+        const risk = Math.abs(reward) * 0.5;
+        const stop = isLong ? entry - risk : entry + risk;
         const yE = pToY(entry), yT = pToY(target), yS = pToY(stop);
         ctx.fillStyle = "rgba(34,197,94,0.16)";
         ctx.fillRect(x1, Math.min(yE, yT), x2 - x1, Math.abs(yT - yE));
@@ -756,9 +776,9 @@
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#4ade80";
-        ctx.fillText(`TGT ${target.toFixed(1)} (1:2)`, x1 + 4, (yE + yT) / 2);
+        ctx.fillText(`${isLong ? "LONG" : "SHORT"} TGT ${target.toFixed(0)} (${reward >= 0 ? "+" : ""}${reward.toFixed(0)})`, x1 + 4, (yE + yT) / 2);
         ctx.fillStyle = "#f87171";
-        ctx.fillText(`SL ${stop.toFixed(1)}`, x1 + 4, (yE + yS) / 2);
+        ctx.fillText(`SL ${stop.toFixed(0)} (R:R 1:2)`, x1 + 4, (yE + yS) / 2);
       } else if (d.type === "text") {
         const x = idxToX(d.idx), y = pToY(d.price);
         const txt = d.text || "Note";
@@ -775,6 +795,50 @@
         ctx.textBaseline = "middle";
         ctx.fillText(txt, x + 2, y);
       }
+    }
+
+    // OI Analysis & 09:25 + Red ±0.12% SL levels (mobile-safe: price pill on right axis + tiny left tag)
+    const oiLines = Array.isArray(p.oiPlotLevels) ? p.oiPlotLevels : [];
+    const shortTag = (lbl) => {
+      const s = String(lbl || "");
+      if (/^09:25/.test(s)) return "9:25";
+      if (/SL \+/.test(s)) return "SL+";
+      if (/SL -/.test(s)) return "SL-";
+      if (/Broken Sup/.test(s)) return "B-Sup";
+      if (/Broken Res/.test(s)) return "B-Res";
+      if (/CE Res/.test(s)) return "Res";
+      if (/PE Sup/.test(s)) return "Sup";
+      if (/Max Pain/.test(s)) return "MP";
+      return s.slice(0, 6);
+    };
+    if (oiLines.length) {
+      ctx.save();
+      for (const lv of oiLines) {
+        if (lv.price == null || lv.price < yMin || lv.price > yMax) continue;
+        const ly = Math.round(pToY(lv.price)) + 0.5;
+        ctx.setLineDash(lv.dash || [6, 4]);
+        ctx.strokeStyle = lv.color;
+        ctx.lineWidth = lv.width || 1.6;
+        ctx.beginPath();
+        ctx.moveTo(MARGIN.left, ly);
+        ctx.lineTo(MARGIN.left + plotW, ly);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const lbl = shortTag(lv.label);
+        ctx.font = "bold 8.5px system-ui, -apple-system, sans-serif";
+        const lw = ctx.measureText(lbl).width + 6;
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = lv.bg || lv.color;
+        ctx.beginPath();
+        ctx.roundRect(MARGIN.left + 2, ly - 14, lw, 12, 3);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lbl, MARGIN.left + 5, ly - 8);
+      }
+      ctx.restore();
     }
 
     // Synced reference horizontal line (e.g. 09:25 Close)
@@ -852,6 +916,42 @@
         ctx.textBaseline = "middle";
         ctx.fillText(tag, MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ry);
       }
+    }
+
+    // OI & SL right axis price pills (0% candle overlap!)
+    if (oiLines.length) {
+      ctx.save();
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const lv of oiLines) {
+        if (lv.price == null || lv.price < yMin || lv.price > yMax) continue;
+        const ly = Math.round(pToY(lv.price)) + 0.5;
+        ctx.fillStyle = lv.bg || lv.color;
+        ctx.beginPath();
+        ctx.roundRect(MARGIN.left + plotW + 2, ly - 8, MARGIN.right - 5, 16, 3);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.fillText(Number(lv.price).toFixed(0), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ly);
+      }
+      ctx.restore();
+    }
+
+    // Precision crosshair live price pill on right axis (hover or drag)
+    if (p.hoverY >= MARGIN.top && p.hoverY <= MARGIN.top + plotH) {
+      const hPrice = yMin + (1 - (p.hoverY - MARGIN.top) / plotH) * (yMax - yMin);
+      const hy = Math.round(p.hoverY) + 0.5;
+      ctx.save();
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.roundRect(MARGIN.left + plotW + 2, hy - 8, MARGIN.right - 5, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 9.5px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(hPrice.toFixed(1), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, hy);
+      ctx.restore();
     }
 
     // Latest candle price tag on right Y-axis
@@ -1082,10 +1182,16 @@
         if (p.dragMode === "pan") {
           const span = p.origEnd - p.origStart;
           const dIdx = -((x - p.dragStartX) / plotW) * span;
-          p.viewStart = p.origStart + dIdx;
-          p.viewEnd = p.origEnd + dIdx;
+          let ns = p.origStart + dIdx;
+          let ne = p.origEnd + dIdx;
+          const minS = -span * 0.35;
+          const maxE = p.candles.length + span * 0.35;
+          if (ns < minS) { const sh = minS - ns; ns += sh; ne += sh; }
+          if (ne > maxE) { const sh = ne - maxE; ns -= sh; ne -= sh; }
+          p.viewStart = ns;
+          p.viewEnd = ne;
           if (!p.autoScale) {
-            p.yPan = p.origYPan + ((y - p.dragStartY) / plotH) * (p.yMax - p.yMin || 1);
+            p.yPan = p.origYPan + ((y - p.dragStartY) / plotH) * (p.origYSpan || (p.yMax - p.yMin) || 1);
           }
         } else if (p.dragMode === "yscale") {
           p.yZoom = Math.max(0.2, Math.min(5, p.origYZoom * Math.exp((y - p.dragStartY) * 0.008)));
@@ -1211,6 +1317,8 @@
         p.origStart = p.viewStart;
         p.origEnd = p.viewEnd;
         p.origYPan = p.yPan;
+        p.origYSpan = (p.yMax - p.yMin) || 1;
+        p.canvas.style.cursor = "grabbing";
       }
     });
 
@@ -1245,18 +1353,29 @@
       p.dragMode = null;
     });
 
+    p.canvas.style.touchAction = "none";
     p.canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const rect = p.canvas.getBoundingClientRect();
       const plotW = rect.width - MARGIN.left - MARGIN.right;
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - MARGIN.left) / plotW));
       const span = p.viewEnd - p.viewStart;
-      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        const sh = ((e.shiftKey ? e.deltaY : e.deltaX) / 500) * span;
-        p.viewStart += sh;
-        p.viewEnd += sh;
+      // Strict axis lock prevents accidental diagonal trackpad zoom/pan wobble
+      const isHorizPan = e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.35 && Math.abs(e.deltaX) > 2);
+      if (isHorizPan) {
+        const rawDelta = e.shiftKey ? e.deltaY : e.deltaX;
+        const sh = (rawDelta / 520) * span;
+        let ns = p.viewStart + sh;
+        let ne = p.viewEnd + sh;
+        const minS = -span * 0.35;
+        const maxE = p.candles.length + span * 0.35;
+        if (ns < minS) { const adj = minS - ns; ns += adj; ne += adj; }
+        if (ne > maxE) { const adj = ne - maxE; ns -= adj; ne -= adj; }
+        p.viewStart = ns;
+        p.viewEnd = ne;
       } else {
-        const next = Math.max(12, Math.min(p.candles.length * 1.3, span * (e.deltaY > 0 ? 1.15 : 0.87)));
+        const factor = e.deltaY > 0 ? 1.11 : 0.90;
+        const next = Math.max(14, Math.min(p.candles.length * 1.25, span * factor));
         const anchor = p.viewStart + span * ratio;
         p.viewStart = anchor - next * ratio;
         p.viewEnd = anchor + next * (1 - ratio);
@@ -1543,7 +1662,85 @@
   document.getElementById("clearRefBtn").addEventListener("click", () => {
     shared.refLine = null;
     refStatus.textContent = "";
+    panels.forEach((p) => { p.oiPlotLevels = null; });
     panels.forEach(drawPanel);
+  });
+
+  document.getElementById("gridPlotOiBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("gridPlotOiBtn");
+    const orig = btn ? btn.textContent : "📍 Plot OI";
+    if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
+    // Auto-enable Psych Levels together with Plot OI
+    if (!shared.psychLevels) {
+      shared.psychLevels = true;
+      const pb = document.getElementById("psychBtn");
+      if (pb) { pb.classList.add("on"); pb.textContent = "Psych Levels: ON"; }
+    }
+    try {
+      const todayMax = shared.commonLatest || "";
+      await Promise.all(panels.map(async (p) => {
+        const sym = p.cfg.symbol;
+        const selDate = shared.endDate || (p.candles.length ? p.candles[p.candles.length - 1].date : "");
+        const isPast = Boolean(selDate && todayMax && selDate < todayMax);
+        const oiPlot = [];
+        let p925 = 0;
+
+        if (isPast) {
+          const dayBars = (p.candles || []).filter((c) => c.date === selDate);
+          const b925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+          if (b925) p925 = Number(b925.close || 0);
+        } else {
+          const [chRes, refRes] = await Promise.all([
+            fetch(`/api/draft/chain?symbol=${encodeURIComponent(sym)}`).then((r) => r.json()).catch(() => null),
+            fetch(`/api/draft/ref925?symbol=${encodeURIComponent(sym)}`).then((r) => r.json()).catch(() => null),
+          ]);
+          if (chRes?.ok && Array.isArray(chRes.rows) && chRes.rows.length) {
+            const spot = Number(chRes.spot || 0);
+            const rows = chRes.rows;
+            const atmIdx = spot > 0
+              ? rows.reduce((b, r, i) => (Math.abs(Number(r.strike) - spot) < Math.abs(Number(rows[b].strike) - spot) ? i : b), 0)
+              : Math.floor(rows.length / 2);
+            const win = rows.slice(Math.max(0, atmIdx - 10), Math.min(rows.length, atmIdx + 11));
+            const below = win.filter((r) => Number(r.strike) <= spot);
+            const above = win.filter((r) => Number(r.strike) >= spot);
+            const rawPe = win.reduce((b, r) => (!b || (r.peOi || 0) > (b.peOi || 0) ? r : b), null);
+            const rawCe = win.reduce((b, r) => (!b || (r.ceOi || 0) > (b.ceOi || 0) ? r : b), null);
+            const supRow = below.length ? below.reduce((b, r) => (!b || (r.peOi || 0) > (b.peOi || 0) ? r : b), null) : rawPe;
+            const resRow = above.length ? above.reduce((b, r) => (!b || (r.ceOi || 0) > (b.ceOi || 0) ? r : b), null) : rawCe;
+            const bSup = rawPe && supRow && Number(rawPe.strike) > spot && rawPe.strike !== supRow.strike ? rawPe : null;
+            const bRes = rawCe && resRow && Number(rawCe.strike) < spot && rawCe.strike !== resRow.strike ? rawCe : null;
+            let mpStrike = 0, mpMin = Infinity;
+            for (const cand of win) {
+              const k = Number(cand.strike);
+              let pain = 0;
+              for (const r of win) {
+                const rk = Number(r.strike);
+                if (k > rk) pain += (k - rk) * Number(r.ceOi || 0);
+                if (k < rk) pain += (rk - k) * Number(r.peOi || 0);
+              }
+              if (pain < mpMin) { mpMin = pain; mpStrike = k; }
+            }
+            if (resRow?.strike > 0) oiPlot.push({ label: "CE Res", price: Number(resRow.strike), color: "#ef4444", bg: "#dc2626", dash: [7, 4], width: 1.6 });
+            if (supRow?.strike > 0) oiPlot.push({ label: "PE Sup", price: Number(supRow.strike), color: "#22c55e", bg: "#16a34a", dash: [7, 4], width: 1.6 });
+            if (bSup?.strike > 0) oiPlot.push({ label: "Broken Sup", price: Number(bSup.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.6 });
+            if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res", price: Number(bRes.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.6 });
+            if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.4 });
+          }
+          p925 = Number(refRes?.ok ? refRes.close925 : 0);
+        }
+
+        if (p925 > 0) {
+          oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 1.9 });
+          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.4 });
+          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.4 });
+        }
+        p.oiPlotLevels = oiPlot.length ? oiPlot : null;
+      }));
+      panels.forEach(drawPanel);
+      if (refStatus) refStatus.textContent = "OI + 09:25 + SL plotted";
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = orig; }
+    }
   });
 
   const psychBtn = document.getElementById("psychBtn");
