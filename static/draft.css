@@ -39,6 +39,8 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
@@ -1510,3 +1512,12 @@ html, body {
 .j-day-date { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
 .j-day-pnl { font-size: 15px; font-weight: 800; font-family: ui-monospace, monospace; }
 .j-day-meta { font-size: 10.5px; color: var(--muted); }
+
+/* Prevent iOS Safari / PWA auto-zoom on tapping inputs/selects */
+@media (max-width: 900px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

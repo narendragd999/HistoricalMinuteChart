@@ -28,6 +28,8 @@ html, body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   height: 100%;
   height: 100dvh;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
   width: 100%;
   background: var(--bg-shell);
   color: var(--text);
@@ -1629,5 +1631,14 @@ html, body {
   }
   .rp-label {
     min-width: 120px;
+  }
+}
+
+/* Prevent iOS Safari / PWA auto-zoom on tapping inputs/selects */
+@media (max-width: 900px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
