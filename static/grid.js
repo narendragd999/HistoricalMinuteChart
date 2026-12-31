@@ -1588,13 +1588,20 @@
   }
 
   function loadAll() {
-    panels.forEach(loadPanel);
+    return Promise.all(panels.map(loadPanel));
+  }
+
+  function loadAllWithOi() {
+    const hadOi = panels.some((p) => Array.isArray(p.oiPlotLevels) && p.oiPlotLevels.length);
+    return loadAll().then(() => {
+      if (hadOi) document.getElementById("gridPlotOiBtn")?.click();
+    });
   }
 
   // Global controls
   document.getElementById("loadDateBtn").addEventListener("click", () => {
     shared.endDate = sharedDateInput.value;
-    loadAll();
+    loadAllWithOi();
   });
 
   function stepGridDate(dir) {
@@ -1610,10 +1617,7 @@
     if (sharedDateInput.max && nextIso > sharedDateInput.max) return;
     sharedDateInput.value = nextIso;
     shared.endDate = nextIso;
-    const hadOi = panels.some((p) => Array.isArray(p.oiPlotLevels) && p.oiPlotLevels.length);
-    loadAll().then(() => {
-      if (hadOi) document.getElementById("gridPlotOiBtn")?.click();
-    });
+    loadAllWithOi();
   }
   document.getElementById("gridPrevDateBtn")?.addEventListener("click", () => stepGridDate(-1));
   document.getElementById("gridNextDateBtn")?.addEventListener("click", () => stepGridDate(+1));
@@ -1621,7 +1625,7 @@
   document.getElementById("latestBtn").addEventListener("click", () => {
     shared.endDate = shared.commonLatest;
     sharedDateInput.value = shared.commonLatest;
-    loadAll();
+    loadAllWithOi();
   });
 
   globalTf.addEventListener("change", () => {
