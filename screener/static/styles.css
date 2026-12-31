@@ -655,7 +655,6 @@ tbody tr:hover td:first-child {
   }
   .field input, .field select {
     width: 100%;
-    font-size: 0.8rem !important;
   }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -680,6 +679,111 @@ tbody tr:hover td:first-child {
   .movers-grid,
   #patternAlertsBody,
   #multiChartGrid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ================= PWA & Mobile Native Polish ================= */
+html, body {
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.navbar {
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  min-height: calc(60px + env(safe-area-inset-top));
+  height: auto;
+}
+
+@media (max-width: 900px) {
+  .navbar {
+    padding: calc(8px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)) !important;
+    min-height: auto !important;
+    height: auto !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .brand {
+    font-size: 0.95rem !important;
+    gap: 8px !important;
+  }
+  .brand-icon {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 0.8rem !important;
+  }
+  .nav-links {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 5px !important;
+    padding: 4px !important;
+  }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-links a,
+  .nav-link {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+  }
+  body .container,
+  body .card,
+  body .controls-card,
+  body .kpi-grid,
+  body .stats-grid,
+  body .table-card,
+  body .panel {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+  body .container {
+    padding: 8px max(8px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) !important;
+  }
+  body .page-header {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  body .controls-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+  }
+  body .kpi-grid,
+  body .stats-grid,
+  body .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body .table-wrap,
+  body .table-responsive,
+  body .table-scroll {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  body .field input,
+  body .field select,
+  body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  body select,
+  body textarea {
+    font-size: 16px !important;
+  }
+}
+
+@media (max-width: 520px) {
+  body .controls-grid {
     grid-template-columns: 1fr !important;
   }
 }
