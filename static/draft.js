@@ -1772,7 +1772,7 @@
       `🎯 <b>TRADE DIRECTION ALERT: ${sym}</b>`,
       `Signal: <b>${sig.label}</b>`,
       `Spot: <b>₹${fmtNum(sig.spot, 2)}</b> (${chgPct})`,
-      `09:25 Close: <b>${sig.close925 > 0 ? "₹" + fmtNum(sig.close925, 2) : "—"}</b> (${diffStr})`,
+      `Strategy Level: <b>${sig.close925 > 0 ? "₹" + fmtNum(sig.close925, 2) : "—"}</b> (${diffStr})`,
       `Call OI Chg (ATM±10): <b>${fmtOISigned(sig.totCeChg)}</b> | Put OI Chg (ATM±10): <b>${fmtOISigned(sig.totPeChg)}</b>`,
       `Top CE+ Strikes: <b>${ceTopStr}</b>`,
       `Top PE+ Strikes: <b>${peTopStr}</b>`,
@@ -1821,7 +1821,7 @@
     const nearRes = sr.activeRes?.strike > 0 && Math.abs(sig.spot - sr.activeRes.strike) <= srTol;
     const nearBrokenSup = sr.brokenSup?.strike > 0 && Math.abs(sig.spot - sr.brokenSup.strike) <= srTol;
     const nearBrokenRes = sr.brokenRes?.strike > 0 && Math.abs(sig.spot - sr.brokenRes.strike) <= srTol;
-    const near925Decisive = sig.near925 && /AT 9:25 • OI/.test(sig.label);
+    const near925Decisive = sig.near925 && /AT Strategy Level • OI/.test(sig.label);
 
     let triggerKey = "";
     let triggerTitle = "";
@@ -1925,11 +1925,11 @@
     let cat = "neutral";
     if (bias925 === 1 && biasOi === 1) { label = "▲▲ STRONG BULLISH"; cls = "bull"; cat = "bullish"; }
     else if (bias925 === -1 && biasOi === -1) { label = "▼▼ STRONG BEARISH"; cls = "bear"; cat = "bearish"; }
-    else if (near925 && biasOi === 1) { label = "▲ AT 9:25 • OI BULLISH"; cls = "bull"; cat = "bullish"; }
-    else if (near925 && biasOi === -1) { label = "▼ AT 9:25 • OI BEARISH"; cls = "bear"; cat = "bearish"; }
-    else if (near925) { label = "◆ AT 9:25 • WAIT"; cls = "mix"; cat = "neutral"; }
-    else if (bias925 === 1 && biasOi === 0) { label = "▲ BULLISH (Above 9:25)"; cls = "bull"; cat = "bullish"; }
-    else if (bias925 === -1 && biasOi === 0) { label = "▼ BEARISH (Below 9:25)"; cls = "bear"; cat = "bearish"; }
+    else if (near925 && biasOi === 1) { label = "▲ AT Strategy Level • OI BULLISH"; cls = "bull"; cat = "bullish"; }
+    else if (near925 && biasOi === -1) { label = "▼ AT Strategy Level • OI BEARISH"; cls = "bear"; cat = "bearish"; }
+    else if (near925) { label = "◆ AT Strategy Level • WAIT"; cls = "mix"; cat = "neutral"; }
+    else if (bias925 === 1 && biasOi === 0) { label = "▲ BULLISH (Above Strategy Level)"; cls = "bull"; cat = "bullish"; }
+    else if (bias925 === -1 && biasOi === 0) { label = "▼ BEARISH (Below Strategy Level)"; cls = "bear"; cat = "bearish"; }
     else if (bias925 === 1 && biasOi === -1) { label = "◆ MIXED (Price↑ / Call OI↑)"; cls = "mix"; cat = "neutral"; }
     else if (bias925 === -1 && biasOi === 1) { label = "◆ MIXED (Price↓ / Put OI↑)"; cls = "mix"; cat = "neutral"; }
     else if (biasOi === 1) { label = "▲ MILD BULLISH (Put OI)"; cls = "mix"; cat = "bullish"; }
@@ -1950,7 +1950,7 @@
       $("bias925Text").textContent = `9:25 ${Math.round(sig.close925)} (${sign}${sig.diff925.toFixed(0)})`;
       chip.title = `9:25 Close: ${sig.close925.toFixed(2)} | Neutral Dead-Zone: ±${Math.round(sig.bufferPts)} pts (±0.12%) | ${sig.near925 ? "INSIDE dead-zone — OI breaks the tie" : "Decisively outside dead-zone"}`;
     } else {
-      $("bias925Text").textContent = "9:25: —";
+      $("bias925Text").textContent = "Strategy Level: —";
     }
     $("biasSignalText").textContent = sig.label;
     chip.className = `dp-bias-chip ${sig.cls}`;
@@ -2336,17 +2336,17 @@
     if (sb) {
       const st = lastSignalStates[appState.activeSymbol]?.state || "CHOP";
       const map = {
-        CHOP: ["9:25: CHOP", "", "Waiting for a decisive move (±0.20%+) away from the 09:25 candle close.\n• No setup yet — avoid chop!\n• Updates live during market hours (09:30–15:30 IST)."],
-        BULL_BREAK: ["9:25: ▲ ARMED", "bull", "Price broke ≥ +0.20% ABOVE the 09:25 close.\n• Bullish Retest is ARMED.\n• Next: Watch alert if price pulls back into ±0.12%."],
-        BEAR_BREAK: ["9:25: ▼ ARMED", "bear", "Price broke ≤ −0.20% BELOW the 09:25 close.\n• Bearish Retest is ARMED.\n• Next: Watch alert if price pulls back into ±0.12%."],
-        BULL_WATCH: ["9:25: ⏳ WATCH", "retest", "Price touched ±0.12% of 09:25 after a BULL break.\n• Do NOT enter on touch!\n• Wait for hold above 09:25 (+0.13%) OR abort if it closes below (−0.12%)."],
-        BEAR_WATCH: ["9:25: ⏳ WATCH", "retest", "Price touched ±0.12% of 09:25 after a BEAR break.\n• Do NOT enter on touch!\n• Wait for hold below 09:25 (−0.13%) OR abort if it closes above (+0.12%)."],
-        BULL_RETEST: ["9:25: ✅ BULL CONFIRMED", "bull", "Bullish Retest CONFIRMED — price held & bounced above 09:25 (+0.13%+)!\n• Tight Escape SL: −0.12% below 09:25.\n• Confirm Put OI writing + check Psych Wall overhead."],
-        BEAR_RETEST: ["9:25: ✅ BEAR CONFIRMED", "bear", "Bearish Retest CONFIRMED — price rejected & held below 09:25 (−0.13%+)!\n• Tight Escape SL: +0.12% above 09:25.\n• Confirm Call OI writing + check Psych Wall below."],
-        BULL_FAILED: ["9:25: 🚨 BULL FAILED", "bear", "Bullish Retest FAILED — price sliced −0.12%+ BELOW 09:25!\n• EXIT bullish trade immediately.\n• Optional flip bearish if Call OI writing confirms."],
-        BEAR_FAILED: ["9:25: 🚨 BEAR FAILED", "bull", "Bearish Retest FAILED — price sliced +0.12%+ ABOVE 09:25!\n• EXIT bearish trade immediately.\n• Optional flip bullish if Put OI writing confirms."],
+        CHOP: ["Strategy Level: CHOP", "", "Waiting for a decisive move (±0.20%+) away from Strategy Level.\n• No setup yet — avoid chop!\n• Updates live during market hours (09:30–15:30 IST)."],
+        BULL_BREAK: ["Strategy Level: ▲ ARMED", "bull", "Price broke ≥ +0.20% ABOVE Strategy Level.\n• Bullish Retest is ARMED.\n• Next: Watch alert if price pulls back into ±0.12%."],
+        BEAR_BREAK: ["Strategy Level: ▼ ARMED", "bear", "Price broke ≤ −0.20% BELOW Strategy Level.\n• Bearish Retest is ARMED.\n• Next: Watch alert if price pulls back into ±0.12%."],
+        BULL_WATCH: ["Strategy Level: ⏳ WATCH", "retest", "Price touched ±0.12% of Strategy Level after a BULL break.\n• Do NOT enter on touch!\n• Wait for hold above Strategy Level (+0.13%) OR abort if it closes below (−0.12%)."],
+        BEAR_WATCH: ["Strategy Level: ⏳ WATCH", "retest", "Price touched ±0.12% of Strategy Level after a BEAR break.\n• Do NOT enter on touch!\n• Wait for hold below Strategy Level (−0.13%) OR abort if it closes above (+0.12%)."],
+        BULL_RETEST: ["Strategy Level: ✅ BULL CONFIRMED", "bull", "Bullish Retest CONFIRMED — price held & bounced above Strategy Level (+0.13%+)!\n• Tight Escape SL: −0.12% below Strategy Level.\n• Confirm Put OI writing + check Psych Wall overhead."],
+        BEAR_RETEST: ["Strategy Level: ✅ BEAR CONFIRMED", "bear", "Bearish Retest CONFIRMED — price rejected & held below Strategy Level (−0.13%+)!\n• Tight Escape SL: +0.12% above Strategy Level.\n• Confirm Call OI writing + check Psych Wall below."],
+        BULL_FAILED: ["Strategy Level: 🚨 BULL FAILED", "bear", "Bullish Retest FAILED — price sliced −0.12%+ BELOW Strategy Level!\n• EXIT bullish trade immediately.\n• Optional flip bearish if Call OI writing confirms."],
+        BEAR_FAILED: ["Strategy Level: 🚨 BEAR FAILED", "bull", "Bearish Retest FAILED — price sliced +0.12%+ ABOVE Strategy Level!\n• EXIT bearish trade immediately.\n• Optional flip bullish if Put OI writing confirms."],
       };
-      const [txt, cls, tip] = map[st] || ["9:25: —", "", "09:25 Retest State Machine"];
+      const [txt, cls, tip] = map[st] || ["Strategy Level: —", "", "Strategy Level Retest State Machine"];
       sb.textContent = txt;
       sb.className = `dp-mini-pill ${cls}`;
       sb.title = tip;
@@ -2764,7 +2764,7 @@
         dcLoadedSym = sym;
         frame.src = url;
       }
-      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live Chart + Smart OI & 09:25 Levels`;
+      if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live Chart + Smart OI & Strategy Level`;
       if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
       switchTab("chart");
       showToast(`Plotted Active S/R${sr.brokenSup ? ` + Broken ${sr.brokenSup.strike}` : ""}${sr.brokenRes ? ` + Broken ${sr.brokenRes.strike}` : ""}, Max Pain & 09:25`);

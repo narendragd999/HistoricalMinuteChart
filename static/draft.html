@@ -173,11 +173,11 @@
             </div>
             <select id="expirySelect" class="dp-select" title="Active expiry date"></select>
             <div class="dp-bias-chip" id="liveBiasChip" title="Combined Direction Signal: Spot vs 09:25 Candle Close + Live OI Change">
-              <span id="bias925Text">09:25: —</span>
+              <span id="bias925Text">Strategy Level: —</span>
               <span class="dp-bias-sep">|</span>
               <strong id="biasSignalText">—</strong>
             </div>
-            <span class="dp-mini-pill" id="state925Badge" title="Server-side 09:25 Retest State Machine">9:25: —</span>
+            <span class="dp-mini-pill" id="state925Badge" title="Server-side Strategy Level Retest State Machine">Strategy Level: —</span>
             <span class="dp-mini-pill" id="vixBadge" title="Live India VIX">VIX: —</span>
             <span class="dp-mini-pill" id="straddleBadge" title="Live ATM Straddle Premium (CE + PE)">Straddle: —</span>
           </div>
@@ -453,7 +453,7 @@
             <div class="sb-kpi"><span>Max Pain</span><strong id="oiMaxPain">—</strong></div>
             <div class="sb-kpi"><span>Top Resistance (CE)</span><strong id="oiTopCe" class="down">—</strong></div>
             <div class="sb-kpi"><span>Top Support (PE)</span><strong id="oiTopPe" class="up">—</strong></div>
-            <div class="sb-kpi"><span>09:25 Close Level</span><strong id="oi925Kpi">—</strong></div>
+            <div class="sb-kpi"><span>Strategy Level</span><strong id="oi925Kpi">—</strong></div>
           </div>
 
           <div class="oi-legend-bar">
@@ -692,6 +692,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=37"></script>
+  <script src="draft.js?v=38"></script>
 </body>
 </html>

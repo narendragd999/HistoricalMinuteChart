@@ -801,7 +801,7 @@
     const oiLines = Array.isArray(p.oiPlotLevels) ? p.oiPlotLevels : [];
     const shortTag = (lbl) => {
       const s = String(lbl || "");
-      if (/^09:25/.test(s)) return "9:25";
+      if (/^Strategy Level|^09:25/.test(s)) return "Strat";
       if (/SL \+/.test(s)) return "SL+";
       if (/SL -/.test(s)) return "SL-";
       if (/Broken Sup/.test(s)) return "B-Sup";
@@ -1761,7 +1761,7 @@
         }
 
         if (p925 > 0) {
-          oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 1.9 });
+          oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 1.9 });
           oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
           oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
         }

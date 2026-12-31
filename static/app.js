@@ -1348,7 +1348,7 @@
         const isNarrow = plotW < 520;
         const shortTag = (lbl) => {
           const s = String(lbl || "");
-          if (/^09:25/.test(s)) return "9:25";
+          if (/^Strategy Level|^09:25/.test(s)) return "Strat";
           if (/SL \+/.test(s)) return "SL+";
           if (/SL -/.test(s)) return "SL-";
           if (/Broken Sup/.test(s)) return "B-Sup";
@@ -2972,12 +2972,12 @@
         const bar925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
         if (bar925) p925 = Number(bar925.close || 0);
         if (p925 > 0) {
-          oiPlot.push({ label: `09:25 Close (${selDate})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+          oiPlot.push({ label: `Strategy Level (${selDate})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
           oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           state.oiPlotLevels = oiPlot;
           render();
-          if (!silent) showToast(`Plotted 09:25 Close & ±0.12% SL for ${selDate} (live OI walls are today-only)`);
+          if (!silent) showToast(`Plotted Strategy Level & ±0.12% SL for ${selDate} (live OI walls are today-only)`);
         } else {
           state.oiPlotLevels = null;
           render();
@@ -3025,7 +3025,7 @@
       }
       p925 = Number(refRes?.ok ? refRes.close925 : 0);
       if (p925 > 0) {
-        oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+        oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
         oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
         oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
       }
@@ -3876,7 +3876,7 @@
     if (pBRes > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: pBRes, color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
     if (pMp > 0) oiPlot.push({ label: "Max Pain", price: pMp, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
     if (p925 > 0) {
-      oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+      oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
       oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
       oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
     }

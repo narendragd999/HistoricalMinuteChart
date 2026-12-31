@@ -340,7 +340,7 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
     lines.extend([
         "",
         "<b>2️⃣ PRICE RULE (MOST IMPORTANT)</b>",
-        f"Now: <b>₹{spot:,.2f}</b> | 09:25 Level: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
+        f"Now: <b>₹{spot:,.2f}</b> | Strategy Level: <b>₹{c925:,.2f}</b> ({diff:+.1f} pts, {pct:+.2f}%)",
     ])
     if state_code == "BULL_RETEST":
         lines.append(f"What to do: <b>If a 5m green candle closes ABOVE ₹{c925:,.0f}, BUY/BULLISH is valid.</b>")
