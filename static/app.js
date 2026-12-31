@@ -676,7 +676,8 @@
         return;
       }
       state.candles = data.candles || [];
-      if (!state.endDate || !state.fullCandles || state.fullSymTfRange !== `${reqSymbol}|${state.tf}|${state.range}`) {
+      const isFullLoad = !state.endDate || !endDateInput?.max || state.endDate >= endDateInput.max;
+      if (isFullLoad && (!state.fullCandles || state.fullSymTfRange !== `${reqSymbol}|${state.tf}|${state.range}` || state.candles.length >= state.fullCandles.length)) {
         state.fullCandles = state.candles;
         state.fullSymTfRange = `${reqSymbol}|${state.tf}|${state.range}`;
       }
@@ -2821,7 +2822,8 @@
       state.fullSymTfRange === keyNow &&
       Array.isArray(state.fullCandles) &&
       state.fullCandles.length &&
-      state.fullCandles[0].date <= picked
+      state.fullCandles[0].date <= picked &&
+      picked <= state.fullCandles[state.fullCandles.length - 1].date
     ) {
       // Instant client-side cutoff (no 116k-bar network reload!)
       const fc = state.fullCandles;
