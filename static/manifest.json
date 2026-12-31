@@ -1,0 +1,51 @@
+{
+  "name": "MarketDesk Pro — Charts & Paper Trade",
+  "short_name": "MarketDesk",
+  "description": "Live Indian market charts, Multi-Chart grid, OI Analysis, Strategy Builder & Options Paper Trading.",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Single Chart",
+      "short_name": "Chart",
+      "url": "/index.html",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Multi-Chart Grid",
+      "short_name": "Multi-Chart",
+      "url": "/grid.html",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Draft Portfolios",
+      "short_name": "Draft",
+      "url": "/draft.html",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "S/R Screener",
+      "short_name": "Screener",
+      "url": "/screener",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

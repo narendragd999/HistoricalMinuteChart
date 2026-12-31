@@ -2106,6 +2106,11 @@ class NSEHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
             return
 
+        # Public PWA manifest, service worker, and app icons (needed before PIN login on iOS/Android)
+        if path in ("/manifest.json", "/sw.js") or path.startswith("/icons/"):
+            self._serve_static(path)
+            return
+
         if not self._is_authenticated():
             if path.startswith("/api/"):
                 self._send_json({"error": "PIN required"}, status=401)
