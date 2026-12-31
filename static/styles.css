@@ -25,7 +25,7 @@
 
 html, body {
   margin: 0;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0;
   height: 100%;
   height: 100dvh;
   -webkit-text-size-adjust: 100%;
@@ -45,8 +45,7 @@ html, body {
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px 14px 8px;
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   gap: 7px;
   overflow: hidden;
 }
@@ -1552,12 +1551,14 @@ html, body {
 /* Mobile & tablet (iPad portrait) responsiveness: ensure chart AND bottom action bar stay completely visible */
 @media (max-width: 1024px) {
   .app-shell {
-    padding: 6px 6px max(8px, env(safe-area-inset-bottom));
+    padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
     gap: 5px;
   }
   .top-header-clean {
     grid-template-columns: 1fr;
     gap: 5px;
+    position: relative;
+    z-index: 40;
   }
   .header-left {
     gap: 6px;
