@@ -31,8 +31,8 @@ html, body {
 .grid-shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  padding: 6px 8px;
+  height: 100dvh;
+  padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
   gap: 6px;
 }
 
