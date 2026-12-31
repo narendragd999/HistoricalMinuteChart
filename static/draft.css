@@ -596,13 +596,24 @@ html, body {
     top: 0; left: 0; bottom: 0;
     z-index: 80;
     background: var(--bg);
-    padding: 10px;
+    padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
     border-right: 1px solid var(--border);
     transform: translateX(-105%);
     transition: transform 0.18s ease;
     width: 280px;
   }
   .dp-sidebar.open { transform: translateX(0); }
+  #closeSideBtn {
+    width: 34px;
+    height: 34px;
+    font-size: 20px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
   .dp-sh-kpis { gap: 14px; }
   .dp-form-grid { grid-template-columns: 1fr; }
 }
