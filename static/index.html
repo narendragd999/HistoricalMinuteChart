@@ -98,7 +98,7 @@
       <button class="tb-btn action-btn" id="saveDrawingsBtn" title="Save drawings (Ctrl+S)">Save</button>
       <button class="tb-btn action-btn danger" id="clearDrawingsBtn" title="Delete all drawings">Del</button>
       <button class="tb-btn active-soft" id="autoScaleBtn" title="Toggle Auto Y-Scale">Auto</button>
-      <button class="tb-btn action-btn" id="plotOiBtn" style="white-space:nowrap;flex-shrink:0;" title="Plot live OI Support/Resistance, Broken Walls, Max Pain, 09:25 Close &amp; ±0.12% Safety Exit (SL)">📍 Plot OI</button>
+      <button class="tb-btn action-btn" id="plotOiBtn" style="white-space:nowrap;flex-shrink:0;" title="Plot live OI Support/Resistance, Broken Walls, Max Pain, Strategy Level &amp; ±0.12% Safety Exit (SL)">📍 Plot OI</button>
       <button class="tb-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (P)">Psych Levels: OFF</button>
 
       <div class="toolbar-divider"></div>
@@ -348,7 +348,7 @@
         <select id="btStrategySel" class="tb-select" style="flex:1">
           <option value="ema921">EMA 9 / 21 Crossover (Long-Only)</option>
           <option value="rsi3070">RSI(14) Mean Reversion (&lt;30 Buy / &gt;70 Exit)</option>
-          <option value="orb925">09:25 Candle High Breakout (Intraday)</option>
+          <option value="orb925">Strategy Level Candle High Breakout (Intraday)</option>
         </select>
         <button class="tb-btn active" id="btRunBtn">Run</button>
       </div>
@@ -527,7 +527,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=43"></script>
+  <script src="app.js?v=44"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>

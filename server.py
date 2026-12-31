@@ -381,7 +381,7 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
         lines.append(f"⚠ Broken Ceiling: <b>{int(b_res['strike'])}</b> ({st_lbl})")
     lines.extend([
         "━━━━━━━━━━━━━━━━━━━━",
-        "<i>Golden Rule: Mood (VIX/Straddle) → Price (09:25 + 5m close) → OI check → Exit fast at SL.</i>",
+        "<i>Golden Rule: Mood (VIX/Straddle) → Price (Strategy Level + 5m close) → OI check → Exit fast at SL.</i>",
         f"🕒 {now_ist.strftime('%H:%M:%S')} IST",
     ])
     send_telegram_message("\n".join(lines))

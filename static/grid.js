@@ -905,7 +905,8 @@
     if (refPrice != null) {
       const ry = pToY(refPrice);
       if (ry >= MARGIN.top && ry <= MARGIN.top + plotH) {
-        const tag = `${shared.refLine.time} ${refPrice.toFixed(0)}`;
+        const refTag = shared.refLine.time === "09:25" ? "Strat" : shared.refLine.time;
+        const tag = `${refTag} ${refPrice.toFixed(0)}`;
         ctx.fillStyle = "#0ea5e9";
         ctx.beginPath();
         ctx.roundRect(MARGIN.left + plotW + 2, ry - 8, MARGIN.right - 5, 16, 3);

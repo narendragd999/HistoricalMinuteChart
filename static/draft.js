@@ -1947,8 +1947,8 @@
     lastOiBiasCat = sig.cat;
     if (sig.close925 > 0) {
       const sign = sig.diff925 >= 0 ? "+" : "";
-      $("bias925Text").textContent = `9:25 ${Math.round(sig.close925)} (${sign}${sig.diff925.toFixed(0)})`;
-      chip.title = `9:25 Close: ${sig.close925.toFixed(2)} | Neutral Dead-Zone: ±${Math.round(sig.bufferPts)} pts (±0.12%) | ${sig.near925 ? "INSIDE dead-zone — OI breaks the tie" : "Decisively outside dead-zone"}`;
+      $("bias925Text").textContent = `Strategy Level ${Math.round(sig.close925)} (${sign}${sig.diff925.toFixed(0)})`;
+      chip.title = `Strategy Level: ${sig.close925.toFixed(2)} | Neutral Dead-Zone: ±${Math.round(sig.bufferPts)} pts (±0.12%) | ${sig.near925 ? "INSIDE dead-zone — OI breaks the tie" : "Decisively outside dead-zone"}`;
     } else {
       $("bias925Text").textContent = "Strategy Level: —";
     }
@@ -2417,7 +2417,7 @@
             vixLine.trimEnd(),
             `• Full move by expiry (${dte} trading ${dte === 1 ? "day" : "days"}): ±${Math.round(sum)} pts (${expLo.toLocaleString("en-IN")} – ${expHi.toLocaleString("en-IN")})`,
             `• Intraday trend: ${trendNote}`,
-            `• Combo: 09:25 Breakout + Rising Straddle = real trend; Falling Straddle = fakeout risk.`,
+            `• Combo: Strategy Level Breakout + Rising Straddle = real trend; Falling Straddle = fakeout risk.`,
           ].filter(Boolean).join("\n");
         }
       } else {
@@ -2767,7 +2767,7 @@
       if ($("dcEmbedTitle")) $("dcEmbedTitle").textContent = `${sym} • Live Chart + Smart OI & Strategy Level`;
       if ($("dcOpenFullLink")) $("dcOpenFullLink").href = url;
       switchTab("chart");
-      showToast(`Plotted Active S/R${sr.brokenSup ? ` + Broken ${sr.brokenSup.strike}` : ""}${sr.brokenRes ? ` + Broken ${sr.brokenRes.strike}` : ""}, Max Pain & 09:25`);
+      showToast(`Plotted Active S/R${sr.brokenSup ? ` + Broken ${sr.brokenSup.strike}` : ""}${sr.brokenRes ? ` + Broken ${sr.brokenRes.strike}` : ""}, Max Pain & Strategy Level`);
     });
     const oic = $("oiChartCanvas");
     if (oic) {

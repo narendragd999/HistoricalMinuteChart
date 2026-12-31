@@ -1574,7 +1574,8 @@
       if (state.refLine && state._lastRefPrice != null) {
         const ry = priceToY(state._lastRefPrice, yMin, yMax, plotH);
         if (ry >= MARGIN.top && ry <= MARGIN.top + plotH) {
-          drawAxisPill(MARGIN.left + plotW + 2, ry, `${state.refLine.time} ${state._lastRefPrice.toFixed(0)}`, "#0ea5e9", "#04131c");
+          const refTag = state.refLine.time === "09:25" ? "Strat" : state.refLine.time;
+          drawAxisPill(MARGIN.left + plotW + 2, ry, `${refTag} ${state._lastRefPrice.toFixed(0)}`, "#0ea5e9", "#04131c");
         }
       }
     }
@@ -2981,7 +2982,7 @@
         } else {
           state.oiPlotLevels = null;
           render();
-          if (!silent) showToast(`No 09:25 candle found for ${selDate} (try 5m or 1m timeframe)`);
+          if (!silent) showToast(`No Strategy Level candle found for ${selDate} (try 5m or 1m timeframe)`);
         }
         return;
       }
@@ -3032,7 +3033,7 @@
       if (oiPlot.length) {
         state.oiPlotLevels = oiPlot;
         render();
-        if (!silent) showToast(`Plotted ${oiPlot.length} OI & 09:25 SL levels for ${sym}`);
+        if (!silent) showToast(`Plotted ${oiPlot.length} OI & Strategy Level SL lines for ${sym}`);
       } else if (!silent) {
         showToast(`No live OI levels available for ${sym}`);
       }
