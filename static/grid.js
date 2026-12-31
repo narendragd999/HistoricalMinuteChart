@@ -1680,6 +1680,7 @@
       const todayMax = shared.commonLatest || "";
       await Promise.all(panels.map(async (p) => {
         const sym = p.cfg.id;
+        if (!sym) return;
         const selDate = shared.endDate || (p.candles.length ? p.candles[p.candles.length - 1].date : "");
         const isPast = Boolean(selDate && todayMax && selDate < todayMax);
         const oiPlot = [];
@@ -2190,13 +2191,13 @@
       const data = await res.json();
       allSymbols = data.symbols || [];
       if (allSymbols.length) {
-        const minDates = allSymbols.map((s) => s.minDate).sort();
-        const maxDates = allSymbols.map((s) => s.maxDate).sort();
-        shared.commonLatest = maxDates[0];
+        const minDates = allSymbols.map((s) => s.minDate).filter(Boolean).sort();
+        const maxDates = allSymbols.map((s) => s.maxDate).filter(Boolean).sort();
+        shared.commonLatest = maxDates[0] || "";
         shared.endDate = shared.commonLatest;
-        sharedDateInput.min = minDates[0];
-        sharedDateInput.max = maxDates[maxDates.length - 1];
-        sharedDateInput.value = shared.commonLatest;
+        if (minDates.length) sharedDateInput.min = minDates[0];
+        if (maxDates.length) sharedDateInput.max = maxDates[maxDates.length - 1];
+        if (shared.commonLatest) sharedDateInput.value = shared.commonLatest;
         rebuildGridPanels();
         if (isMarketTimeIST()) {
           setTimeout(pollGridLive, 1500);
