@@ -116,7 +116,7 @@ def main() -> None:
     print("[1/5] Fetching SENSEX daily history (1997+) from Hugging Face...")
     try:
         dc = duckdb.connect()
-        dc.execute("LOAD httpfs;")
+        dc.execute("INSTALL httpfs; LOAD httpfs;")
         daily_rows = dc.execute(
             f"""
             SELECT CAST(date AS VARCHAR), '15:30', ROUND(open,2), ROUND(high,2), ROUND(low,2), ROUND(close,2), COALESCE(volume, 0)
@@ -183,7 +183,7 @@ def main() -> None:
     print("[3/5] Fetching SENSEX 1m history (2022-2026) from Hugging Face...")
     try:
         dc = duckdb.connect()
-        dc.execute("LOAD httpfs;")
+        dc.execute("INSTALL httpfs; LOAD httpfs;")
         hf_rows = dc.execute(
             f"""
             SELECT timestamp, open, high, low, close, COALESCE(volume, 0)
