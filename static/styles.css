@@ -1642,6 +1642,16 @@ html, body {
   textarea {
     font-size: 16px !important;
   }
+  #headerMenuWrap {
+    order: -1 !important;
+    margin-right: auto;
+  }
+  .header-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
   #headerMenuWrap .ind-dd-menu,
   #indDdWrap .ind-dd-menu {
     left: 0 !important;

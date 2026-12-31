@@ -1515,6 +1515,20 @@ html, body {
 
 /* Prevent iOS Safari / PWA auto-zoom on tapping inputs/selects */
 @media (max-width: 900px) {
+  .dp-h-right {
+    order: -1;
+    width: 100%;
+    justify-content: flex-start !important;
+  }
+  #dpMenuWrap {
+    order: -2 !important;
+  }
+  #dpMenuWrap .dp-menu {
+    left: 0 !important;
+    right: auto !important;
+    max-width: calc(100vw - 20px);
+    z-index: 9999;
+  }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   select,
   textarea {

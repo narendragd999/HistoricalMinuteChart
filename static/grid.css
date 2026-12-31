@@ -746,6 +746,16 @@ html, body {
 
 /* Prevent iOS Safari / PWA auto-zoom on tapping inputs/selects */
 @media (max-width: 900px) {
+  #gridMenuWrap {
+    order: -1 !important;
+    margin-right: 4px;
+  }
+  #gridMenuWrap .g-dd-menu {
+    left: 0 !important;
+    right: auto !important;
+    max-width: calc(100vw - 20px);
+    z-index: 9999;
+  }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   select,
   textarea {
