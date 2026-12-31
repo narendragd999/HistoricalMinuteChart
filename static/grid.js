@@ -398,7 +398,7 @@
       ctx.fillStyle = isLight ? "#64748b" : "#64748b";
       ctx.font = "12px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("No data", w / 2, h / 2);
+      ctx.fillText(`No ${p.tf} data for ${shared.endDate || "this date"} (try 1D or click Latest)`, w / 2, h / 2);
       return;
     }
 
