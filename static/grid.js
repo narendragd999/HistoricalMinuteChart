@@ -1597,6 +1597,27 @@
     loadAll();
   });
 
+  function stepGridDate(dir) {
+    const cur = sharedDateInput.value || shared.endDate || shared.commonLatest;
+    if (!cur) return;
+    const [y, m, d] = cur.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    do {
+      dt.setUTCDate(dt.getUTCDate() + dir);
+    } while (dt.getUTCDay() === 0 || dt.getUTCDay() === 6);
+    const nextIso = dt.toISOString().slice(0, 10);
+    if (sharedDateInput.min && nextIso < sharedDateInput.min) return;
+    if (sharedDateInput.max && nextIso > sharedDateInput.max) return;
+    sharedDateInput.value = nextIso;
+    shared.endDate = nextIso;
+    const hadOi = panels.some((p) => Array.isArray(p.oiPlotLevels) && p.oiPlotLevels.length);
+    loadAll().then(() => {
+      if (hadOi) document.getElementById("gridPlotOiBtn")?.click();
+    });
+  }
+  document.getElementById("gridPrevDateBtn")?.addEventListener("click", () => stepGridDate(-1));
+  document.getElementById("gridNextDateBtn")?.addEventListener("click", () => stepGridDate(+1));
+
   document.getElementById("latestBtn").addEventListener("click", () => {
     shared.endDate = shared.commonLatest;
     sharedDateInput.value = shared.commonLatest;

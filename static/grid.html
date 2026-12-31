@@ -18,9 +18,11 @@
           <option value="stocks">Stocks (2×2)</option>
         </select>
 
-        <label class="g-date-wrap" title="Pick a shared date for all charts">
+        <div class="g-date-wrap" title="Pick a shared date for all charts" style="display:inline-flex;align-items:center;gap:3px;">
+          <button type="button" class="g-btn" id="gridPrevDateBtn" title="Previous trading day" style="padding:4px 7px;min-width:0;">◀</button>
           <input type="date" id="sharedDateInput" />
-        </label>
+          <button type="button" class="g-btn" id="gridNextDateBtn" title="Next trading day" style="padding:4px 7px;min-width:0;">▶</button>
+        </div>
         <button class="g-btn primary" id="loadDateBtn">Load</button>
         <button class="g-btn" id="latestBtn" title="Jump to latest common trading date">Latest</button>
 
@@ -152,6 +154,6 @@
     </div>
   </div>
 
-  <script src="grid.js?v=18"></script>
+  <script src="grid.js?v=19"></script>
 </body>
 </html>
