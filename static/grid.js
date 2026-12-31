@@ -1720,10 +1720,10 @@
               }
               if (pain < mpMin) { mpMin = pain; mpStrike = k; }
             }
-            if (resRow?.strike > 0) oiPlot.push({ label: "CE Res", price: Number(resRow.strike), color: "#ef4444", bg: "#dc2626", dash: [7, 4], width: 1.6 });
-            if (supRow?.strike > 0) oiPlot.push({ label: "PE Sup", price: Number(supRow.strike), color: "#22c55e", bg: "#16a34a", dash: [7, 4], width: 1.6 });
-            if (bSup?.strike > 0) oiPlot.push({ label: "Broken Sup", price: Number(bSup.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.6 });
-            if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res", price: Number(bRes.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.6 });
+            if (resRow?.strike > 0) oiPlot.push({ label: "CE Res", price: Number(resRow.strike), color: "#f97316", bg: "#ea580c", dash: [8, 4], width: 1.7 });
+            if (supRow?.strike > 0) oiPlot.push({ label: "PE Sup", price: Number(supRow.strike), color: "#22c55e", bg: "#16a34a", dash: [8, 4], width: 1.7 });
+            if (bSup?.strike > 0) oiPlot.push({ label: "Broken Sup", price: Number(bSup.strike), color: "#ec4899", bg: "#be185d", dash: [5, 3], width: 1.6 });
+            if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res", price: Number(bRes.strike), color: "#ec4899", bg: "#be185d", dash: [5, 3], width: 1.6 });
             if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.4 });
           }
           p925 = Number(refRes?.ok ? refRes.close925 : 0);
@@ -1736,8 +1736,8 @@
 
         if (p925 > 0) {
           oiPlot.push({ label: "09:25 Close", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 1.9 });
-          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.4 });
-          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.4 });
+          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
+          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
         }
         p.oiPlotLevels = oiPlot.length ? oiPlot : null;
       }));

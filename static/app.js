@@ -3017,10 +3017,10 @@
           }
           if (pain < mpMin) { mpMin = pain; mpStrike = k; }
         }
-        if (resRow?.strike > 0) oiPlot.push({ label: "CE Res", price: Number(resRow.strike), color: "#ef4444", bg: "#dc2626", dash: [7, 4], width: 1.8 });
-        if (supRow?.strike > 0) oiPlot.push({ label: "PE Sup", price: Number(supRow.strike), color: "#22c55e", bg: "#16a34a", dash: [7, 4], width: 1.8 });
-        if (bSup?.strike > 0) oiPlot.push({ label: "Broken Sup (Trap PE)", price: Number(bSup.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
-        if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: Number(bRes.strike), color: "#f59e0b", bg: "#d97706", dash: [5, 3], width: 1.8 });
+        if (resRow?.strike > 0) oiPlot.push({ label: "CE Res", price: Number(resRow.strike), color: "#f97316", bg: "#ea580c", dash: [8, 4], width: 1.8 });
+        if (supRow?.strike > 0) oiPlot.push({ label: "PE Sup", price: Number(supRow.strike), color: "#22c55e", bg: "#16a34a", dash: [8, 4], width: 1.8 });
+        if (bSup?.strike > 0) oiPlot.push({ label: "Broken Sup (Trap PE)", price: Number(bSup.strike), color: "#ec4899", bg: "#be185d", dash: [5, 3], width: 1.8 });
+        if (bRes?.strike > 0) oiPlot.push({ label: "Broken Res (Trap CE)", price: Number(bRes.strike), color: "#ec4899", bg: "#be185d", dash: [5, 3], width: 1.8 });
         if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
       }
       p925 = Number(refRes?.ok ? refRes.close925 : 0);
