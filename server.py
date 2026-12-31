@@ -2355,7 +2355,12 @@ class NSEHandler(BaseHTTPRequestHandler):
                 limit = max(1, min(100, int(qs.get("limit", ["30"])[0])))
             except ValueError:
                 limit = 30
+            req_host = (self.headers.get("Host") or "").lower().split(":")[0]
+            is_render_req = bool(os.environ.get("RENDER") or req_host.endswith(".onrender.com"))
+            allowed_cloud_indices = {"SENSEX", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
             cat = load_catalog()
+            if is_render_req:
+                cat = [c for c in cat if c["symbol"].upper() in allowed_cloud_indices]
             cat_syms = {c["symbol"].upper() for c in cat}
             # Include locally loaded non-NSE symbols (e.g. BSE SENSEX) so Search always finds them
             extras = [
@@ -2701,6 +2706,15 @@ class NSEHandler(BaseHTTPRequestHandler):
             if not target:
                 self._send_json({"ok": False, "error": "Missing symbol"}, status=400)
                 return
+            req_host = (self.headers.get("Host") or "").lower().split(":")[0]
+            is_render_req = bool(os.environ.get("RENDER") or req_host.endswith(".onrender.com"))
+            allowed_cloud_indices = {"SENSEX", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
+            if is_render_req and target not in allowed_cloud_indices:
+                self._send_json({
+                    "ok": False,
+                    "error": "On Render (free tier), only the 5 indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX) are allowed to save storage. Use localhost to download stocks.",
+                }, status=403)
+                return
             if target in symbols:
                 self._send_json({"ok": True, "alreadyLoaded": True, "symbol": fetch_symbol_meta(symbols, target)})
                 return
@@ -2719,7 +2733,7 @@ class NSEHandler(BaseHTTPRequestHandler):
                     from fetch_lite import DEFAULT_LIST, _slugify, fetch_one
                     from fetch_yf import load_registry, save_registry, to_yf_ticker
 
-                    protected = {"SENSEX", "NIFTY", "BANKNIFTY", "MIDCPNIFTY"}
+                    protected = {"SENSEX", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
                     max_extra = int(os.environ.get("MAX_CLOUD_EXTRA_DB", "3"))
                     reg = load_registry()
                     extras = [k for k in reg.keys() if k not in protected]
