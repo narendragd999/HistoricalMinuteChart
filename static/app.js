@@ -4055,6 +4055,10 @@
     if (oiPlot.length) state.oiPlotLevels = oiPlot;
     await loadDrawings(state.symbol);
     await loadData(true);
+    // Auto-enable Plot OI (OI levels + Strategy Level + PDH/PDL/PDC + Psych Levels) on load
+    if (!state.oiPlotLevels || !state.oiPlotLevels.length) {
+      plotOiForCurrentDate("", true);
+    }
     if (isMarketTimeIST()) {
       setLiveMode(true, false);
     } else {

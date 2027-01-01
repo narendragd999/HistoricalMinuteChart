@@ -2001,7 +2001,9 @@
       panels.push(p);
     });
     if (panels.length) setActivePanel(panels[0]);
-    loadAll();
+    return loadAll().then(() => {
+      document.getElementById("gridPlotOiBtn")?.click();
+    });
   }
 
   const gridGroupSelect = document.getElementById("gridGroupSelect");

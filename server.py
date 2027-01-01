@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -32,6 +34,37 @@ STATIC_DIR = BASE_DIR / "static"
 
 _CATALOG_CACHE: list[dict] | None = None
 _AUTH_SESSIONS: set[str] = set()
+_AUTH_REVOKED: set[str] = set()
+_SESSION_TTL_SEC = 30 * 86400  # 30 days (persistent across mobile PWA tabs & restarts)
+
+
+def _make_auth_token() -> str:
+    """Create a stateless HMAC-SHA256 session cookie bound to APP_PIN."""
+    exp = int(time.time()) + _SESSION_TTL_SEC
+    nonce = secrets.token_hex(8)
+    payload = f"{exp}.{nonce}"
+    sig = hmac.new(APP_PIN.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def _verify_auth_token(tok: str) -> bool:
+    if not tok or tok in _AUTH_REVOKED:
+        return False
+    if tok in _AUTH_SESSIONS:
+        return True
+    parts = tok.split(".")
+    if len(parts) != 3:
+        return False
+    exp_s, nonce, sig = parts
+    try:
+        exp = int(exp_s)
+    except ValueError:
+        return False
+    if exp < int(time.time()):
+        return False
+    payload = f"{exp_s}.{nonce}"
+    expected = hmac.new(APP_PIN.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
 _LIVE_CACHE: dict[str, tuple[float, dict]] = {}
 _OC_CACHE: dict[str, tuple[float, dict]] = {}
 _OC_LAST_FETCH = 0.0
@@ -2082,7 +2115,7 @@ class NSEHandler(BaseHTTPRequestHandler):
         if not APP_PIN:
             return True
         tok = self._get_session_token()
-        return bool(tok and tok in _AUTH_SESSIONS)
+        return _verify_auth_token(tok)
 
     def _redirect(self, loc: str) -> None:
         self.send_response(302)
@@ -2542,12 +2575,12 @@ class NSEHandler(BaseHTTPRequestHandler):
             except Exception:
                 pin = ""
             if not APP_PIN or secrets.compare_digest(pin, APP_PIN):
-                tok = secrets.token_hex(24)
+                tok = _make_auth_token()
                 _AUTH_SESSIONS.add(tok)
                 body = json.dumps({"ok": True}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Set-Cookie", f"nse_auth={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400")
+                self.send_header("Set-Cookie", f"nse_auth={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={_SESSION_TTL_SEC}")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -2558,6 +2591,8 @@ class NSEHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/logout":
             tok = self._get_session_token()
             _AUTH_SESSIONS.discard(tok)
+            if tok:
+                _AUTH_REVOKED.add(tok)
             body = json.dumps({"ok": True, "pinConfigured": bool(APP_PIN)}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
