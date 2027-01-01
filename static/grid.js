@@ -1844,8 +1844,13 @@
             if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.4 });
           }
           p925 = Number(refRes?.ok ? refRes.close925 : 0);
-          if (!(p925 > 0) && selDate) {
-            const dayBars = (p.candles || []).filter((c) => c.date === selDate);
+          if (!(p925 > 0) && Array.isArray(p.candles) && p.candles.length) {
+            const fbDate = selDate || p.candles[p.candles.length - 1].date;
+            let dayBars = p.candles.filter((c) => c.date === fbDate);
+            if (!dayBars.length) {
+              const lastD = p.candles[p.candles.length - 1].date;
+              dayBars = p.candles.filter((c) => c.date === lastD);
+            }
             const b925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
             if (b925) p925 = Number(b925.close || 0);
           }

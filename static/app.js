@@ -3152,6 +3152,16 @@
         if (mpStrike > 0) oiPlot.push({ label: "Max Pain", price: mpStrike, color: "#a855f7", bg: "#9333ea", dash: [3, 3], width: 1.5 });
       }
       p925 = Number(refRes?.ok ? refRes.close925 : 0);
+      if (!(p925 > 0) && Array.isArray(state.candles) && state.candles.length) {
+        const fbDate = selDate || state.candles[state.candles.length - 1].date;
+        let dayBars = state.candles.filter((c) => c.date === fbDate);
+        if (!dayBars.length) {
+          const lastD = state.candles[state.candles.length - 1].date;
+          dayBars = state.candles.filter((c) => c.date === lastD);
+        }
+        const bar925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+        if (bar925) p925 = Number(bar925.close || 0);
+      }
       if (p925 > 0) {
         oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
         oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
