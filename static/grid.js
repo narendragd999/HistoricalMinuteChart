@@ -1764,9 +1764,9 @@
       }
     }
     const out = [];
-    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.88)", bg: "#0f766e", dash: [4, 3], width: 1.4, group: "pd", alpha: 0.9, startTs: hiTs, endDate: target });
-    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.88)", bg: "#e11d48", dash: [4, 3], width: 1.4, group: "pd", alpha: 0.9, startTs: loTs, endDate: target });
-    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.78)", bg: "#475569", dash: [6, 3, 1.5, 3], width: 1.25, group: "pd", alpha: 0.85, startTs: clTs, endDate: target });
+    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.9)", bg: "#0f766e", dash: [6, 4], width: 1.4, group: "pd", alpha: 0.9, startTs: hiTs, endDate: target });
+    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.9)", bg: "#e11d48", dash: [6, 4], width: 1.4, group: "pd", alpha: 0.9, startTs: loTs, endDate: target });
+    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.8)", bg: "#475569", dash: [8, 4, 2, 4], width: 1.25, group: "pd", alpha: 0.85, startTs: clTs, endDate: target });
     return out;
   }
 
