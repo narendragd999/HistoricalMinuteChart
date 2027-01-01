@@ -22,7 +22,7 @@
       margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
       background:var(--bg); color:var(--text); min-height:100vh;
     }
-    .wi-wrap { max-width:1160px; margin:0 auto; padding:12px 14px 36px; }
+    .wi-wrap { width:100%; max-width:none; margin:0 auto; padding:8px 12px 24px; }
     .wi-hdr {
       display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;
       background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:12px;
@@ -76,7 +76,8 @@
     }
     .wi-bs.s { background:rgba(239,68,68,.18); color:#f87171; border:1px solid rgba(239,68,68,.4); }
     .wi-bs.b { background:rgba(34,197,94,.18); color:#4ade80; border:1px solid rgba(34,197,94,.4); }
-    .wi-canvas-box { height:180px; width:100%; position:relative; }
+    .wi-canvas-box { height:440px; width:100%; position:relative; }
+    .wi-canvas-box.expanded { height:80vh; }
     canvas { width:100%; height:100%; display:block; }
     .wi-note { font-size:11.5px; color:var(--muted); line-height:1.5; margin-top:8px; }
     .wi-status { font-size:11.5px; color:var(--muted); }
@@ -84,6 +85,7 @@
     @media (max-width:640px) {
       .wi-inp, .wi-sel { font-size:16px; }
       .wi-kpi strong { font-size:16px; }
+      .wi-canvas-box { height:320px; }
     }
   </style>
 </head>
@@ -207,16 +209,21 @@
       </div>
     </section>
 
-    <section class="wi-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
-        <strong style="font-size:12.5px;">Intraday Spot Path — <span style="color:var(--muted);font-weight:500;">Click to mark Entry / Exit • Drag markers to recalculate live</span></strong>
-        <span class="wi-status" id="wiChartMeta">—</span>
+    <section class="wi-card" id="wiChartCard">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+        <strong style="font-size:12.5px;">5m Candlestick Chart — <span style="color:var(--muted);font-weight:500;">Click to mark Entry / Exit • Drag markers to recalculate live</span></strong>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="wi-status" id="wiChartMeta">—</span>
+          <button class="wi-btn sm active" id="wiModeCandlesBtn" title="5m Candlesticks">Candles</button>
+          <button class="wi-btn sm" id="wiModeLineBtn" title="Line chart">Line</button>
+          <button class="wi-btn sm" id="wiExpandBtn" title="Expand chart height">⛶ Expand</button>
+        </div>
       </div>
-      <div class="wi-canvas-box" style="height:240px;">
+      <div class="wi-canvas-box" id="wiCanvasBox">
         <canvas id="wiChartCanvas" style="cursor:crosshair;touch-action:none;"></canvas>
       </div>
     </section>
   </div>
-  <script src="whatif.js?v=3"></script>
+  <script src="whatif.js?v=4"></script>
 </body>
 </html>

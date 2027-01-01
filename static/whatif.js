@@ -261,10 +261,11 @@
     drawSpotChart(entryBar, exitBar, exitSpot);
   }
 
-  let wiChartState = { pool: [], pad: { l: 10, r: 62, t: 18, b: 22 }, pW: 1, pH: 1, W: 1, H: 1, entryIdx: -1, exitIdx: -1 };
+  let wiChartState = { pool: [], pad: { l: 10, r: 68, t: 22, b: 24 }, pW: 1, pH: 1, W: 1, H: 1, entryIdx: -1, exitIdx: -1 };
   let wiDragTarget = null; // "entry" | "exit" | null
   let wiClickStep = 0; // 0 => next click sets entry, 1 => next click sets exit
   let wiHoverIdx = -1;
+  let wiChartMode = "candles"; // "candles" | "line"
 
   function wiIdxFromClientX(clientX) {
     const canvas = $("wiChartCanvas");
@@ -303,13 +304,15 @@
     const W = rect.width, H = rect.height;
     const isLight = document.documentElement.dataset.theme === "light";
     ctx.clearRect(0, 0, W, H);
-    const pad = { l: 10, r: 62, t: 18, b: 22 };
+    const pad = { l: 10, r: 68, t: 22, b: 24 };
     const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
     let yMin = Infinity, yMax = -Infinity;
     for (const c of pool) { if (c.low < yMin) yMin = c.low; if (c.high > yMax) yMax = c.high; }
-    const yPad = Math.max(1, (yMax - yMin) * 0.12);
+    const yPad = Math.max(1, (yMax - yMin) * 0.08);
     yMin -= yPad; yMax += yPad;
-    const xOf = (i) => pad.l + (i / Math.max(1, pool.length - 1)) * pW;
+    const n = pool.length;
+    const slotW = pW / Math.max(1, n);
+    const xOf = (i) => wiChartMode === "candles" ? pad.l + slotW * i + slotW / 2 : pad.l + (i / Math.max(1, n - 1)) * pW;
     const yOf = (v) => pad.t + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * pH;
 
     const entryIdx = entryBar ? pool.findIndex((c) => c.date === entryBar.date && c.time === entryBar.time) : -1;
@@ -318,36 +321,52 @@
 
     // Grid
     ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
-    ctx.font = "10px ui-monospace, monospace";
+    ctx.font = "10.5px ui-monospace, monospace";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    for (let i = 0; i <= 3; i++) {
-      const yy = pad.t + (pH * i) / 3;
-      const val = yMax - ((yMax - yMin) * i) / 3;
+    for (let i = 0; i <= 5; i++) {
+      const yy = Math.round(pad.t + (pH * i) / 5) + 0.5;
+      const val = yMax - ((yMax - yMin) * i) / 5;
       ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
       ctx.fillStyle = isLight ? "#64748b" : "#94a3b8";
-      ctx.fillText(val.toFixed(0), W - pad.r + 6, yy);
+      ctx.fillText(val.toFixed(1), W - pad.r + 6, yy);
     }
 
     // Highlight active window between Entry and Exit
     if (entryIdx >= 0) {
-      const endI = exitIdx >= 0 ? exitIdx : pool.length - 1;
+      const endI = exitIdx >= 0 ? exitIdx : n - 1;
       const x1 = xOf(Math.min(entryIdx, endI));
       const x2 = xOf(Math.max(entryIdx, endI));
       ctx.fillStyle = isLight ? "rgba(59,130,246,0.08)" : "rgba(56,189,248,0.07)";
       ctx.fillRect(x1, pad.t, Math.max(2, x2 - x1), pH);
     }
 
-    // Spot line
-    const up = pool[pool.length - 1].close >= pool[0].open;
-    ctx.beginPath();
-    pool.forEach((c, i) => i ? ctx.lineTo(xOf(i), yOf(c.close)) : ctx.moveTo(xOf(i), yOf(c.close)));
-    ctx.strokeStyle = up ? "#22c55e" : "#ef4444";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    // Candlesticks or Line
+    if (wiChartMode === "candles") {
+      const bodyW = Math.max(2, Math.min(12, slotW * 0.65));
+      pool.forEach((c, i) => {
+        const cx = xOf(i);
+        const bull = c.close >= c.open;
+        const col = bull ? "#22c55e" : "#ef4444";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(cx, yOf(c.high)); ctx.lineTo(cx, yOf(c.low)); ctx.stroke();
+        const yTop = yOf(Math.max(c.open, c.close));
+        const yBot = yOf(Math.min(c.open, c.close));
+        ctx.fillStyle = col;
+        ctx.fillRect(cx - bodyW / 2, yTop, bodyW, Math.max(1.5, yBot - yTop));
+      });
+    } else {
+      const up = pool[n - 1].close >= pool[0].open;
+      ctx.beginPath();
+      pool.forEach((c, i) => i ? ctx.lineTo(xOf(i), yOf(c.close)) : ctx.moveTo(xOf(i), yOf(c.close)));
+      ctx.strokeStyle = up ? "#22c55e" : "#ef4444";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
-    // Hover vertical guide
-    if (wiHoverIdx >= 0 && wiHoverIdx < pool.length && !wiDragTarget) {
+    // Hover vertical guide + OHLC readout
+    if (wiHoverIdx >= 0 && wiHoverIdx < n && !wiDragTarget) {
       const hb = pool[wiHoverIdx];
       const hx = xOf(wiHoverIdx);
       ctx.save();
@@ -356,9 +375,10 @@
       ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + pH); ctx.stroke();
       ctx.restore();
       ctx.fillStyle = isLight ? "#334155" : "#cbd5e1";
+      ctx.font = "10.5px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
-      ctx.fillText(`${hb.time} • ₹${fmt(hb.close, 0)}`, Math.max(pad.l + 48, Math.min(W - pad.r - 48, hx)), pad.t - 2);
+      ctx.fillText(`${hb.time}  O:${hb.open.toFixed(0)} H:${hb.high.toFixed(0)} L:${hb.low.toFixed(0)} C:${hb.close.toFixed(0)}`, Math.max(pad.l + 120, Math.min(W - pad.r - 120, hx)), pad.t - 4);
     }
 
     // Entry marker (amber)
@@ -432,6 +452,27 @@
     recompute();
   });
   $("wiRefreshBtn").addEventListener("click", () => loadChainAndCandles(false));
+  $("wiModeCandlesBtn")?.addEventListener("click", () => {
+    wiChartMode = "candles";
+    $("wiModeCandlesBtn").classList.add("active");
+    $("wiModeLineBtn")?.classList.remove("active");
+    drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+  });
+  $("wiModeLineBtn")?.addEventListener("click", () => {
+    wiChartMode = "line";
+    $("wiModeLineBtn").classList.add("active");
+    $("wiModeCandlesBtn")?.classList.remove("active");
+    drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+  });
+  $("wiExpandBtn")?.addEventListener("click", () => {
+    const box = $("wiCanvasBox");
+    if (!box) return;
+    const isExp = box.classList.toggle("expanded");
+    $("wiExpandBtn").textContent = isExp ? "🗗 Normal" : "⛶ Expand";
+    drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+    if (isExp) box.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  window.addEventListener("resize", () => drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0)));
 
   // Interactive chart marking: click 1=Entry, click 2=Exit; drag either marker smoothly
   const wiCanvas = $("wiChartCanvas");
