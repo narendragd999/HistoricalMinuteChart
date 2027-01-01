@@ -1973,14 +1973,45 @@
   let allSymbols = [];
   let gridGroup = "indices";
 
+  const CORE_INDEX_ORDER = ["SENSEX", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"];
+  const CORE_INDEX_SET = new Set(CORE_INDEX_ORDER);
+  let gridLayout = "2x2";
+  try {
+    const savedLay = localStorage.getItem("hnse_grid_layout");
+    if (savedLay === "1x1" || savedLay === "2x2") gridLayout = savedLay;
+  } catch {}
+
+  function applyGridLayoutClass() {
+    if (!gridEl) return;
+    if (gridLayout === "1x1") {
+      gridEl.style.gridTemplateColumns = "1fr";
+      gridEl.classList.add("layout-1x1");
+    } else {
+      gridEl.style.gridTemplateColumns = "";
+      gridEl.classList.remove("layout-1x1");
+    }
+    const sel = document.getElementById("gridLayoutSelect");
+    if (sel) sel.value = gridLayout;
+  }
+
   function rebuildGridPanels() {
     gridEl.innerHTML = "";
     panels.length = 0;
-    const filtered = allSymbols.filter((s) =>
-      gridGroup === "stocks" ? s.hasVolume : !s.hasVolume
-    );
+    applyGridLayoutClass();
+    const isIdx = (s) => CORE_INDEX_SET.has(String(s.symbol || "").toUpperCase()) || !s.hasVolume;
+    let filtered = allSymbols.filter((s) => (gridGroup === "stocks" ? !isIdx(s) : isIdx(s)));
+    // Keep the 5 core indices (including FINNIFTY) first in canonical order
+    if (gridGroup !== "stocks") {
+      filtered = [...filtered].sort((a, b) => {
+        const ai = CORE_INDEX_ORDER.indexOf(String(a.symbol || "").toUpperCase());
+        const bi = CORE_INDEX_ORDER.indexOf(String(b.symbol || "").toUpperCase());
+        const ar = ai >= 0 ? ai : 99;
+        const br = bi >= 0 ? bi : 99;
+        return ar - br;
+      });
+    }
     const list = filtered.length ? filtered : allSymbols;
-    INDICES = list.slice(0, 6).map((s, idx) => ({
+    INDICES = list.map((s, idx) => ({
       id: s.symbol,
       num: `#${idx + 1}`,
       label: s.label,
@@ -1991,9 +2022,11 @@
     const tf = globalTf.value;
     const rng = globalRange.value;
     const cType = globalType.value;
-    INDICES.forEach((cfg, idx) => {
-      const isSpan2 = INDICES.length % 2 === 1 && idx === INDICES.length - 1;
+    const renderList = gridLayout === "1x1" ? INDICES : INDICES.slice(0, 6);
+    renderList.forEach((cfg, idx) => {
+      const isSpan2 = gridLayout !== "1x1" && renderList.length % 2 === 1 && idx === renderList.length - 1;
       const p = createPanel(cfg, isSpan2);
+      if (gridLayout === "1x1" && p.el) p.el.style.minHeight = "72vh";
       p.tf = tf;
       p.range = rng;
       p.chartType = cType;
@@ -2003,6 +2036,16 @@
     if (panels.length) setActivePanel(panels[0]);
     return loadAll().then(() => {
       document.getElementById("gridPlotOiBtn")?.click();
+    });
+  }
+
+  const gridLayoutSelect = document.getElementById("gridLayoutSelect");
+  if (gridLayoutSelect) {
+    gridLayoutSelect.value = gridLayout;
+    gridLayoutSelect.addEventListener("change", () => {
+      gridLayout = gridLayoutSelect.value === "1x1" ? "1x1" : "2x2";
+      try { localStorage.setItem("hnse_grid_layout", gridLayout); } catch {}
+      rebuildGridPanels();
     });
   }
 

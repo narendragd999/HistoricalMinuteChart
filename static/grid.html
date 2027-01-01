@@ -22,8 +22,12 @@
       <div class="gh-row">
         <a class="g-btn back-btn" href="index.html" title="Back to single index chart">← Single Chart</a>
         <select id="gridGroupSelect" class="g-select" title="Switch grid between Indices and Stocks">
-          <option value="indices" selected>Indices (2×2)</option>
-          <option value="stocks">Stocks (2×2)</option>
+          <option value="indices" selected>Indices</option>
+          <option value="stocks">Stocks</option>
+        </select>
+        <select id="gridLayoutSelect" class="g-select" title="Grid layout (1×1 full-width or 2×2)">
+          <option value="2x2" selected>2×2</option>
+          <option value="1x1">1×1</option>
         </select>
 
         <div class="g-date-wrap" title="Pick a shared date for all charts" style="display:inline-flex;align-items:center;gap:3px;">
@@ -163,6 +167,6 @@
     </div>
   </div>
 
-  <script src="grid.js?v=30"></script>
+  <script src="grid.js?v=31"></script>
 </body>
 </html>
