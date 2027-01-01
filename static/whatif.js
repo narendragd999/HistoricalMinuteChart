@@ -86,6 +86,7 @@
       } else {
         recompute();
       }
+      syncFullChartFrame();
       setStatus(`${sym} Spot ₹${fmt(chain?.spot || 0, 1)} • ${candles.length} candles`);
     } catch (e) {
       setStatus("Failed to load live data");
@@ -266,6 +267,21 @@
   let wiClickStep = 0; // 0 => next click sets entry, 1 => next click sets exit
   let wiHoverIdx = -1;
   let wiChartMode = "candles"; // "candles" | "line"
+  let wiViewTab = "full"; // "full" (complete index.html iframe) | "marker" (quick click/drag canvas)
+  let wiLastFrameUrl = "";
+
+  function syncFullChartFrame() {
+    const sym = $("wiSymbol").value || "SENSEX";
+    const dateVal = $("wiDate").value || todayIstIso();
+    const url = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m&date=${encodeURIComponent(dateVal)}`;
+    const link = $("wiOpenFullTabBtn");
+    if (link) link.href = url;
+    const frame = $("wiFullChartFrame");
+    if (frame && url !== wiLastFrameUrl) {
+      wiLastFrameUrl = url;
+      frame.src = url;
+    }
+  }
 
   function wiIdxFromClientX(clientX) {
     const canvas = $("wiChartCanvas");
@@ -452,6 +468,24 @@
     recompute();
   });
   $("wiRefreshBtn").addEventListener("click", () => loadChainAndCandles(false));
+  $("wiTabFullBtn")?.addEventListener("click", () => {
+    wiViewTab = "full";
+    $("wiTabFullBtn").classList.add("active");
+    $("wiTabMarkerBtn")?.classList.remove("active");
+    $("wiFullWrap").style.display = "block";
+    $("wiCanvasBox").style.display = "none";
+    $("wiMarkerControls").style.display = "none";
+    syncFullChartFrame();
+  });
+  $("wiTabMarkerBtn")?.addEventListener("click", () => {
+    wiViewTab = "marker";
+    $("wiTabMarkerBtn").classList.add("active");
+    $("wiTabFullBtn")?.classList.remove("active");
+    $("wiFullWrap").style.display = "none";
+    $("wiCanvasBox").style.display = "block";
+    $("wiMarkerControls").style.display = "inline-flex";
+    drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+  });
   $("wiModeCandlesBtn")?.addEventListener("click", () => {
     wiChartMode = "candles";
     $("wiModeCandlesBtn").classList.add("active");
@@ -465,14 +499,22 @@
     drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
   });
   $("wiExpandBtn")?.addEventListener("click", () => {
-    const box = $("wiCanvasBox");
-    if (!box) return;
-    const isExp = box.classList.toggle("expanded");
-    $("wiExpandBtn").textContent = isExp ? "🗗 Normal" : "⛶ Expand";
-    drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
-    if (isExp) box.scrollIntoView({ behavior: "smooth", block: "center" });
+    const target = wiViewTab === "full" ? $("wiFullWrap") : $("wiCanvasBox");
+    if (!target) return;
+    if (wiViewTab === "full") {
+      const isBig = target.style.height === "92vh";
+      target.style.height = isBig ? "76vh" : "92vh";
+      $("wiExpandBtn").textContent = isBig ? "⛶ Expand" : "🗗 Normal";
+    } else {
+      const isExp = target.classList.toggle("expanded");
+      $("wiExpandBtn").textContent = isExp ? "🗗 Normal" : "⛶ Expand";
+      drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
-  window.addEventListener("resize", () => drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0)));
+  window.addEventListener("resize", () => {
+    if (wiViewTab === "marker") drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+  });
 
   // Interactive chart marking: click 1=Entry, click 2=Exit; drag either marker smoothly
   const wiCanvas = $("wiChartCanvas");
