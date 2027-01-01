@@ -1,0 +1,349 @@
+/* MarketDesk • Standalone What-If / Missed Entry Simulator (zero impact on existing pages) */
+(() => {
+  "use strict";
+
+  const LOT_SIZES = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 65, MIDCPNIFTY: 120, SENSEX: 20 };
+  const STRIKE_STEPS = { NIFTY: 50, BANKNIFTY: 100, FINNIFTY: 50, MIDCPNIFTY: 25, SENSEX: 100 };
+  const $ = (id) => document.getElementById(id);
+
+  let chain = null;
+  let candles = [];
+  let legs = [];
+  let uidCounter = 1;
+  const uid = () => `wi_${uidCounter++}_${Date.now()}`;
+
+  const fmt = (n, d = 2) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const fmtSigned = (n, d = 0) => `${Number(n || 0) >= 0 ? "+" : "−"}₹${Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
+
+  // ---------- Black-Scholes ----------
+  function normCdf(x) {
+    const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
+    const sign = x < 0 ? -1 : 1;
+    const ax = Math.abs(x) / Math.sqrt(2);
+    const t = 1 / (1 + p * ax);
+    const y = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-ax * ax);
+    return 0.5 * (1 + sign * y);
+  }
+  function bsPrice(S, K, T, sigma, type) {
+    if (T <= 1e-6 || sigma <= 0.001 || S <= 0 || K <= 0) {
+      return type === "CE" ? Math.max(0, S - K) : Math.max(0, K - S);
+    }
+    const r = 0.065, sqT = Math.sqrt(T);
+    const d1 = (Math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * sqT);
+    const d2 = d1 - sigma * sqT;
+    return type === "CE"
+      ? S * normCdf(d1) - K * Math.exp(-r * T) * normCdf(d2)
+      : K * Math.exp(-r * T) * normCdf(-d2) - S * normCdf(-d1);
+  }
+  function yearsBetween(fromMs, expIso) {
+    if (!expIso) return 1 / 365;
+    const expMs = Date.parse(`${expIso}T15:30:00+05:30`);
+    if (isNaN(expMs)) return 1 / 365;
+    return Math.max(1 / (365 * 24 * 60), (expMs - fromMs) / (365 * 86400 * 1000));
+  }
+  function todayIstIso() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+
+  // ---------- Theme ----------
+  function syncThemeIcon() {
+    $("wiThemeBtn").textContent = document.documentElement.dataset.theme === "light" ? "🌙" : "☀";
+  }
+  $("wiThemeBtn")?.addEventListener("click", () => {
+    const isL = document.documentElement.dataset.theme === "light";
+    document.documentElement.dataset.theme = isL ? "" : "light";
+    try { localStorage.setItem("hnse_theme", isL ? "dark" : "light"); } catch {}
+    syncThemeIcon();
+    drawSpotChart(null, 0);
+  });
+  syncThemeIcon();
+
+  // ---------- Data Loading ----------
+  function setStatus(msg) { $("wiStatus").textContent = msg; }
+
+  async function loadChainAndCandles(resetPreset = false) {
+    const sym = $("wiSymbol").value;
+    const exp = $("wiExpiry").value || "";
+    const dateVal = $("wiDate").value || todayIstIso();
+    setStatus(`Loading ${sym}…`);
+    try {
+      const [cRes, bRes] = await Promise.all([
+        fetch(`/api/draft/chain?symbol=${encodeURIComponent(sym)}${exp ? `&expiry=${encodeURIComponent(exp)}` : ""}`).then((r) => r.json()),
+        fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&tf=5m&range=5D&end=${encodeURIComponent(dateVal)}`).then((r) => r.json()),
+      ]);
+      if (cRes?.ok) {
+        chain = cRes;
+        const expSel = $("wiExpiry");
+        const exps = cRes.expiries || [];
+        if (expSel.options.length !== exps.length || (exps.length && expSel.options[0].value !== exps[0])) {
+          expSel.innerHTML = exps.map((e) => `<option value="${e}">${e}</option>`).join("");
+        }
+        if (cRes.expiry) expSel.value = cRes.expiry;
+      }
+      candles = Array.isArray(bRes?.candles) ? bRes.candles : [];
+      if (resetPreset || !legs.length) {
+        applyPreset("bull_put");
+      } else {
+        recompute();
+      }
+      setStatus(`${sym} Spot ₹${fmt(chain?.spot || 0, 1)} • ${candles.length} candles`);
+    } catch (e) {
+      setStatus("Failed to load live data");
+    }
+  }
+
+  function findQuote(strike, type) {
+    const rows = chain?.rows || [];
+    const r = rows.find((x) => Number(x.strike) === Number(strike));
+    if (!r) return { ltp: 0, iv: 14 };
+    if (type === "CE") return { ltp: Number(r.ceLtp || 0), iv: Number(r.ceIv || 14) };
+    return { ltp: Number(r.peLtp || 0), iv: Number(r.peIv || 14) };
+  }
+
+  function getEntryCandle() {
+    const dateVal = $("wiDate").value || todayIstIso();
+    const timeVal = ($("wiTime").value || "09:30").slice(0, 5);
+    const dayBars = candles.filter((c) => c.date === dateVal);
+    const pool = dayBars.length ? dayBars : candles;
+    if (!pool.length) return null;
+    // Exact or first candle >= target time
+    const match = pool.find((c) => c.time >= timeVal) || pool[pool.length - 1];
+    return match;
+  }
+
+  // ---------- Presets ----------
+  function atmStrike() {
+    const sym = $("wiSymbol").value;
+    const step = STRIKE_STEPS[sym] || 50;
+    const s = Number(chain?.atmStrike || chain?.spot || 0);
+    return s > 0 ? Math.round(s / step) * step : 0;
+  }
+  function applyPreset(name) {
+    const sym = $("wiSymbol").value;
+    const step = STRIKE_STEPS[sym] || 50;
+    const atm = atmStrike() || (sym === "SENSEX" ? 82000 : 25000);
+    if (name === "bull_put") {
+      legs = [
+        { id: uid(), side: "SELL", strike: atm, type: "PE", lots: 1, override: "" },
+        { id: uid(), side: "BUY", strike: atm - step * 4, type: "PE", lots: 1, override: "" },
+      ];
+    } else if (name === "bear_call") {
+      legs = [
+        { id: uid(), side: "SELL", strike: atm, type: "CE", lots: 1, override: "" },
+        { id: uid(), side: "BUY", strike: atm + step * 4, type: "CE", lots: 1, override: "" },
+      ];
+    } else {
+      legs = [
+        { id: uid(), side: "SELL", strike: atm, type: "CE", lots: 1, override: "" },
+        { id: uid(), side: "SELL", strike: atm, type: "PE", lots: 1, override: "" },
+      ];
+    }
+    recompute();
+  }
+
+  // ---------- Core What-If Attribution ----------
+  function recompute() {
+    const sym = $("wiSymbol").value;
+    const lotSize = LOT_SIZES[sym] || 50;
+    const exp = $("wiExpiry").value || "";
+    const ivShock = Number($("wiIvShock").value || 0);
+    const liveSpot = Number(chain?.spot || 0);
+    const entryBar = getEntryCandle();
+    const entrySpot = Number(entryBar?.close || liveSpot || 0);
+    const entryDate = entryBar?.date || $("wiDate").value || todayIstIso();
+    const entryTime = entryBar?.time || ($("wiTime").value || "09:30").slice(0, 5);
+    const entryMs = Date.parse(`${entryDate}T${entryTime}:00+05:30`);
+    const nowMs = Date.now();
+    const elapsedHrs = !isNaN(entryMs) ? Math.max(0, (nowMs - entryMs) / 3600000) : 0;
+
+    const T_entry = yearsBetween(!isNaN(entryMs) ? entryMs : nowMs, exp);
+    const T_now = yearsBetween(nowMs, exp);
+
+    // Spot KPI
+    const dSpot = liveSpot - entrySpot;
+    $("kpiSpotMove").textContent = `${fmt(entrySpot, 0)} → ${fmt(liveSpot, 0)}`;
+    $("kpiSpotSub").textContent = `${dSpot >= 0 ? "+" : ""}${dSpot.toFixed(1)} pts • ${entryDate} ${entryTime}`;
+    $("kpiElapsed").textContent = `Elapsed: ${elapsedHrs.toFixed(1)}h (θ included)`;
+
+    let totDeltaPnl = 0, totThetaPnl = 0, totVegaPnl = 0, totNetPnl = 0;
+    const tbody = $("wiLegsBody");
+
+    tbody.innerHTML = legs.map((l) => {
+      const q = findQuote(l.strike, l.type);
+      const sigmaNow = Math.max(0.03, (q.iv > 0 ? q.iv : 14) / 100);
+      const sigmaEntry = Math.max(0.03, sigmaNow - ivShock / 100);
+      const qty = (l.side === "BUY" ? 1 : -1) * Math.max(1, Number(l.lots || 1)) * lotSize;
+
+      // Morning BS premium at missed entry
+      const bsEntry = Math.max(0.05, bsPrice(entrySpot, Number(l.strike), T_entry, sigmaEntry, l.type));
+      // Pure spot move (holding time & IV constant at entry)
+      const bsSpotOnly = Math.max(0.05, bsPrice(liveSpot, Number(l.strike), T_entry, sigmaEntry, l.type));
+      // Spot + Theta decay (holding IV constant at entry)
+      const bsSpotTheta = Math.max(0.05, bsPrice(liveSpot, Number(l.strike), T_now, sigmaEntry, l.type));
+      // Spot + Theta + IV shock
+      const bsFullNow = Math.max(0.05, bsPrice(liveSpot, Number(l.strike), T_now, sigmaNow, l.type));
+
+      const hasOverride = l.override !== "" && Number(l.override) > 0;
+      const entryPx = hasOverride ? Number(l.override) : bsEntry;
+      const liveLtp = q.ltp > 0 ? q.ltp : bsFullNow;
+
+      const spotPnl = (bsSpotOnly - bsEntry) * qty;
+      const thetaPnl = (bsSpotTheta - bsSpotOnly) * qty;
+      const vegaPnl = (bsFullNow - bsSpotTheta) * qty;
+      const netPnl = (liveLtp - entryPx) * qty;
+
+      totDeltaPnl += spotPnl;
+      totThetaPnl += thetaPnl;
+      totVegaPnl += vegaPnl;
+      totNetPnl += netPnl;
+
+      const sideCls = l.side === "SELL" ? "s" : "b";
+      return `<tr data-id="${l.id}">
+        <td>
+          <span class="wi-bs ${sideCls}" data-act="side" title="Click to toggle BUY/SELL">${l.side === "SELL" ? "S" : "B"}</span>
+          <input type="number" class="wi-inp wi-inp-sm" data-act="strike" step="${STRIKE_STEPS[sym] || 50}" value="${l.strike}" />
+        </td>
+        <td>
+          <select class="wi-sel" style="width:66px;padding:4px 5px;font-size:12px;" data-act="type">
+            <option value="CE" ${l.type === "CE" ? "selected" : ""}>CE</option>
+            <option value="PE" ${l.type === "PE" ? "selected" : ""}>PE</option>
+          </select>
+        </td>
+        <td class="num"><input type="number" class="wi-inp" style="width:54px;padding:4px 5px;font-size:12px;text-align:right;" min="1" data-act="lots" value="${l.lots}" /></td>
+        <td class="num"><strong>₹${fmt(bsEntry, 2)}</strong><div class="wi-sub">IV ${(sigmaEntry * 100).toFixed(1)}%</div></td>
+        <td class="num"><input type="number" class="wi-inp wi-inp-sm" style="text-align:right;" step="0.05" placeholder="auto" data-act="override" value="${l.override}" /></td>
+        <td class="num"><strong>₹${fmt(liveLtp, 2)}</strong><div class="wi-sub">IV ${(sigmaNow * 100).toFixed(1)}%</div></td>
+        <td class="num ${spotPnl >= 0 ? "up" : "dn"}">${fmtSigned(spotPnl, 0)}</td>
+        <td class="num ${thetaPnl >= 0 ? "up" : "dn"}">${fmtSigned(thetaPnl, 0)}</td>
+        <td class="num ${netPnl >= 0 ? "up" : "dn"}"><strong>${fmtSigned(netPnl, 0)}</strong></td>
+        <td class="num"><button class="wi-btn sm" data-act="del">×</button></td>
+      </tr>`;
+    }).join("");
+
+    const setKpi = (id, val) => {
+      const el = $(id);
+      el.textContent = fmtSigned(val, 0);
+      el.className = val > 0.5 ? "up" : val < -0.5 ? "dn" : "";
+    };
+    setKpi("kpiNetPnl", totNetPnl);
+    setKpi("kpiDeltaPnl", totDeltaPnl);
+    setKpi("kpiThetaPnl", totThetaPnl);
+    setKpi("kpiVegaPnl", totVegaPnl);
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const leg = legs.find((x) => x.id === tr.dataset.id);
+      if (!leg) return;
+      tr.querySelector("[data-act=side]")?.addEventListener("click", () => { leg.side = leg.side === "SELL" ? "BUY" : "SELL"; recompute(); });
+      tr.querySelector("[data-act=strike]")?.addEventListener("change", (e) => { leg.strike = Number(e.target.value || leg.strike); recompute(); });
+      tr.querySelector("[data-act=type]")?.addEventListener("change", (e) => { leg.type = e.target.value; recompute(); });
+      tr.querySelector("[data-act=lots]")?.addEventListener("change", (e) => { leg.lots = Math.max(1, Number(e.target.value || 1)); recompute(); });
+      tr.querySelector("[data-act=override]")?.addEventListener("change", (e) => { leg.override = e.target.value.trim(); recompute(); });
+      tr.querySelector("[data-act=del]")?.addEventListener("click", () => { legs = legs.filter((x) => x.id !== leg.id); recompute(); });
+    });
+
+    drawSpotChart(entryBar, liveSpot);
+  }
+
+  function drawSpotChart(entryBar, liveSpot) {
+    const canvas = $("wiChartCanvas");
+    if (!canvas) return;
+    const dateVal = $("wiDate").value || todayIstIso();
+    const dayBars = candles.filter((c) => c.date === dateVal);
+    const pool = dayBars.length ? dayBars : candles.slice(-80);
+    if (pool.length < 2) { $("wiChartMeta").textContent = "No intraday bars for selected date"; return; }
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.clearRect(0, 0, W, H);
+    const pad = { l: 10, r: 62, t: 16, b: 22 };
+    const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
+    let yMin = Infinity, yMax = -Infinity;
+    for (const c of pool) { if (c.low < yMin) yMin = c.low; if (c.high > yMax) yMax = c.high; }
+    const yPad = Math.max(1, (yMax - yMin) * 0.12);
+    yMin -= yPad; yMax += yPad;
+    const xOf = (i) => pad.l + (i / Math.max(1, pool.length - 1)) * pW;
+    const yOf = (v) => pad.t + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * pH;
+
+    // Grid
+    ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= 3; i++) {
+      const yy = pad.t + (pH * i) / 3;
+      const val = yMax - ((yMax - yMin) * i) / 3;
+      ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
+      ctx.fillStyle = isLight ? "#64748b" : "#94a3b8";
+      ctx.fillText(val.toFixed(0), W - pad.r + 6, yy);
+    }
+
+    // Spot line
+    const up = pool[pool.length - 1].close >= pool[0].open;
+    ctx.beginPath();
+    pool.forEach((c, i) => i ? ctx.lineTo(xOf(i), yOf(c.close)) : ctx.moveTo(xOf(i), yOf(c.close)));
+    ctx.strokeStyle = up ? "#22c55e" : "#ef4444";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Missed entry vertical marker
+    if (entryBar) {
+      const eIdx = pool.findIndex((c) => c.date === entryBar.date && c.time === entryBar.time);
+      if (eIdx >= 0) {
+        const ex = xOf(eIdx), ey = yOf(entryBar.close);
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(ex, pad.t); ctx.lineTo(ex, pad.t + pH); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = "#f59e0b";
+        ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`Entry ${entryBar.time}`, Math.max(pad.l + 32, Math.min(W - pad.r - 32, ex)), pad.t - 1);
+      }
+      $("wiChartMeta").textContent = `${dateVal} • Entry ${entryBar.time} @ ₹${fmt(entryBar.close, 1)} → Live ₹${fmt(liveSpot, 1)}`;
+    }
+
+    ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(pool[0].time, pad.l + 20, pad.t + pH + 5);
+    ctx.fillText(pool[pool.length - 1].time, W - pad.r - 20, pad.t + pH + 5);
+  }
+
+  // ---------- Wire Events ----------
+  $("wiDate").value = todayIstIso();
+  $("wiSymbol").addEventListener("change", () => { $("wiExpiry").innerHTML = ""; loadChainAndCandles(true); });
+  $("wiExpiry").addEventListener("change", () => loadChainAndCandles(false));
+  $("wiDate").addEventListener("change", () => loadChainAndCandles(false));
+  $("wiTime").addEventListener("change", () => {
+    const t = ($("wiTime").value || "").slice(0, 5);
+    document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
+    recompute();
+  });
+  $("wiIvShock").addEventListener("input", recompute);
+  document.querySelectorAll(".wi-slot").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("wiTime").value = btn.dataset.t;
+      document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b === btn));
+      recompute();
+    });
+  });
+  $("wiPresetShortPe").addEventListener("click", () => applyPreset("bull_put"));
+  $("wiPresetShortCe").addEventListener("click", () => applyPreset("bear_call"));
+  $("wiPresetStraddle").addEventListener("click", () => applyPreset("straddle"));
+  $("wiAddLegBtn").addEventListener("click", () => {
+    legs.push({ id: uid(), side: "SELL", strike: atmStrike() || 82000, type: "PE", lots: 1, override: "" });
+    recompute();
+  });
+  $("wiRefreshBtn").addEventListener("click", () => loadChainAndCandles(false));
+
+  loadChainAndCandles(true);
+  setInterval(() => loadChainAndCandles(false), 15000);
+})();
