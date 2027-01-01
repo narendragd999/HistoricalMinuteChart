@@ -1603,6 +1603,9 @@ html, body {
   font-size: 11px;
   color: var(--muted);
 }
+#pslSpotWrap {
+  grid-column: span 2;
+}
 .psl-ref-row {
   display: flex;
   gap: 4px;

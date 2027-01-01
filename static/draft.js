@@ -2467,14 +2467,15 @@
     const netLoss = rows.reduce((s, r) => s + r.estLoss, 0);
     const shorts = rows.filter((r) => r.side === "SELL");
     const longs = rows.filter((r) => r.side === "BUY");
+    const isHedgedSpread = shorts.length > 0 && longs.length > 0;
 
-    if (shorts.length && longs.length) {
+    if (isHedgedSpread) {
       const netCred = rows.reduce((s, r) => s + (r.side === "SELL" ? r.avg : -r.avg) * r.absQty, 0);
       banner.className = "psl-banner";
-      banner.innerHTML = `<strong>⚠ Spread Margin Safeguard:</strong> Net ${netCred >= 0 ? "Credit" : "Debit"} <strong>₹${fmtNum(Math.abs(netCred), 0)}</strong> • Combined Est. P&amp;L at SL: <strong class="${netLoss < 0 ? "down" : "up"}">${fmtSigned(netLoss, 0)}</strong>. Always exit <strong>SHORT leg(s) FIRST, then LONG hedge(s)</strong> so SPAN margin never spikes.`;
+      banner.innerHTML = `<strong>⚠ Spread Margin Safeguard:</strong> Net ${netCred >= 0 ? "Credit" : "Debit"} <strong>₹${fmtNum(Math.abs(netCred), 0)}</strong> • Combined Est. P&amp;L at SL: <strong class="${netLoss < 0 ? "down" : "up"}">${fmtSigned(netLoss, 0)}</strong>. Only <strong>SHORT leg(s)</strong> will be armed — when triggered, Linked Exit closes <strong>SHORT → LONG</strong> automatically.`;
     } else {
       banner.className = "psl-banner ok";
-      banner.innerHTML = `<strong>${shape}:</strong> Total Est. P&amp;L at SL: <strong class="${netLoss < 0 ? "down" : "up"}">${fmtSigned(netLoss, 0)}</strong> • Spot Invalidation delta moves both Δ and Γ with IV shock applied.`;
+      banner.innerHTML = `<strong>${shape}:</strong> Total Est. P&amp;L at SL: <strong class="${netLoss < 0 ? "down" : "up"}">${fmtSigned(netLoss, 0)}</strong> • Spot Invalidation moves both Δ and Γ with IV shock applied.`;
     }
 
     body.innerHTML = rows.map((r) => {
@@ -2482,14 +2483,15 @@
       const sideCls = r.side === "SELL" ? "s" : "b";
       const ordCls = r.exitSide === "SELL" ? "sell" : "";
       const lossCls = r.estLoss < -0.5 ? "down" : r.estLoss > 0.5 ? "up" : "";
+      const isHedgeOnly = isHedgedSpread && r.side === "BUY" && Boolean($("pslLinkedExit")?.checked);
       return `<tr>
-        <td><span class="dp-bs ${sideCls}">${r.side === "SELL" ? "S" : "B"}</span><strong>${inst}</strong><div style="font-size:10px;color:var(--muted);">${r.absQty} qty</div></td>
+        <td><span class="dp-bs ${sideCls}">${r.side === "SELL" ? "S" : "B"}</span><strong>${inst}</strong><div style="font-size:10px;color:var(--muted);">${r.absQty} qty${isHedgeOnly ? " • Hedge (linked)" : ""}</div></td>
         <td class="num">₹${fmtNum(r.avg, 2)}<div style="font-size:10px;color:var(--muted);">LTP ₹${fmtNum(r.ltp, 2)}</div></td>
         <td class="num" style="font-family:ui-monospace,monospace;font-size:10.5px;">${r.g.delta.toFixed(2)} / ${r.g.gamma.toFixed(4)} / ${r.g.vega.toFixed(1)}</td>
         <td class="num"><strong>₹${fmtNum(r.triggerLtp, 2)}</strong></td>
-        <td><span class="psl-order-pill ${ordCls}">${r.exitSide} SL • Trig ₹${fmtNum(r.triggerLtp, 2)} • Lim ₹${fmtNum(r.limitPrice, 2)}</span></td>
+        <td><span class="psl-order-pill ${ordCls}">${isHedgeOnly ? "Auto-exit w/ Short" : `${r.exitSide} SL • Trig ₹${fmtNum(r.triggerLtp, 2)} • Lim ₹${fmtNum(r.limitPrice, 2)}`}</span></td>
         <td class="num ${lossCls}"><strong>${fmtSigned(r.estLoss, 0)}</strong></td>
-        <td class="num"><input type="number" class="dp-input psl-trig-input" data-id="${r.id}" step="0.05" min="0.05" value="${r.armedTrig.toFixed(2)}" /></td>
+        <td class="num">${isHedgeOnly ? `<span style="font-size:10.5px;color:var(--muted);">Linked</span>` : `<input type="number" class="dp-input psl-trig-input" data-id="${r.id}" step="0.05" min="0.05" value="${r.armedTrig.toFixed(2)}" />`}</td>
       </tr>`;
     }).join("");
   }
@@ -2523,6 +2525,7 @@
     if (autoExitLock || !strat) return;
     const open = (strat.legs || []).filter((l) => l.openQty !== 0);
     if (!open.length) return;
+    const nowMs = Date.now();
 
     let triggeredLeg = null;
     let triggerLtpNow = 0;
@@ -2532,10 +2535,15 @@
         premSlTickMap.delete(l.id);
         continue;
       }
+      // Grace period immediately after arming so clicking Arm never burns a tick
+      if (rule.armedAt && nowMs - rule.armedAt < 4000) continue;
+
       const ltp = Number(getLegQuote(l).ltp || 0);
       if (ltp <= 0) continue;
-      const isShort = l.openQty < 0;
-      const breached = isShort ? ltp >= rule.triggerLtp : ltp <= rule.triggerLtp;
+      // Use explicit breachDir ("gte" = upper trigger, "lte" = lower trigger) captured at arm time!
+      // Fallback for older saved rules without breachDir: short => gte, long => lte.
+      const dir = rule.breachDir || (l.openQty < 0 ? "gte" : "lte");
+      const breached = dir === "gte" ? ltp >= rule.triggerLtp : ltp <= rule.triggerLtp;
       if (breached) {
         const hits = (premSlTickMap.get(l.id) || 0) + 1;
         premSlTickMap.set(l.id, hits);
@@ -2616,20 +2624,56 @@
       const confirmTicks = Math.max(1, Number($("pslConfirmTicks")?.value || 2));
       const linkedExitAll = Boolean($("pslLinkedExit")?.checked);
       const expiryMode = Boolean($("pslExpiryMode")?.checked);
+      const open = (strat.legs || []).filter((l) => l.openQty !== 0);
+      const isHedgedSpread = open.some((l) => l.openQty < 0) && open.some((l) => l.openQty > 0);
+
+      // Clear previous arm states on legs not being explicitly armed (e.g. linked hedge)
+      open.forEach((l) => {
+        if (isHedgedSpread && linkedExitAll && l.openQty > 0 && l.premSl) {
+          l.premSl.enabled = false;
+          premSlTickMap.delete(l.id);
+        }
+      });
+
+      const armedAt = Date.now();
       let count = 0;
+      const skipped = [];
       document.querySelectorAll("#pslTableBody .psl-trig-input").forEach((inp) => {
         const leg = strat.legs.find((l) => l.id === inp.dataset.id && l.openQty !== 0);
         const trig = roundTick(Number(inp.value || 0));
-        if (leg && trig > 0) {
-          leg.premSl = { enabled: true, triggerLtp: trig, confirmTicks, linkedExitAll, expiryMode };
-          premSlTickMap.delete(leg.id);
-          count++;
+        if (!leg || !(trig > 0)) return;
+
+        const curLtp = Number(getLegQuote(leg).ltp || 0);
+        if (curLtp > 0 && Math.abs(trig - curLtp) < 0.05) {
+          skipped.push(`${leg.strike} ${leg.type}`);
+          return;
         }
+        // Explicitly capture breach direction relative to CURRENT live LTP at arm time!
+        // Prevents a hedge leg whose SL is above LTP from ever firing immediately with `<=`.
+        const breachDir = curLtp > 0
+          ? (trig > curLtp ? "gte" : "lte")
+          : (leg.openQty < 0 ? "gte" : "lte");
+
+        leg.premSl = {
+          enabled: true,
+          triggerLtp: trig,
+          breachDir,
+          armedAt,
+          confirmTicks,
+          linkedExitAll,
+          expiryMode,
+        };
+        premSlTickMap.delete(leg.id);
+        count++;
       });
       saveState();
       renderAll();
       $("premSlModal").hidden = true;
-      showToast(`🎯 Armed Premium SL on ${count} leg(s) (${confirmTicks} confirm ticks${linkedExitAll && count > 1 ? ", Short→Long linked" : ""})`);
+      if (count > 0) {
+        showToast(`🎯 Armed Premium SL on ${count} leg(s) (${confirmTicks} ticks${isHedgedSpread && linkedExitAll ? ", Short→Long linked" : ""})${skipped.length ? ` • Skipped ${skipped.join(", ")} (== LTP)` : ""}`);
+      } else {
+        showToast("⚠ No legs armed — check trigger price vs live LTP.");
+      }
     });
     $("pslDisarmBtn")?.addEventListener("click", () => {
       const strat = getActiveStrat();
