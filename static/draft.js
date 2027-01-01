@@ -2723,7 +2723,7 @@
       if (breached) {
         const hits = (premSlTickMap.get(l.id) || 0) + 1;
         premSlTickMap.set(l.id, hits);
-        if (hits >= Math.max(1, Number(rule.confirmTicks || 2))) {
+        if (hits >= Math.max(1, Number(rule.confirmTicks || 1))) {
           triggeredLeg = l;
           triggerLtpNow = ltp;
           break;
@@ -2787,17 +2787,17 @@
     $("pslExpiryMode")?.addEventListener("change", (e) => {
       if (e.target.checked) {
         $("pslBufPct").value = "6";
-        $("pslConfirmTicks").value = "3";
+        $("pslConfirmTicks").value = "2";
       } else {
         $("pslBufPct").value = "3";
-        $("pslConfirmTicks").value = "2";
+        $("pslConfirmTicks").value = "1";
       }
       renderPremSlModal();
     });
     $("pslArmBtn")?.addEventListener("click", () => {
       const strat = getActiveStrat();
       if (!strat) return;
-      const confirmTicks = Math.max(1, Number($("pslConfirmTicks")?.value || 2));
+      const confirmTicks = Math.max(1, Number($("pslConfirmTicks")?.value || 1));
       const linkedExitAll = Boolean($("pslLinkedExit")?.checked);
       const expiryMode = Boolean($("pslExpiryMode")?.checked);
       const open = (strat.legs || []).filter((l) => l.openQty !== 0);
