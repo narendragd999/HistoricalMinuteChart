@@ -85,9 +85,26 @@
     .wi-status { font-size:11.5px; color:var(--muted); }
     .wi-inp-sm { width:84px; padding:4px 6px; font-size:12px; font-family:ui-monospace,monospace; }
     @media (max-width:640px) {
-      .wi-inp, .wi-sel { font-size:16px; }
-      .wi-kpi strong { font-size:16px; }
-      .wi-canvas-box { height:320px; }
+      .wi-wrap {
+        padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+      }
+      .wi-hdr { padding: 8px 10px; gap: 6px; }
+      .wi-h-left, .wi-h-right { width: 100%; justify-content: flex-start; gap: 5px; }
+      .wi-brand { font-size: 14px; }
+      .wi-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .wi-slots {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px;
+      }
+      .wi-slots > span { display: none; }
+      .wi-inp, .wi-sel { font-size: 16px; min-height: 36px; }
+      .wi-btn, .wi-link { min-height: 34px; font-size: 11.5px; }
+      .wi-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .wi-kpi { padding: 8px 10px; }
+      .wi-kpi strong { font-size: 15px; }
+      #wiFullWrap { height: 70dvh !important; min-height: 440px !important; }
+      .wi-tbl-wrap { -webkit-overflow-scrolling: touch; }
+      .wi-tbl th, .wi-tbl td { padding: 6px 7px; font-size: 11.5px; }
+      .wi-canvas-box { height: 320px; }
     }
   </style>
 </head>

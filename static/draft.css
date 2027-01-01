@@ -1731,3 +1731,33 @@ html, body {
   border-color: #f59e0b;
   color: #92400e;
 }
+@media (max-width: 640px) {
+  #premSlModal .dp-modal-card.lg {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    max-height: 92dvh !important;
+  }
+  #premSlModal .dp-modal-body {
+    max-height: calc(92dvh - 130px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .psl-params {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #pslSpotWrap {
+    grid-column: span 2;
+  }
+  .psl-table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  .psl-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .psl-foot .dp-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

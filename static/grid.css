@@ -236,6 +236,11 @@ html, body {
   grid-auto-rows: minmax(78vh, 78vh) !important;
   overflow-y: auto !important;
 }
+@media (max-width: 768px) {
+  .charts-grid.layout-1x1 {
+    grid-auto-rows: minmax(68dvh, 68dvh) !important;
+  }
+}
 
 .chart-card {
   background: var(--chart);
