@@ -187,6 +187,7 @@
     const tbody = $("wiLegsBody");
 
     tbody.innerHTML = legs.map((l) => {
+      const enabled = l.enabled !== false;
       const q = findQuote(l.strike, l.type);
       const sigmaNow = Math.max(0.03, (q.iv > 0 ? q.iv : 14) / 100);
       const sigmaEntry = Math.max(0.03, sigmaNow - ivShock / 100);
@@ -210,14 +211,17 @@
       const vegaPnl = (bsFullExit - bsSpotTheta) * qty;
       const netPnl = (exitPx - entryPx) * qty;
 
-      totDeltaPnl += spotPnl;
-      totThetaPnl += thetaPnl;
-      totVegaPnl += vegaPnl;
-      totNetPnl += netPnl;
+      if (enabled) {
+        totDeltaPnl += spotPnl;
+        totThetaPnl += thetaPnl;
+        totVegaPnl += vegaPnl;
+        totNetPnl += netPnl;
+      }
 
       const sideCls = l.side === "SELL" ? "s" : "b";
-      return `<tr data-id="${l.id}">
+      return `<tr data-id="${l.id}" class="${enabled ? "" : "wi-disabled"}">
         <td>
+          <input type="checkbox" class="wi-chk" data-act="toggle" ${enabled ? "checked" : ""} title="${enabled ? "Disable leg (e.g. view unhedged)" : "Enable leg"}" />
           <span class="wi-bs ${sideCls}" data-act="side" title="Click to toggle BUY/SELL">${l.side === "SELL" ? "S" : "B"}</span>
           <input type="number" class="wi-inp wi-inp-sm" data-act="strike" step="${STRIKE_STEPS[sym] || 50}" value="${l.strike}" />
         </td>
@@ -251,6 +255,7 @@
     tbody.querySelectorAll("tr").forEach((tr) => {
       const leg = legs.find((x) => x.id === tr.dataset.id);
       if (!leg) return;
+      tr.querySelector("[data-act=toggle]")?.addEventListener("change", (e) => { leg.enabled = e.target.checked; recompute(); });
       tr.querySelector("[data-act=side]")?.addEventListener("click", () => { leg.side = leg.side === "SELL" ? "BUY" : "SELL"; recompute(); });
       tr.querySelector("[data-act=strike]")?.addEventListener("change", (e) => { leg.strike = Number(e.target.value || leg.strike); recompute(); });
       tr.querySelector("[data-act=type]")?.addEventListener("change", (e) => { leg.type = e.target.value; recompute(); });
