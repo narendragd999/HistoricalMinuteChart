@@ -1316,6 +1316,7 @@
 
       // What-If Simulator Entry / Exit vertical markers (only active when embedded in whatif.html)
       if (state.whatIfMarkers && (state.whatIfMarkers.entry || state.whatIfMarkers.exit)) {
+        const wiLight = document.documentElement.dataset.theme === "light";
         const findBarIdx = (mk) => {
           if (!mk || !mk.date || !mk.time) return -1;
           let exact = -1;
@@ -1329,13 +1330,13 @@
         const xIdx = findBarIdx(state.whatIfMarkers.exit);
         ctx.save();
         if (eIdx >= 0 && xIdx >= 0) {
-          const i1 = Math.min(eIdx, xIdx), i2 = Math.max(eIdx, xIdx);
-          const x1 = idxToX(i1, plotW), x2 = idxToX(i2, plotW);
-          ctx.fillStyle = isLight ? "rgba(59,130,246,0.08)" : "rgba(56,189,248,0.07)";
+          const wiA = Math.min(eIdx, xIdx), wiB = Math.max(eIdx, xIdx);
+          const x1 = idxToX(wiA, plotW), x2 = idxToX(wiB, plotW);
+          ctx.fillStyle = wiLight ? "rgba(59,130,246,0.08)" : "rgba(56,189,248,0.07)";
           ctx.fillRect(x1, MARGIN.top, Math.max(2, x2 - x1), plotH);
         }
         const drawWiLine = (idx, label, color, topOff) => {
-          if (idx < 0 || idx < startIdx - 1 || idx > endIdx + 1) return;
+          if (idx < 0 || idx < i0 - 1 || idx > i1 + 1) return;
           const xx = Math.round(idxToX(idx, plotW)) + 0.5;
           ctx.strokeStyle = color;
           ctx.lineWidth = 2;
