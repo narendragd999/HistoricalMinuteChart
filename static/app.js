@@ -3287,22 +3287,54 @@
     });
   }
 
+  const chartZenBtn = document.getElementById("chartZenBtn");
+  const syncZenUi = () => {
+    const isZen = document.body.classList.contains("chart-zen");
+    if (chartZenBtn) {
+      chartZenBtn.textContent = isZen ? "✕" : "⛶";
+      chartZenBtn.title = isZen ? "Exit Full-Screen Chart (Esc)" : "Full-Screen Chart (hide everything else)";
+      chartZenBtn.setAttribute("aria-label", chartZenBtn.title);
+    }
+    const fb = document.getElementById("fullscreenBtn");
+    if (fb) {
+      fb.classList.toggle("active", isZen);
+      fb.textContent = isZen ? "✕ Exit Fullscreen" : "⛶ Fullscreen";
+      fb.title = isZen ? "Exit Fullscreen" : "Toggle Fullscreen";
+    }
+    setTimeout(render, 50);
+    setTimeout(render, 220);
+  };
+  const toggleChartZen = async (forceState) => {
+    const next = typeof forceState === "boolean" ? forceState : !document.body.classList.contains("chart-zen");
+    document.body.classList.toggle("chart-zen", next);
+    try {
+      if (next && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
+    syncZenUi();
+  };
+  chartZenBtn?.addEventListener("click", () => toggleChartZen());
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.body.classList.contains("chart-zen")) {
+      toggleChartZen(false);
+    }
+  });
+
   const fullscreenBtn = document.getElementById("fullscreenBtn");
   if (fullscreenBtn) {
-    const syncFs = () => {
-      const isFs = Boolean(document.fullscreenElement);
-      fullscreenBtn.classList.toggle("active", isFs);
-      fullscreenBtn.textContent = isFs ? "✕" : "⛶";
-      fullscreenBtn.title = isFs ? "Exit Fullscreen" : "Toggle Fullscreen";
-      setTimeout(render, 60);
-    };
-    fullscreenBtn.addEventListener("click", async () => {
-      try {
-        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-        else await document.exitFullscreen();
-      } catch {}
+    fullscreenBtn.addEventListener("click", () => toggleChartZen());
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement && document.body.classList.contains("chart-zen")) {
+        // Keep CSS zen mode on mobile; on desktop sync off when user exits native fullscreen via Esc
+        if (window.innerWidth > 900) {
+          document.body.classList.remove("chart-zen");
+        }
+      }
+      syncZenUi();
     });
-    document.addEventListener("fullscreenchange", syncFs);
   }
 
   // Overlay checkboxes

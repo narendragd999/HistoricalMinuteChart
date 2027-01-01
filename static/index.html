@@ -13,7 +13,7 @@
   <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
   <script>try{if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){});}catch{}</script>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body>
   <div class="app-shell">
@@ -213,6 +213,7 @@
       <!-- Chart Canvas Container -->
       <div class="chart-stage" id="chartStage">
         <canvas id="chartCanvas"></canvas>
+        <button type="button" class="chart-zen-btn" id="chartZenBtn" title="Toggle Full-Screen Chart (hide everything else)" aria-label="Toggle Full-Screen Chart">⛶</button>
         <div class="ohlc-legend" id="ohlcLegend">Loading data…</div>
         <div class="compare-legend" id="compareLegend"></div>
         <div class="toast" id="toast"></div>
@@ -535,7 +536,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=50"></script>
+  <script src="app.js?v=51"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>
