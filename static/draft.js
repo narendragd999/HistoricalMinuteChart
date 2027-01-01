@@ -1628,14 +1628,37 @@
     showToast(`Deleted "${st.name}"`);
   }
 
+  let scChartMode = "candles"; // "candles" | "line"
+  let scLastCount = 0;
+
+  function groupStrikeCandles(ticks) {
+    const out = [];
+    for (const t of ticks) {
+      const mKey = String(t.ts || "").slice(0, 5) || nowStr().slice(0, 5);
+      const px = Number(t.ltp || 0);
+      if (px <= 0) continue;
+      const last = out[out.length - 1];
+      if (!last || last.ts !== mKey) {
+        out.push({ ts: mKey, o: px, h: px, l: px, c: px });
+      } else {
+        if (px > last.h) last.h = px;
+        if (px < last.l) last.l = px;
+        last.c = px;
+      }
+    }
+    return out;
+  }
+
   function openStrikeChartModal(leg) {
     activeStrikeModal = {
+      id: leg.id,
       symbol: leg.symbol,
       expiry: leg.expiry,
       strike: Number(leg.strike),
       type: leg.type,
       avg: Number(leg.avg || 0),
       openQty: Number(leg.openQty || 0),
+      sl: (leg.premSl && leg.premSl.enabled && leg.premSl.triggerLtp > 0) ? Number(leg.premSl.triggerLtp) : 0,
     };
     scHoverIdx = -1;
     const modal = $("strikeChartModal");
@@ -1646,11 +1669,17 @@
   function renderStrikeChart() {
     if (!activeStrikeModal) return;
     const m = activeStrikeModal;
+    // Refresh live SL in case user armed/updated it
+    const curLeg = getActiveStrat()?.legs?.find((l) => l.id === m.id);
+    if (curLeg) {
+      m.sl = (curLeg.premSl && curLeg.premSl.enabled && curLeg.premSl.triggerLtp > 0) ? Number(curLeg.premSl.triggerLtp) : 0;
+    }
     const q = getStrikeQuote(m.symbol, m.expiry, m.strike, m.type);
     const ltp = q.ltp > 0 ? q.ltp : m.avg;
     recordStrikeTick(m.symbol, m.expiry, m.strike, m.type, ltp);
     const ticks = strikeTicks.get(strikeKey(m.symbol, m.expiry, m.strike, m.type)) || [{ ts: nowStr(), ltp }];
     const pts = ticks.length === 1 ? [{ ts: "Entry", ltp: m.avg || ltp }, ticks[0]] : ticks;
+    const candles = groupStrikeCandles(pts);
 
     const inst = m.type === "FUT" ? `${fmtShortExp(m.expiry)} ${m.symbol} FUT` : `${fmtShortExp(m.expiry)} ${m.strike} ${m.type}`;
     const pnl = m.openQty !== 0 ? (ltp - m.avg) * m.openQty : 0;
@@ -1658,7 +1687,12 @@
     const pct = m.avg > 0 ? (diff / m.avg) * 100 : 0;
     $("scModalTitle").textContent = `${m.symbol} ${inst}`;
     $("scModalSub").innerHTML = `Avg: ₹${fmtNum(m.avg, 2)} • Live LTP: <strong>₹${fmtNum(ltp, 2)}</strong> (${diff >= 0 ? "+" : ""}${diff.toFixed(2)}, ${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)` +
-      (m.openQty !== 0 ? ` • P&L: <strong class="${pnl >= 0 ? "up" : "down"}">${fmtSigned(pnl, 0)}</strong>` : "");
+      (m.openQty !== 0 ? ` • P&L: <strong class="${pnl >= 0 ? "up" : "down"}">${fmtSigned(pnl, 0)}</strong>` : "") +
+      (m.sl > 0 ? ` • <span style="color:#f87171;">SL: ₹${fmtNum(m.sl, 2)}</span>` : "");
+
+    const cBtn = $("scCandlesBtn"), lBtn = $("scLineBtn");
+    if (cBtn) cBtn.style.borderColor = scChartMode === "candles" ? "#3b82f6" : "";
+    if (lBtn) lBtn.style.borderColor = scChartMode === "line" ? "#3b82f6" : "";
 
     const canvas = $("strikeChartCanvas");
     if (!canvas) return;
@@ -1676,10 +1710,17 @@
     const pad = { l: 56, r: 16, t: 18, b: 26 };
     const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
     let yMin = m.avg > 0 ? m.avg : Infinity, yMax = m.avg > 0 ? m.avg : -Infinity;
-    for (const p of pts) { if (p.ltp < yMin) yMin = p.ltp; if (p.ltp > yMax) yMax = p.ltp; }
-    const yPad = Math.max(0.5, (yMax - yMin) * 0.18);
+    if (m.sl > 0) {
+      if (m.sl < yMin) yMin = m.sl;
+      if (m.sl > yMax) yMax = m.sl;
+    }
+    if (scChartMode === "candles") {
+      for (const c of candles) { if (c.l < yMin) yMin = c.l; if (c.h > yMax) yMax = c.h; }
+    } else {
+      for (const p of pts) { if (p.ltp < yMin) yMin = p.ltp; if (p.ltp > yMax) yMax = p.ltp; }
+    }
+    const yPad = Math.max(0.5, (yMax - yMin) * 0.16);
     yMin -= yPad; yMax += yPad;
-    const xOf = (i) => pad.l + (i / Math.max(1, pts.length - 1)) * pW;
     const yOf = (v) => pad.t + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * pH;
 
     // Grid
@@ -1710,32 +1751,86 @@
       ctx.restore();
     }
 
-    // Price line + soft fill
-    const isProfit = m.openQty === 0 ? diff >= 0 : pnl >= 0;
-    const lineCol = isProfit ? "#22c55e" : "#ef4444";
-    ctx.beginPath();
-    pts.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.ltp)) : ctx.moveTo(xOf(i), yOf(p.ltp)));
-    ctx.strokeStyle = lineCol;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
+    // Armed SL dashed line
+    if (m.sl > 0 && m.sl >= yMin && m.sl <= yMax) {
+      const sy = Math.round(yOf(m.sl)) + 0.5;
+      ctx.save();
+      ctx.setLineDash([6, 3]);
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(pad.l, sy); ctx.lineTo(W - pad.r, sy); ctx.stroke();
+      ctx.fillStyle = "#ef4444";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`SL ${m.sl.toFixed(2)}`, W - pad.r - 4, sy - 2);
+      ctx.restore();
+    }
 
-    ctx.lineTo(xOf(pts.length - 1), pad.t + pH);
-    ctx.lineTo(xOf(0), pad.t + pH);
-    ctx.closePath();
-    ctx.fillStyle = isProfit ? "rgba(34, 197, 94, 0.14)" : "rgba(239, 68, 68, 0.14)";
-    ctx.fill();
+    if (scChartMode === "candles" && candles.length > 0) {
+      scLastCount = candles.length;
+      const n = candles.length;
+      const slotW = pW / Math.max(1, n);
+      const bodyW = Math.max(2, Math.min(14, slotW * 0.65));
+      const xOf = (i) => pad.l + slotW * i + slotW / 2;
+      const hi = scHoverIdx >= 0 && scHoverIdx < n ? scHoverIdx : n - 1;
 
-    // Hover point
-    const hi = scHoverIdx >= 0 && scHoverIdx < pts.length ? scHoverIdx : pts.length - 1;
-    const hp = pts[hi];
-    ctx.fillStyle = lineCol;
-    ctx.beginPath(); ctx.arc(xOf(hi), yOf(hp.ltp), 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    ctx.fillText(pts[0].ts, pad.l + 24, pad.t + pH + 6);
-    ctx.fillText(pts[pts.length - 1].ts, W - pad.r - 24, pad.t + pH + 6);
-    $("scHoverInfo").textContent = `${hp.ts} • Option Price: ₹${fmtNum(hp.ltp, 2)} • ${ticks.length} live tick(s) recorded`;
+      candles.forEach((c, i) => {
+        const cx = xOf(i);
+        const bull = c.c >= c.o;
+        const col = bull ? "#22c55e" : "#ef4444";
+        if (i === hi) {
+          ctx.save();
+          ctx.strokeStyle = isLight ? "rgba(15,23,42,0.18)" : "rgba(148,163,184,0.22)";
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(cx, pad.t); ctx.lineTo(cx, pad.t + pH); ctx.stroke();
+          ctx.restore();
+        }
+        // Wick
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.moveTo(cx, yOf(c.h)); ctx.lineTo(cx, yOf(c.l)); ctx.stroke();
+        // Body
+        const yTop = yOf(Math.max(c.o, c.c));
+        const yBot = yOf(Math.min(c.o, c.c));
+        ctx.fillStyle = col;
+        ctx.fillRect(cx - bodyW / 2, yTop, bodyW, Math.max(1.5, yBot - yTop));
+      });
+
+      const hc = candles[hi];
+      ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(candles[0].ts, pad.l + 24, pad.t + pH + 6);
+      ctx.fillText(candles[n - 1].ts, W - pad.r - 24, pad.t + pH + 6);
+      $("scHoverInfo").textContent = `${hc.ts} • O ₹${fmtNum(hc.o, 2)}  H ₹${fmtNum(hc.h, 2)}  L ₹${fmtNum(hc.l, 2)}  C ₹${fmtNum(hc.c, 2)} • ${n} candle(s) (${ticks.length} ticks)`;
+    } else {
+      scLastCount = pts.length;
+      const xOf = (i) => pad.l + (i / Math.max(1, pts.length - 1)) * pW;
+      const isProfit = m.openQty === 0 ? diff >= 0 : pnl >= 0;
+      const lineCol = isProfit ? "#22c55e" : "#ef4444";
+      ctx.beginPath();
+      pts.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.ltp)) : ctx.moveTo(xOf(i), yOf(p.ltp)));
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.lineTo(xOf(pts.length - 1), pad.t + pH);
+      ctx.lineTo(xOf(0), pad.t + pH);
+      ctx.closePath();
+      ctx.fillStyle = isProfit ? "rgba(34, 197, 94, 0.14)" : "rgba(239, 68, 68, 0.14)";
+      ctx.fill();
+
+      const hi = scHoverIdx >= 0 && scHoverIdx < pts.length ? scHoverIdx : pts.length - 1;
+      const hp = pts[hi];
+      ctx.fillStyle = lineCol;
+      ctx.beginPath(); ctx.arc(xOf(hi), yOf(hp.ltp), 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(pts[0].ts, pad.l + 24, pad.t + pH + 6);
+      ctx.fillText(pts[pts.length - 1].ts, W - pad.r - 24, pad.t + pH + 6);
+      $("scHoverInfo").textContent = `${hp.ts} • Option Price: ₹${fmtNum(hp.ltp, 2)} • ${ticks.length} live tick(s) recorded`;
+    }
   }
 
   // ---------- Smart OI Analysis & 09:25 Direction Compass ----------
@@ -3232,15 +3327,15 @@
         switchTab("chart");
       }
     });
+    $("scCandlesBtn")?.addEventListener("click", () => { scChartMode = "candles"; scHoverIdx = -1; renderStrikeChart(); });
+    $("scLineBtn")?.addEventListener("click", () => { scChartMode = "line"; scHoverIdx = -1; renderStrikeChart(); });
     const sc = $("strikeChartCanvas");
     if (sc) {
       const handle = (x) => {
-        if (!activeStrikeModal) return;
+        if (!activeStrikeModal || scLastCount < 2) return;
         const rect = sc.getBoundingClientRect();
-        const ticks = strikeTicks.get(strikeKey(activeStrikeModal.symbol, activeStrikeModal.expiry, activeStrikeModal.strike, activeStrikeModal.type)) || [];
-        if (ticks.length < 2) return;
         const frac = Math.max(0, Math.min(1, (x - rect.left - 56) / Math.max(1, rect.width - 72)));
-        scHoverIdx = Math.round(frac * (ticks.length - 1));
+        scHoverIdx = Math.round(frac * (scLastCount - 1));
         renderStrikeChart();
       };
       sc.addEventListener("mousemove", (e) => handle(e.clientX));
