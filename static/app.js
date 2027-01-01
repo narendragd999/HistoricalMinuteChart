@@ -1314,6 +1314,52 @@
         }
       }
 
+      // What-If Simulator Entry / Exit vertical markers (only active when embedded in whatif.html)
+      if (state.whatIfMarkers && (state.whatIfMarkers.entry || state.whatIfMarkers.exit)) {
+        const findBarIdx = (mk) => {
+          if (!mk || !mk.date || !mk.time) return -1;
+          let exact = -1;
+          for (let i = 0; i < state.candles.length; i++) {
+            const c = state.candles[i];
+            if (c.date === mk.date && c.time >= mk.time) { exact = i; break; }
+          }
+          return exact;
+        };
+        const eIdx = findBarIdx(state.whatIfMarkers.entry);
+        const xIdx = findBarIdx(state.whatIfMarkers.exit);
+        ctx.save();
+        if (eIdx >= 0 && xIdx >= 0) {
+          const i1 = Math.min(eIdx, xIdx), i2 = Math.max(eIdx, xIdx);
+          const x1 = xOf(i1), x2 = xOf(i2);
+          ctx.fillStyle = isLight ? "rgba(59,130,246,0.08)" : "rgba(56,189,248,0.07)";
+          ctx.fillRect(x1, MARGIN.top, Math.max(2, x2 - x1), plotH);
+        }
+        const drawWiLine = (idx, label, color, topOff) => {
+          if (idx < 0 || idx < startIdx - 1 || idx > endIdx + 1) return;
+          const xx = Math.round(xOf(idx)) + 0.5;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath(); ctx.moveTo(xx, MARGIN.top); ctx.lineTo(xx, MARGIN.top + plotH); ctx.stroke();
+          ctx.setLineDash([]);
+          const tag = `${label} ${state.candles[idx].time}`;
+          ctx.font = "bold 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const tw = ctx.measureText(tag).width + 12;
+          const th = 18;
+          const tx = Math.max(MARGIN.left + 4, Math.min(MARGIN.left + plotW - tw - 4, xx - tw / 2));
+          const ty = MARGIN.top + topOff;
+          ctx.fillStyle = color;
+          ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 4); ctx.fill();
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tag, tx + tw / 2, ty + th / 2 + 0.5);
+        };
+        drawWiLine(eIdx, "ENTRY", "#f59e0b", 8);
+        drawWiLine(xIdx, "EXIT", "#38bdf8", 30);
+        ctx.restore();
+      }
+
       // Opening Range Breakout (15m: 09:15 - 09:30)
       if (state.ov.orb && state.orbRange) {
         const orb = state.orbRange;
@@ -4068,6 +4114,33 @@
     } else {
       // After market close: do a one-time fetch so today's full session (09:15–15:30) is shown
       pollLiveQuote(true);
+    }
+
+    // Embedded What-If mode: let clicks on the full interactive chart pick Entry/Exit candles
+    if (urlParams.get("whatif") === "1" && window.parent && window.parent !== window) {
+      let wiDownX = 0, wiDownY = 0;
+      canvas.addEventListener("mousedown", (ev) => { wiDownX = ev.clientX; wiDownY = ev.clientY; });
+      canvas.addEventListener("click", (ev) => {
+        if (state.tool !== "crosshair") return;
+        if (Math.hypot(ev.clientX - wiDownX, ev.clientY - wiDownY) > 5) return;
+        const rect = canvas.getBoundingClientRect();
+        const { plotW } = getLayout();
+        const x = ev.clientX - rect.left;
+        if (x < MARGIN.left || x > MARGIN.left + plotW || !state.candles.length) return;
+        const frac = (x - MARGIN.left) / Math.max(1, plotW);
+        const idx = Math.max(0, Math.min(state.candles.length - 1, Math.round(state.viewStart + frac * (state.viewEnd - state.viewStart))));
+        const bar = state.candles[idx];
+        if (bar) {
+          window.parent.postMessage({ type: "hnse_whatif_pick", date: bar.date, time: bar.time, close: bar.close }, "*");
+        }
+      });
+      window.addEventListener("message", (ev) => {
+        const d = ev.data;
+        if (!d || d.type !== "hnse_whatif_markers") return;
+        state.whatIfMarkers = { entry: d.entry || null, exit: d.exit || null };
+        render();
+      });
+      window.parent.postMessage({ type: "hnse_whatif_ready" }, "*");
     }
   })();
 })();

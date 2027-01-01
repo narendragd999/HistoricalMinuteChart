@@ -211,32 +211,30 @@
 
     <section class="wi-card" id="wiChartCard">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <button class="wi-btn sm active" id="wiTabFullBtn" title="Complete TradingView-style chart from main page">📈 Full Interactive Chart</button>
-          <button class="wi-btn sm" id="wiTabMarkerBtn" title="Fast click/drag Entry → Exit marker chart">🎯 Entry / Exit Marker</button>
-          <span class="wi-status" id="wiChartMeta">—</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:12.5px;">📈 Full Interactive Chart</strong>
+          <button class="wi-btn sm active" id="wiPickEntryBtn" title="Next click on chart sets Entry candle">🎯 Mark Entry</button>
+          <button class="wi-btn sm" id="wiPickExitBtn" title="Next click on chart sets Exit candle">🏁 Mark Exit</button>
+          <span class="wi-status" id="wiPickHint">Click any candle on the chart below to set <strong>ENTRY</strong> (or Exit)</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="wi-status" id="wiChartMeta">—</span>
           <a class="wi-link" id="wiOpenFullTabBtn" href="index.html" target="_blank" rel="noopener" style="padding:4px 8px;font-size:11px;">↗ Full Tab</a>
-          <span id="wiMarkerControls" style="display:none;gap:5px;align-items:center;">
-            <button class="wi-btn sm active" id="wiModeCandlesBtn" title="5m Candlesticks">Candles</button>
-            <button class="wi-btn sm" id="wiModeLineBtn" title="Line chart">Line</button>
-          </span>
           <button class="wi-btn sm" id="wiExpandBtn" title="Expand chart height">⛶ Expand</button>
         </div>
       </div>
 
-      <!-- Complete Main-Page Interactive Chart -->
-      <div id="wiFullWrap" style="height:76vh;min-height:520px;width:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+      <!-- Complete Main-Page Interactive Chart (Entry/Exit markers rendered directly on it!) -->
+      <div id="wiFullWrap" style="height:78vh;min-height:540px;width:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
         <iframe id="wiFullChartFrame" title="Complete Interactive Index Chart" style="width:100%;height:100%;border:0;display:block;" allow="fullscreen"></iframe>
       </div>
 
-      <!-- Fast Click / Drag Entry-Exit Marker Chart -->
+      <!-- Hidden fallback canvas id kept empty so existing helper calls stay safe -->
       <div class="wi-canvas-box" id="wiCanvasBox" style="display:none;">
-        <canvas id="wiChartCanvas" style="cursor:crosshair;touch-action:none;"></canvas>
+        <canvas id="wiChartCanvas"></canvas>
       </div>
     </section>
   </div>
-  <script src="whatif.js?v=5"></script>
+  <script src="whatif.js?v=6"></script>
 </body>
 </html>

@@ -260,6 +260,7 @@
     });
 
     drawSpotChart(entryBar, exitBar, exitSpot);
+    pushMarkersToChartFrame();
   }
 
   let wiChartState = { pool: [], pad: { l: 10, r: 68, t: 22, b: 24 }, pW: 1, pH: 1, W: 1, H: 1, entryIdx: -1, exitIdx: -1 };
@@ -270,16 +271,43 @@
   let wiViewTab = "full"; // "full" (complete index.html iframe) | "marker" (quick click/drag canvas)
   let wiLastFrameUrl = "";
 
+  let wiPickTarget = "entry"; // "entry" | "exit"
+
+  function pushMarkersToChartFrame() {
+    const frame = $("wiFullChartFrame");
+    if (!frame || !frame.contentWindow) return;
+    const entryBar = getEntryCandle();
+    const exitBar = getExitCandle();
+    frame.contentWindow.postMessage({
+      type: "hnse_whatif_markers",
+      entry: entryBar ? { date: entryBar.date, time: entryBar.time, price: entryBar.close } : null,
+      exit: exitBar ? { date: exitBar.date, time: exitBar.time, price: exitBar.close } : null,
+    }, "*");
+  }
+
+  function syncPickBtns() {
+    $("wiPickEntryBtn")?.classList.toggle("active", wiPickTarget === "entry");
+    $("wiPickExitBtn")?.classList.toggle("active", wiPickTarget === "exit");
+    const hint = $("wiPickHint");
+    if (hint) {
+      hint.innerHTML = wiPickTarget === "entry"
+        ? `Next click on chart sets <strong style="color:#f59e0b;">ENTRY</strong> candle`
+        : `Next click on chart sets <strong style="color:#38bdf8;">EXIT</strong> candle`;
+    }
+  }
+
   function syncFullChartFrame() {
     const sym = $("wiSymbol").value || "SENSEX";
     const dateVal = $("wiDate").value || todayIstIso();
-    const url = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m&date=${encodeURIComponent(dateVal)}`;
+    const url = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m&date=${encodeURIComponent(dateVal)}&whatif=1`;
     const link = $("wiOpenFullTabBtn");
-    if (link) link.href = url;
+    if (link) link.href = `index.html?symbol=${encodeURIComponent(sym)}&tf=5m&date=${encodeURIComponent(dateVal)}`;
     const frame = $("wiFullChartFrame");
     if (frame && url !== wiLastFrameUrl) {
       wiLastFrameUrl = url;
       frame.src = url;
+    } else {
+      pushMarkersToChartFrame();
     }
   }
 
@@ -498,18 +526,40 @@
     $("wiModeCandlesBtn")?.classList.remove("active");
     drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
   });
-  $("wiExpandBtn")?.addEventListener("click", () => {
-    const target = wiViewTab === "full" ? $("wiFullWrap") : $("wiCanvasBox");
-    if (!target) return;
-    if (wiViewTab === "full") {
-      const isBig = target.style.height === "92vh";
-      target.style.height = isBig ? "76vh" : "92vh";
-      $("wiExpandBtn").textContent = isBig ? "⛶ Expand" : "🗗 Normal";
-    } else {
-      const isExp = target.classList.toggle("expanded");
-      $("wiExpandBtn").textContent = isExp ? "🗗 Normal" : "⛶ Expand";
-      drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+  $("wiPickEntryBtn")?.addEventListener("click", () => { wiPickTarget = "entry"; syncPickBtns(); });
+  $("wiPickExitBtn")?.addEventListener("click", () => { wiPickTarget = "exit"; syncPickBtns(); });
+  syncPickBtns();
+
+  window.addEventListener("message", (ev) => {
+    const d = ev.data;
+    if (!d) return;
+    if (d.type === "hnse_whatif_ready") {
+      pushMarkersToChartFrame();
+      return;
     }
+    if (d.type === "hnse_whatif_pick" && d.time) {
+      if (d.date && d.date !== $("wiDate").value) {
+        $("wiDate").value = d.date;
+      }
+      if (wiPickTarget === "entry") {
+        $("wiTime").value = d.time.slice(0, 5);
+        document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === d.time.slice(0, 5)));
+        wiPickTarget = "exit";
+      } else {
+        $("wiExitTime").value = d.time.slice(0, 5);
+        wiPickTarget = "entry";
+      }
+      syncPickBtns();
+      recompute();
+    }
+  });
+
+  $("wiExpandBtn")?.addEventListener("click", () => {
+    const target = $("wiFullWrap");
+    if (!target) return;
+    const isBig = target.style.height === "92vh";
+    target.style.height = isBig ? "78vh" : "92vh";
+    $("wiExpandBtn").textContent = isBig ? "⛶ Expand" : "🗗 Normal";
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   window.addEventListener("resize", () => {
