@@ -797,7 +797,8 @@
       }
     }
 
-    // OI Analysis & 09:25 + Red ±0.12% SL levels (mobile-safe: price pill on right axis + tiny left tag)
+    // OI Analysis, Strategy Level, Red ±0.12% SL & Yesterday (PDH/PDL/PDC) levels
+    // Drawn with clear visual hierarchy + non-overlapping pill stacking
     const oiLines = Array.isArray(p.oiPlotLevels) ? p.oiPlotLevels : [];
     const shortTag = (lbl) => {
       const s = String(lbl || "");
@@ -809,13 +810,36 @@
       if (/CE Res/.test(s)) return "Res";
       if (/PE Sup/.test(s)) return "Sup";
       if (/Max Pain/.test(s)) return "MP";
+      if (/^PDH/.test(s)) return "PDH";
+      if (/^PDL/.test(s)) return "PDL";
+      if (/^PDC/.test(s)) return "PDC";
       return s.slice(0, 6);
     };
-    if (oiLines.length) {
+    const oiVisible = oiLines
+      .filter((lv) => lv.price != null && lv.price >= yMin && lv.price <= yMax)
+      .map((lv) => ({ lv, ly: Math.round(pToY(lv.price)) + 0.5 }));
+    const oiOrdered = [
+      ...oiVisible.filter((x) => x.lv.group === "pd"),
+      ...oiVisible.filter((x) => x.lv.group !== "pd"),
+    ];
+    const stackGridPills = (items, minGap, minY, maxY) => {
+      const sorted = items.map((x) => ({ ...x, py: x.ly })).sort((a, b) => a.py - b.py);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i].py - sorted[i - 1].py < minGap) sorted[i].py = sorted[i - 1].py + minGap;
+      }
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        if (sorted[i].py > maxY) sorted[i].py = maxY;
+        if (i < sorted.length - 1 && sorted[i + 1].py - sorted[i].py < minGap) sorted[i].py = sorted[i + 1].py - minGap;
+      }
+      for (const it of sorted) if (it.py < minY) it.py = minY;
+      return sorted;
+    };
+    const oiStacked = oiOrdered.length
+      ? stackGridPills(oiOrdered, 15, MARGIN.top + 8, MARGIN.top + plotH - 8)
+      : [];
+    if (oiOrdered.length) {
       ctx.save();
-      for (const lv of oiLines) {
-        if (lv.price == null || lv.price < yMin || lv.price > yMax) continue;
-        const ly = Math.round(pToY(lv.price)) + 0.5;
+      for (const { lv, ly } of oiOrdered) {
         ctx.setLineDash(lv.dash || [6, 4]);
         ctx.strokeStyle = lv.color;
         ctx.lineWidth = lv.width || 1.6;
@@ -824,19 +848,21 @@
         ctx.lineTo(MARGIN.left + plotW, ly);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+      for (const { lv, py } of oiStacked) {
         const lbl = shortTag(lv.label);
         ctx.font = "bold 8.5px system-ui, -apple-system, sans-serif";
         const lw = ctx.measureText(lbl).width + 6;
-        ctx.globalAlpha = 0.88;
+        ctx.globalAlpha = lv.group === "pd" ? 0.80 : 0.88;
         ctx.fillStyle = lv.bg || lv.color;
         ctx.beginPath();
-        ctx.roundRect(MARGIN.left + 2, ly - 14, lw, 12, 3);
+        ctx.roundRect(MARGIN.left + 2, py - 6.5, lw, 13, 3);
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.fillStyle = "#fff";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText(lbl, MARGIN.left + 5, ly - 8);
+        ctx.fillText(lbl, MARGIN.left + 5, py + 0.5);
       }
       ctx.restore();
     }
@@ -919,21 +945,21 @@
       }
     }
 
-    // OI & SL right axis price pills (0% candle overlap!)
-    if (oiLines.length) {
+    // OI, Strategy SL & PDH/PDL/PDC right axis price pills (de-overlapped, 0% candle overlap!)
+    if (oiStacked.length) {
       ctx.save();
       ctx.font = "bold 9.5px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      for (const lv of oiLines) {
-        if (lv.price == null || lv.price < yMin || lv.price > yMax) continue;
-        const ly = Math.round(pToY(lv.price)) + 0.5;
+      for (const { lv, py } of oiStacked) {
+        ctx.globalAlpha = lv.alpha != null ? lv.alpha : 0.94;
         ctx.fillStyle = lv.bg || lv.color;
         ctx.beginPath();
-        ctx.roundRect(MARGIN.left + plotW + 2, ly - 8, MARGIN.right - 5, 16, 3);
+        ctx.roundRect(MARGIN.left + plotW + 2, py - 7.5, MARGIN.right - 5, 15, 3);
         ctx.fill();
+        ctx.globalAlpha = 1;
         ctx.fillStyle = "#fff";
-        ctx.fillText(Number(lv.price).toFixed(0), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, ly);
+        ctx.fillText(Number(lv.price).toFixed(0), MARGIN.left + plotW + 2 + (MARGIN.right - 5) / 2, py + 0.5);
       }
       ctx.restore();
     }
@@ -1692,6 +1718,34 @@
     panels.forEach(drawPanel);
   });
 
+  function computePrevDayLevels(candles, refDate) {
+    if (!Array.isArray(candles) || !candles.length) return [];
+    const target = refDate || candles[candles.length - 1].date;
+    let prevDate = "";
+    for (let i = candles.length - 1; i >= 0; i--) {
+      const d = candles[i].date;
+      if (d && d < target) { prevDate = d; break; }
+    }
+    if (!prevDate) return [];
+    let hi = -Infinity, lo = Infinity, cl = null;
+    for (let i = candles.length - 1; i >= 0; i--) {
+      const c = candles[i];
+      if (c.date === prevDate) {
+        if (cl == null) cl = Number(c.close);
+        const ch = Number(c.high), clo = Number(c.low);
+        if (ch > hi) hi = ch;
+        if (clo < lo) lo = clo;
+      } else if (c.date < prevDate) {
+        break;
+      }
+    }
+    const out = [];
+    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.82)", bg: "#0f766e", dash: [2, 3], width: 1.25, group: "pd", alpha: 0.86 });
+    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.82)", bg: "#e11d48", dash: [2, 3], width: 1.25, group: "pd", alpha: 0.86 });
+    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.72)", bg: "#475569", dash: [6, 3, 1.5, 3], width: 1.1, group: "pd", alpha: 0.80 });
+    return out;
+  }
+
   document.getElementById("gridPlotOiBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("gridPlotOiBtn");
     const orig = btn ? btn.textContent : "📍 Plot OI";
@@ -1709,7 +1763,7 @@
         if (!sym) return;
         const selDate = shared.endDate || (p.candles.length ? p.candles[p.candles.length - 1].date : "");
         const isPast = Boolean(selDate && todayMax && selDate < todayMax);
-        const oiPlot = [];
+        const oiPlot = [...computePrevDayLevels(p.candles, selDate)];
         let p925 = 0;
 
         if (isPast) {
