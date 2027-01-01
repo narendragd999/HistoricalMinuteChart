@@ -39,10 +39,14 @@ _SESSION_TTL_SEC = 30 * 86400  # 30 days (persistent across mobile PWA tabs & re
 _TG_LOCK = threading.Lock()
 _TG_DEDUPE: dict[str, float] = {}
 _TG_RECENT_TS: list[float] = []
+_TG_BURST_NOTICE_TS = 0.0
 
 
-def _tg_allow_send(dedupe_key: str, priority: str, cooldown_sec: float) -> tuple[bool, str]:
-    """Thread-safe server-side anti-flood guard shared across all tabs/devices."""
+def _tg_allow_send(dedupe_key: str, priority: str, cooldown_sec: float) -> tuple[bool, str, bool]:
+    """Thread-safe server-side anti-flood guard shared across all tabs/devices.
+    Returns (allowed, reason, send_burst_notice).
+    """
+    global _TG_BURST_NOTICE_TS
     now = time.time()
     prio = (priority or "routine").strip().lower()
     with _TG_LOCK:
@@ -55,16 +59,19 @@ def _tg_allow_send(dedupe_key: str, priority: str, cooldown_sec: float) -> tuple
         # Same-key deduplication (fixes PC + Mobile + multi-tab duplicates)
         last_ts = _TG_DEDUPE.get(dedupe_key)
         if last_ts is not None and (now - last_ts) < cooldown_sec:
-            return False, "deduped"
+            return False, "deduped", False
 
         # Global burst cap for non-critical messages (max 5 per 2 minutes)
         if prio != "critical" and len(_TG_RECENT_TS) >= 5:
-            return False, "rate_limited"
+            should_notify = (now - _TG_BURST_NOTICE_TS) >= 300
+            if should_notify:
+                _TG_BURST_NOTICE_TS = now
+            return False, "rate_limited", should_notify
 
         _TG_DEDUPE[dedupe_key] = now
         if prio != "critical":
             _TG_RECENT_TS.append(now)
-        return True, "ok"
+        return True, "ok", False
 
 
 def _make_auth_token() -> str:
@@ -2696,8 +2703,19 @@ class NSEHandler(BaseHTTPRequestHandler):
                 # Manual test alerts bypass burst cap
                 is_manual = bool(body.get("manual", False))
                 if not is_manual:
-                    allowed, reason = _tg_allow_send(dedupe_key, priority, max(5.0, cooldown_sec))
+                    allowed, reason, send_notice = _tg_allow_send(dedupe_key, priority, max(5.0, cooldown_sec))
                     if not allowed:
+                        if send_notice:
+                            notice = (
+                                "🔇 <b>Alert Flood Paused (2 min)</b>\n"
+                                "Too many routine/warning alerts fired in a short burst.\n"
+                                "Critical <b>SL HIT / TGT HIT</b> alerts remain <b>ACTIVE</b>."
+                            )
+                            send_telegram_message(
+                                notice,
+                                token=str(body.get("botToken", "")).strip(),
+                                chat_id=str(body.get("chatId", "")).strip(),
+                            )
                         self._send_json({"ok": True, reason: True, "message": f"Suppressed ({reason})"})
                         return
 
