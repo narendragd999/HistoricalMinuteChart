@@ -1635,21 +1635,28 @@ html, body {
   }
 }
 
-/* Compact native-app mobile header, top-right Live dot & single-row stats */
+/* Compact symbol pill shown only inside Row 3 on mobile */
+.mobile-sym-pill {
+  display: none;
+}
+
+/* Compact native-app mobile header (1 single top row!), top-right Live dot & single-row stats */
 @media (max-width: 900px) {
   .app-shell {
     gap: 4px !important;
+    padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(2px, calc(env(safe-area-inset-bottom) - 16px)) max(6px, env(safe-area-inset-left)) !important;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   select,
   textarea {
     font-size: 16px !important;
   }
+  /* SINGLE ultra-compact header row: ☰ | ◀ Date ▶ | 🔍 Search | ● Live dot */
   .top-header-clean {
     display: flex !important;
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
     align-items: center !important;
-    gap: 5px 6px !important;
+    gap: 5px !important;
     padding: 0 !important;
   }
   .header-left,
@@ -1662,29 +1669,70 @@ html, body {
     flex-shrink: 0;
   }
   #headerMenuBtn {
-    padding: 4px 8px !important;
-    font-size: 12px !important;
-    height: 28px !important;
+    width: 30px !important;
+    height: 30px !important;
+    padding: 0 !important;
+    font-size: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
   }
-  #symbolTitle {
-    order: 2 !important;
-    font-size: 14px !important;
-    font-weight: 800 !important;
-    margin-right: auto !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    max-width: calc(100vw - 140px);
+  #headerMenuBtn::before {
+    content: "☰";
+    font-size: 15px;
+    line-height: 1;
   }
+  /* Moved compactly to Row 3 beside price on mobile */
+  #symbolTitle,
   #headerPill {
+    display: none !important;
+  }
+  .date-picker-wrap {
+    order: 2 !important;
+    flex: 0 0 auto !important;
+    gap: 2px !important;
+  }
+  .date-picker-wrap .muted-label {
+    display: none !important;
+  }
+  #endDatePrevBtn,
+  #endDateNextBtn {
+    height: 28px !important;
+    padding: 0 5px !important;
+    font-size: 10px !important;
+  }
+  #endDateInput {
+    height: 28px !important;
+    width: 98px !important;
+    padding: 1px 2px !important;
+    font-size: 11.5px !important;
+  }
+  .header-center {
+    order: 3 !important;
+    flex: 1 1 0 !important;
+    min-width: 68px !important;
+  }
+  .action-search-bar {
+    width: 100% !important;
+    height: 30px !important;
+    padding: 0 7px !important;
+    font-size: 11.5px !important;
+    gap: 4px !important;
+  }
+  .asb-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .asb-kbd {
     display: none !important;
   }
   /* Tiny clickable Live status dot pinned to top-right corner */
   #liveToggleBtn {
-    order: 3 !important;
-    width: 26px !important;
-    height: 26px !important;
-    min-width: 26px !important;
+    order: 4 !important;
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
     padding: 0 !important;
     border-radius: 999px !important;
     font-size: 0 !important;
@@ -1711,65 +1759,25 @@ html, body {
     background: #f59e0b;
     box-shadow: 0 0 5px rgba(245, 158, 11, 0.55);
   }
-  /* Row 2: Compact Search (left) + compact Date nav (right) */
-  .header-center {
-    order: 4 !important;
-    flex: 1 1 0 !important;
-    min-width: 120px !important;
-  }
-  .action-search-bar {
-    height: 30px !important;
-    padding: 0 8px !important;
-    font-size: 12px !important;
-    gap: 5px !important;
-  }
-  .asb-text {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .asb-kbd {
-    display: none !important;
-  }
-  .date-picker-wrap {
-    order: 5 !important;
-    flex: 0 0 auto !important;
-    gap: 2px !important;
-  }
-  .date-picker-wrap .muted-label {
-    display: none !important;
-  }
-  #endDatePrevBtn,
-  #endDateNextBtn {
-    height: 28px !important;
-    padding: 0 5px !important;
-    font-size: 10px !important;
-  }
-  #endDateInput {
-    height: 28px !important;
-    width: 106px !important;
-    padding: 1px 3px !important;
-    font-size: 12px !important;
-  }
-  /* Row 3: Sleek compact toolbar */
+  /* Row 2: Sleek compact toolbar */
   .toolbar-row {
     gap: 4px !important;
-    padding-bottom: 2px !important;
+    padding-bottom: 1px !important;
   }
   .toolbar-row .tb-btn,
   .toolbar-row .tb-select {
-    height: 28px !important;
-    padding: 0 8px !important;
-    font-size: 11.5px !important;
+    height: 27px !important;
+    padding: 0 7px !important;
+    font-size: 11px !important;
   }
-  /* Row 4: Single-line compact price + %chg + Indicators button */
+  /* Row 3: Single-line compact Symbol + Price + %Chg + Indicators */
   .info-row {
     display: flex !important;
     flex-wrap: nowrap !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 6px !important;
-    padding: 2px 6px !important;
+    gap: 5px !important;
+    padding: 2px 5px !important;
   }
   .price-summary {
     display: flex !important;
@@ -1779,25 +1787,53 @@ html, body {
     min-width: 0 !important;
     overflow: hidden !important;
   }
+  .mobile-sym-pill {
+    display: inline-flex !important;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #0f172a;
+    background: rgba(148, 163, 184, 0.22);
+    padding: 1px 6px;
+    border-radius: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  [data-theme="dark"] .mobile-sym-pill,
+  :root:not([data-theme="light"]) .mobile-sym-pill {
+    color: #f1f5f9;
+    background: rgba(51, 65, 85, 0.7);
+  }
   .price-summary .kv:first-child,
-  .price-summary .muted-meta {
+  .price-summary .muted-meta,
+  .price-summary .price-lbl {
     display: none !important;
   }
-  .price-summary .kv {
+  .price-summary .price-kv {
     font-size: 12px !important;
     white-space: nowrap !important;
   }
   .chg-pill {
     font-size: 10.5px !important;
-    padding: 2px 6px !important;
+    padding: 2px 5px !important;
     white-space: nowrap !important;
   }
   #indDdWrap {
     flex-shrink: 0 !important;
   }
   #indDdBtn {
-    height: 26px !important;
-    padding: 0 7px !important;
+    height: 25px !important;
+    padding: 0 6px !important;
+    font-size: 10.5px !important;
+  }
+  /* Compact footer bar with zero wasted bottom gap */
+  .bottom-action-bar {
+    padding: 4px 5px !important;
+    gap: 4px !important;
+    margin: 0 !important;
+  }
+  .bottom-action-bar .tb-btn {
+    padding: 5px 9px !important;
     font-size: 11px !important;
   }
   #headerMenuWrap .ind-dd-menu,

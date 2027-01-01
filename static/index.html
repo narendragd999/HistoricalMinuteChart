@@ -13,7 +13,7 @@
   <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
   <script>try{if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){});}catch{}</script>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="styles.css?v=19" />
+  <link rel="stylesheet" href="styles.css?v=20" />
 </head>
 <body>
   <div class="app-shell">
@@ -136,7 +136,8 @@
     <div class="info-row">
       <div class="price-summary">
         <span class="kv">Prev Close: <strong id="prevCloseVal">₹—</strong></span>
-        <span class="kv">Price: <strong id="lastPriceVal">₹—</strong></span>
+        <span class="mobile-sym-pill" id="mobileSymBadge">SENSEX</span>
+        <span class="kv price-kv"><span class="price-lbl">Price: </span><strong id="lastPriceVal">₹—</strong></span>
         <span class="chg-pill" id="changeVal">—</span>
         <span class="muted-meta" id="barCountVal"></span>
       </div>
@@ -536,7 +537,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=51"></script>
+  <script src="app.js?v=52"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>

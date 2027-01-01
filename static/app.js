@@ -657,6 +657,8 @@
       info.label.toUpperCase() === info.name.toUpperCase()
         ? info.label
         : `${info.label} <span class="dot">•</span> ${info.name}`;
+    const mobileSymBadge = document.getElementById("mobileSymBadge");
+    if (mobileSymBadge) mobileSymBadge.textContent = info.label || state.symbol;
     headerPill.textContent = `${info.name} Chart • Loading…`;
 
     const qs = new URLSearchParams({
