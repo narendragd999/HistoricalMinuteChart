@@ -688,18 +688,21 @@
           <strong id="scModalTitle">Strike Chart</strong>
           <div id="scModalSub" style="font-size:11.5px;color:var(--muted);margin-top:2px;">—</div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;">
+        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
           <button class="dp-nav-btn sm" id="sc5mBtn" title="5-minute candlesticks" style="border-color:#3b82f6;">5m</button>
           <button class="dp-nav-btn sm" id="sc1mBtn" title="1-minute candlesticks">1m</button>
           <button class="dp-nav-btn sm" id="scLineBtn" title="Live tick line">Line</button>
-          <button class="dp-nav-btn sm" id="scOpenIdxBtn" title="Switch to underlying index chart">📈 Index Chart</button>
+          <button class="dp-nav-btn sm" id="scZoomInBtn" title="Zoom in">+</button>
+          <button class="dp-nav-btn sm" id="scZoomOutBtn" title="Zoom out">−</button>
+          <button class="dp-nav-btn sm" id="scResetBtn" title="Reset view (Auto)">↺</button>
+          <button class="dp-nav-btn sm" id="scOpenIdxBtn" title="Switch to underlying index chart">📈 Index</button>
           <button class="dp-icon-btn" id="closeStrikeChartModal">✕</button>
         </div>
       </div>
       <div class="dp-modal-body" style="padding:10px 14px;">
         <div id="scHoverInfo" style="font-family:ui-monospace,monospace;font-size:11.5px;color:var(--muted);margin-bottom:6px;">Live ticks recorded while Draft Portfolios is open (auto-updates every poll)</div>
-        <div style="height:290px;width:100%;position:relative;">
-          <canvas id="strikeChartCanvas" style="width:100%;height:100%;display:block;touch-action:none;"></canvas>
+        <div style="height:340px;width:100%;position:relative;">
+          <canvas id="strikeChartCanvas" style="width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;"></canvas>
         </div>
       </div>
     </div>
@@ -799,6 +802,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=45"></script>
+  <script src="draft.js?v=46"></script>
 </body>
 </html>

@@ -1630,6 +1630,26 @@
 
   let scChartMode = "5m"; // "5m" | "1m" | "line"
   let scLastCount = 0;
+  let scView = { start: 0, count: 0, auto: true }; // auto=true fits all candles
+  let scMouse = { x: -1, y: -1, inside: false };
+  let scDrag = { active: false, startX: 0, startIdx: 0 };
+
+  function scResetView() {
+    scView = { start: 0, count: 0, auto: true };
+    scHoverIdx = -1;
+  }
+
+  function scZoom(factor, focusFrac = 0.85) {
+    if (scLastCount < 2) return;
+    const curCount = scView.auto ? scLastCount : Math.max(2, scView.count);
+    const curStart = scView.auto ? 0 : scView.start;
+    const nextCount = Math.max(2, Math.min(scLastCount, Math.round(curCount * factor)));
+    const anchor = curStart + curCount * focusFrac;
+    let nextStart = Math.round(anchor - nextCount * focusFrac);
+    nextStart = Math.max(0, Math.min(scLastCount - nextCount, nextStart));
+    scView = { start: nextStart, count: nextCount, auto: nextCount >= scLastCount };
+    renderStrikeChart();
+  }
 
   function groupStrikeCandles(ticks, bucketMin = 5) {
     const out = [];
@@ -1665,7 +1685,8 @@
       openQty: Number(leg.openQty || 0),
       sl: (leg.premSl && leg.premSl.enabled && leg.premSl.triggerLtp > 0) ? Number(leg.premSl.triggerLtp) : 0,
     };
-    scHoverIdx = -1;
+    scResetView();
+    scMouse = { x: -1, y: -1, inside: false };
     const modal = $("strikeChartModal");
     if (modal) modal.hidden = false;
     renderStrikeChart();
@@ -1674,7 +1695,6 @@
   function renderStrikeChart() {
     if (!activeStrikeModal) return;
     const m = activeStrikeModal;
-    // Refresh live SL in case user armed/updated it
     const curLeg = getActiveStrat()?.legs?.find((l) => l.id === m.id);
     if (curLeg) {
       m.sl = (curLeg.premSl && curLeg.premSl.enabled && curLeg.premSl.triggerLtp > 0) ? Number(curLeg.premSl.triggerLtp) : 0;
@@ -1685,7 +1705,13 @@
     const ticks = strikeTicks.get(strikeKey(m.symbol, m.expiry, m.strike, m.type)) || [{ ts: nowStr(), ltp }];
     const pts = ticks.length === 1 ? [{ ts: "Entry", ltp: m.avg || ltp }, ticks[0]] : ticks;
     const isCandles = scChartMode === "5m" || scChartMode === "1m";
-    const candles = groupStrikeCandles(pts, scChartMode === "5m" ? 5 : 1);
+    const allItems = isCandles ? groupStrikeCandles(pts, scChartMode === "5m" ? 5 : 1) : pts;
+    scLastCount = allItems.length;
+
+    // Slice visible window (supports zoom & pan)
+    let vCount = scView.auto ? allItems.length : Math.max(2, Math.min(allItems.length, scView.count));
+    let vStart = scView.auto ? 0 : Math.max(0, Math.min(allItems.length - vCount, scView.start));
+    const vis = allItems.slice(vStart, vStart + vCount);
 
     const inst = m.type === "FUT" ? `${fmtShortExp(m.expiry)} ${m.symbol} FUT` : `${fmtShortExp(m.expiry)} ${m.strike} ${m.type}`;
     const pnl = m.openQty !== 0 ? (ltp - m.avg) * m.openQty : 0;
@@ -1714,7 +1740,8 @@
     const isLight = document.documentElement.dataset.theme === "light";
     ctx.clearRect(0, 0, W, H);
 
-    const pad = { l: 56, r: 16, t: 18, b: 26 };
+    // TradingView-style right price axis
+    const pad = { l: 12, r: 64, t: 16, b: 26 };
     const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
     let yMin = m.avg > 0 ? m.avg : Infinity, yMax = m.avg > 0 ? m.avg : -Infinity;
     if (m.sl > 0) {
@@ -1722,28 +1749,43 @@
       if (m.sl > yMax) yMax = m.sl;
     }
     if (isCandles) {
-      for (const c of candles) { if (c.l < yMin) yMin = c.l; if (c.h > yMax) yMax = c.h; }
+      for (const c of vis) { if (c.l < yMin) yMin = c.l; if (c.h > yMax) yMax = c.h; }
     } else {
-      for (const p of pts) { if (p.ltp < yMin) yMin = p.ltp; if (p.ltp > yMax) yMax = p.ltp; }
+      for (const p of vis) { if (p.ltp < yMin) yMin = p.ltp; if (p.ltp > yMax) yMax = p.ltp; }
     }
     const yPad = Math.max(0.5, (yMax - yMin) * 0.16);
     yMin -= yPad; yMax += yPad;
     const yOf = (v) => pad.t + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * pH;
+    const priceAtY = (y) => yMax - ((y - pad.t) / Math.max(1, pH)) * (yMax - yMin);
 
-    // Grid
+    const drawPill = (x, y, text, bg, fg = "#fff", align = "left") => {
+      ctx.font = "10.5px ui-monospace, monospace";
+      const tw = ctx.measureText(text).width + 10;
+      const th = 17;
+      const bx = align === "center" ? x - tw / 2 : x;
+      ctx.fillStyle = bg;
+      ctx.fillRect(bx, y - th / 2, tw, th);
+      ctx.fillStyle = fg;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, bx + tw / 2, y + 0.5);
+    };
+
+    // Grid + Right Y-Axis labels
     ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
+    ctx.lineWidth = 1;
     ctx.font = "10.5px ui-monospace, monospace";
-    ctx.textAlign = "right";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (let i = 0; i <= 4; i++) {
-      const yy = pad.t + (pH * i) / 4;
+      const yy = Math.round(pad.t + (pH * i) / 4) + 0.5;
       const val = yMax - ((yMax - yMin) * i) / 4;
       ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
       ctx.fillStyle = isLight ? "#64748b" : "#8b9bb4";
-      ctx.fillText(val.toFixed(2), pad.l - 6, yy);
+      ctx.fillText(val.toFixed(2), W - pad.r + 6, yy);
     }
 
-    // Entry Avg dashed line
+    // Entry Avg dashed line + right pill
     if (m.avg >= yMin && m.avg <= yMax) {
       const ay = Math.round(yOf(m.avg)) + 0.5;
       ctx.save();
@@ -1756,9 +1798,10 @@
       ctx.textBaseline = "bottom";
       ctx.fillText(`Avg ${m.avg.toFixed(2)}`, pad.l + 4, ay - 2);
       ctx.restore();
+      drawPill(W - pad.r + 1, ay, m.avg.toFixed(1), "#d97706", "#fff");
     }
 
-    // Armed SL dashed line
+    // Armed SL dashed line + right pill
     if (m.sl > 0 && m.sl >= yMin && m.sl <= yMax) {
       const sy = Math.round(yOf(m.sl)) + 0.5;
       ctx.save();
@@ -1767,76 +1810,94 @@
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(pad.l, sy); ctx.lineTo(W - pad.r, sy); ctx.stroke();
       ctx.fillStyle = "#ef4444";
-      ctx.textAlign = "right";
+      ctx.textAlign = "left";
       ctx.textBaseline = "bottom";
-      ctx.fillText(`SL ${m.sl.toFixed(2)}`, W - pad.r - 4, sy - 2);
+      ctx.fillText(`SL ${m.sl.toFixed(2)}`, pad.l + 4, sy - 2);
       ctx.restore();
+      drawPill(W - pad.r + 1, sy, m.sl.toFixed(1), "#dc2626", "#fff");
     }
 
-    if (isCandles && candles.length > 0) {
-      scLastCount = candles.length;
-      const n = candles.length;
-      const slotW = pW / Math.max(1, n);
-      const bodyW = Math.max(2, Math.min(14, slotW * 0.65));
-      const xOf = (i) => pad.l + slotW * i + slotW / 2;
-      const hi = scHoverIdx >= 0 && scHoverIdx < n ? scHoverIdx : n - 1;
+    // Live LTP dashed line + pill
+    const ly = Math.round(yOf(ltp)) + 0.5;
+    const isProfit = m.openQty === 0 ? diff >= 0 : pnl >= 0;
+    const liveCol = isProfit ? "#16a34a" : "#dc2626";
+    ctx.save();
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = isProfit ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)";
+    ctx.beginPath(); ctx.moveTo(pad.l, ly); ctx.lineTo(W - pad.r, ly); ctx.stroke();
+    ctx.restore();
+    drawPill(W - pad.r + 1, ly, ltp.toFixed(1), liveCol, "#fff");
 
-      candles.forEach((c, i) => {
+    // Draw Candles or Line
+    const n = vis.length;
+    const slotW = pW / Math.max(1, n);
+    const xOf = (i) => isCandles
+      ? pad.l + slotW * i + slotW / 2
+      : pad.l + (i / Math.max(1, n - 1)) * pW;
+
+    if (isCandles && n > 0) {
+      const bodyW = Math.max(2, Math.min(18, slotW * 0.65));
+      vis.forEach((c, i) => {
         const cx = xOf(i);
         const bull = c.c >= c.o;
         const col = bull ? "#22c55e" : "#ef4444";
-        if (i === hi) {
-          ctx.save();
-          ctx.strokeStyle = isLight ? "rgba(15,23,42,0.18)" : "rgba(148,163,184,0.22)";
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath(); ctx.moveTo(cx, pad.t); ctx.lineTo(cx, pad.t + pH); ctx.stroke();
-          ctx.restore();
-        }
-        // Wick
         ctx.strokeStyle = col;
         ctx.lineWidth = 1.25;
         ctx.beginPath(); ctx.moveTo(cx, yOf(c.h)); ctx.lineTo(cx, yOf(c.l)); ctx.stroke();
-        // Body
         const yTop = yOf(Math.max(c.o, c.c));
         const yBot = yOf(Math.min(c.o, c.c));
         ctx.fillStyle = col;
         ctx.fillRect(cx - bodyW / 2, yTop, bodyW, Math.max(1.5, yBot - yTop));
       });
-
-      const hc = candles[hi];
-      ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillText(candles[0].ts, pad.l + 24, pad.t + pH + 6);
-      ctx.fillText(candles[n - 1].ts, W - pad.r - 24, pad.t + pH + 6);
-      $("scHoverInfo").textContent = `${hc.ts} • O ₹${fmtNum(hc.o, 2)}  H ₹${fmtNum(hc.h, 2)}  L ₹${fmtNum(hc.l, 2)}  C ₹${fmtNum(hc.c, 2)} • ${n} candle(s) (${ticks.length} ticks)`;
-    } else {
-      scLastCount = pts.length;
-      const xOf = (i) => pad.l + (i / Math.max(1, pts.length - 1)) * pW;
-      const isProfit = m.openQty === 0 ? diff >= 0 : pnl >= 0;
+    } else if (n > 0) {
       const lineCol = isProfit ? "#22c55e" : "#ef4444";
       ctx.beginPath();
-      pts.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.ltp)) : ctx.moveTo(xOf(i), yOf(p.ltp)));
+      vis.forEach((p, i) => i ? ctx.lineTo(xOf(i), yOf(p.ltp)) : ctx.moveTo(xOf(i), yOf(p.ltp)));
       ctx.strokeStyle = lineCol;
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      ctx.lineTo(xOf(pts.length - 1), pad.t + pH);
+      ctx.lineTo(xOf(n - 1), pad.t + pH);
       ctx.lineTo(xOf(0), pad.t + pH);
       ctx.closePath();
       ctx.fillStyle = isProfit ? "rgba(34, 197, 94, 0.14)" : "rgba(239, 68, 68, 0.14)";
       ctx.fill();
+    }
 
-      const hi = scHoverIdx >= 0 && scHoverIdx < pts.length ? scHoverIdx : pts.length - 1;
-      const hp = pts[hi];
-      ctx.fillStyle = lineCol;
-      ctx.beginPath(); ctx.arc(xOf(hi), yOf(hp.ltp), 4, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillText(pts[0].ts, pad.l + 24, pad.t + pH + 6);
-      ctx.fillText(pts[pts.length - 1].ts, W - pad.r - 24, pad.t + pH + 6);
-      $("scHoverInfo").textContent = `${hp.ts} • Option Price: ₹${fmtNum(hp.ltp, 2)} • ${ticks.length} live tick(s) recorded`;
+    // X-Axis ticks (up to 6 evenly spaced)
+    ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const step = Math.max(1, Math.ceil(n / 6));
+    for (let i = 0; i < n; i += step) {
+      ctx.fillText(vis[i].ts, xOf(i), pad.t + pH + 7);
+    }
+    if (n > 1 && (n - 1) % step !== 0) {
+      ctx.fillText(vis[n - 1].ts, xOf(n - 1), pad.t + pH + 7);
+    }
+
+    // Interactive Crosshair (both X & Y + price/time pills)
+    const hi = (scHoverIdx >= 0 && scHoverIdx < n) ? scHoverIdx : n - 1;
+    const hItem = vis[hi];
+    if (scMouse.inside && n > 0 && hItem) {
+      const cx = Math.round(xOf(hi)) + 0.5;
+      const cy = Math.round(Math.max(pad.t, Math.min(pad.t + pH, scMouse.y))) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = isLight ? "rgba(15,23,42,0.35)" : "rgba(148,163,184,0.45)";
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(cx, pad.t); ctx.lineTo(cx, pad.t + pH); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(pad.l, cy); ctx.lineTo(W - pad.r, cy); ctx.stroke();
+      ctx.restore();
+      drawPill(W - pad.r + 1, cy, priceAtY(cy).toFixed(2), isLight ? "#334155" : "#475569", "#fff");
+      drawPill(cx, pad.t + pH + 10, hItem.ts, isLight ? "#334155" : "#475569", "#fff", "center");
+    }
+
+    if (isCandles && hItem) {
+      $("scHoverInfo").textContent = `${hItem.ts} • O ₹${fmtNum(hItem.o, 2)}  H ₹${fmtNum(hItem.h, 2)}  L ₹${fmtNum(hItem.l, 2)}  C ₹${fmtNum(hItem.c, 2)} • ${n}/${allItems.length} candle(s) • Wheel: Zoom • Drag: Pan`;
+    } else if (hItem) {
+      $("scHoverInfo").textContent = `${hItem.ts} • Option Price: ₹${fmtNum(hItem.ltp, 2)} • ${ticks.length} ticks • Wheel: Zoom • Drag: Pan`;
     }
   }
 
@@ -3334,21 +3395,54 @@
         switchTab("chart");
       }
     });
-    $("sc5mBtn")?.addEventListener("click", () => { scChartMode = "5m"; scHoverIdx = -1; renderStrikeChart(); });
-    $("sc1mBtn")?.addEventListener("click", () => { scChartMode = "1m"; scHoverIdx = -1; renderStrikeChart(); });
-    $("scLineBtn")?.addEventListener("click", () => { scChartMode = "line"; scHoverIdx = -1; renderStrikeChart(); });
+    $("sc5mBtn")?.addEventListener("click", () => { scChartMode = "5m"; scResetView(); renderStrikeChart(); });
+    $("sc1mBtn")?.addEventListener("click", () => { scChartMode = "1m"; scResetView(); renderStrikeChart(); });
+    $("scLineBtn")?.addEventListener("click", () => { scChartMode = "line"; scResetView(); renderStrikeChart(); });
+    $("scZoomInBtn")?.addEventListener("click", () => scZoom(0.75));
+    $("scZoomOutBtn")?.addEventListener("click", () => scZoom(1.33));
+    $("scResetBtn")?.addEventListener("click", () => { scResetView(); renderStrikeChart(); });
     const sc = $("strikeChartCanvas");
     if (sc) {
-      const handle = (x) => {
-        if (!activeStrikeModal || scLastCount < 2) return;
+      const updateHover = (clientX, clientY) => {
+        if (!activeStrikeModal) return;
         const rect = sc.getBoundingClientRect();
-        const frac = Math.max(0, Math.min(1, (x - rect.left - 56) / Math.max(1, rect.width - 72)));
-        scHoverIdx = Math.round(frac * (scLastCount - 1));
+        const x = clientX - rect.left, y = clientY - rect.top;
+        scMouse = { x, y, inside: true };
+        const pW = Math.max(1, rect.width - 76);
+        const visCount = scView.auto ? scLastCount : Math.max(1, Math.min(scLastCount, scView.count));
+        if (visCount >= 1) {
+          const frac = Math.max(0, Math.min(1, (x - 12) / pW));
+          scHoverIdx = Math.round(frac * Math.max(0, visCount - 1));
+        }
         renderStrikeChart();
       };
-      sc.addEventListener("mousemove", (e) => handle(e.clientX));
-      sc.addEventListener("touchmove", (e) => { if (e.touches[0]) handle(e.touches[0].clientX); }, { passive: true });
-      sc.addEventListener("mouseleave", () => { scHoverIdx = -1; renderStrikeChart(); });
+      sc.addEventListener("mousedown", (e) => {
+        scDrag = { active: true, startX: e.clientX, startIdx: scView.auto ? 0 : scView.start };
+        sc.style.cursor = "grabbing";
+      });
+      window.addEventListener("mouseup", () => {
+        if (scDrag.active) { scDrag.active = false; sc.style.cursor = "crosshair"; }
+      });
+      sc.addEventListener("mousemove", (e) => {
+        if (scDrag.active && !scView.auto && scLastCount > scView.count) {
+          const rect = sc.getBoundingClientRect();
+          const pxPerBar = Math.max(4, (rect.width - 76) / Math.max(1, scView.count));
+          const deltaBars = Math.round((scDrag.startX - e.clientX) / pxPerBar);
+          scView.start = Math.max(0, Math.min(scLastCount - scView.count, scDrag.startIdx + deltaBars));
+          renderStrikeChart();
+          return;
+        }
+        updateHover(e.clientX, e.clientY);
+      });
+      sc.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const rect = sc.getBoundingClientRect();
+        const focus = Math.max(0, Math.min(1, (e.clientX - rect.left - 12) / Math.max(1, rect.width - 76)));
+        scZoom(e.deltaY > 0 ? 1.2 : 0.82, focus);
+      }, { passive: false });
+      sc.addEventListener("dblclick", () => { scResetView(); renderStrikeChart(); });
+      sc.addEventListener("touchmove", (e) => { if (e.touches[0]) updateHover(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+      sc.addEventListener("mouseleave", () => { scMouse.inside = false; scHoverIdx = -1; renderStrikeChart(); });
     }
   }
 
