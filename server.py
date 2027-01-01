@@ -2725,9 +2725,9 @@ class NSEHandler(BaseHTTPRequestHandler):
                         self._send_json({"ok": True, reason: True, "message": f"Suppressed ({reason})"})
                         return
 
-                # Only ring loudly on CRITICAL (SL HIT / TGT HIT) or manual test alerts.
-                # Warnings (SL NEAR) & routine OI/Strategy-Level alerts arrive silently!
-                silent = (priority != "critical") and (not is_manual)
+                # Ring loudly for CRITICAL (SL/TGT HIT), WARNING (SL NEAR), & manual tests.
+                # Only routine OI noise & flood-paused notices arrive silently!
+                silent = (priority == "routine") and (not is_manual)
                 ok, msg = send_telegram_message(
                     text,
                     token=str(body.get("botToken", "")).strip(),
