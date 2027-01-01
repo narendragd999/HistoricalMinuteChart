@@ -2115,7 +2115,7 @@ class NSEHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/"):
                 self._send_json({"error": "PIN required"}, status=401)
                 return
-            if path in ("", "/", "/index.html", "/grid.html") or path in _SCREENER_HTML_ROUTES:
+            if path in ("", "/", "/index.html", "/grid.html", "/draft.html") or path in _SCREENER_HTML_ROUTES or path.endswith(".html"):
                 self._redirect("/login")
                 return
             self._send_json({"error": "PIN required"}, status=401)
