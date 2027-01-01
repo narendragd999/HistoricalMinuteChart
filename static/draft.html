@@ -754,16 +754,23 @@
           <label>Confirm Ticks (1 = real instant SL)
             <input type="number" id="pslConfirmTicks" class="dp-input" value="1" step="1" min="1" max="10" />
           </label>
+          <label>SL Near Alert (%)
+            <input type="number" id="pslNearPct" class="dp-input" value="5" step="0.5" min="1" max="25" />
+          </label>
         </div>
 
         <div class="psl-toggles">
           <label class="dp-chk-inline">
             <input type="checkbox" id="pslExpiryMode" />
-            <span>Expiry Day Safeguard (6% buffer, 3 confirm ticks)</span>
+            <span>Expiry Day Safeguard (6% buffer, 2 confirm ticks)</span>
           </label>
           <label class="dp-chk-inline">
             <input type="checkbox" id="pslLinkedExit" checked />
             <span>Linked Spread Exit (Short → Long order, avoids margin spike)</span>
+          </label>
+          <label class="dp-chk-inline" title="Mute routine OI/Strategy-Level Telegram alerts — send only SL Near, SL Hit &amp; TGT Hit">
+            <input type="checkbox" id="tgSlOnlyChk" />
+            <span>Quiet Mode: SL / TGT Telegram alerts only</span>
           </label>
         </div>
 
@@ -802,6 +809,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=47"></script>
+  <script src="draft.js?v=48"></script>
 </body>
 </html>

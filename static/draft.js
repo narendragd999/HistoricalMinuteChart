@@ -1911,9 +1911,13 @@
 
   // Smart Telegram trade direction alerts (persisted toggle + anti-spam signal change & 5m cooldown)
   const TG_ALERT_LS = "hnse_draft_tg_alert";
+  const TG_SL_ONLY_LS = "hnse_tg_sl_only";
   let tgAlertOn = false;
+  let tgSlOnly = false;
   try { tgAlertOn = localStorage.getItem(TG_ALERT_LS) === "1"; } catch {}
-  const tgLastSignal = new Map(); // sym -> { label, ts }
+  try { tgSlOnly = localStorage.getItem(TG_SL_ONLY_LS) === "1"; } catch {}
+  const tgLastSignal = new Map(); // sym -> { key, ts }
+  const premSlNearSentMap = new Map(); // legId -> true while inside near-zone (hysteresis)
 
   // Return actionable intraday strikes (ATM ± N) so deep OTM hedge walls (e.g. 79000 PE / 86000 CE) don't hide real support/resistance
   function getActionableOiRows(ch, n = 10) {
@@ -1973,13 +1977,20 @@
     ].filter(Boolean).join("\n");
   }
 
-  async function sendTgDirectionAlert(sym, ch, sig, manual = false) {
+  async function sendTgDirectionAlert(sym, ch, sig, manual = false, dedupeKey = "") {
     const text = buildTgDirectionMessage(sym, ch, sig);
     try {
       const r = await fetch("/api/telegram/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, force: true }),
+        body: JSON.stringify({
+          text,
+          force: true,
+          manual,
+          priority: manual ? "critical" : "routine",
+          dedupeKey: dedupeKey ? `oi:${sym}:${dedupeKey}` : "",
+          cooldownSec: 600,
+        }),
       });
       const j = await r.json().catch(() => ({}));
       if (manual) {
@@ -2001,7 +2012,7 @@
   }
 
   function maybeAutoTgAlert(sym, ch, sig) {
-    if (!tgAlertOn || !sig || !ch?.rows?.length || !(sig.spot > 0)) return;
+    if (!tgAlertOn || tgSlOnly || !sig || !ch?.rows?.length || !(sig.spot > 0)) return;
     if (!isInMarketHours(sym)) return;
     const sr = computeSmartSRLevels(ch, getActionableOiRows(ch, 10));
     const srTol = sig.spot * 0.0015; // ±0.15% around active/broken OI wall
@@ -2035,9 +2046,9 @@
 
     const prev = tgLastSignal.get(sym);
     const now = Date.now();
-    if (prev && prev.key === triggerKey && (now - prev.ts) < 300000) return;
+    if (prev && prev.key === triggerKey && (now - prev.ts) < 600000) return;
     tgLastSignal.set(sym, { key: triggerKey, ts: now });
-    sendTgDirectionAlert(sym, ch, { ...sig, label: triggerTitle }, false);
+    sendTgDirectionAlert(sym, ch, { ...sig, label: triggerTitle }, false, triggerKey);
     showToast(`🔔 TG Alert: ${sym} ${triggerTitle}`);
   }
 
@@ -2455,7 +2466,10 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         force: true,
-        text: `🛡 <b>${hitReason}</b>\nStrategy: <b>${strat.name}</b>\nClosed ${open.length} open leg(s) at live LTP • ${nowStr()} IST`,
+        priority: "critical",
+        dedupeKey: `strat_sl:${strat.id}:${hitReason.slice(0, 18)}`,
+        cooldownSec: 30,
+        text: `🚨 <b>${hitReason}</b>\nStrategy: <b>${strat.name}</b>\nClosed ${open.length} open leg(s) at live LTP • ${nowStr()} IST`,
       }),
     }).catch(() => {});
     setTimeout(() => { autoExitLock = false; }, 2000);
@@ -2714,18 +2728,53 @@
       // Grace period immediately after arming so clicking Arm never burns a tick
       if (rule.armedAt && nowMs - rule.armedAt < 4000) continue;
 
-      const ltp = Number(getLegQuote(l).ltp || 0);
+      const q = getLegQuote(l);
+      const ltp = Number(q.ltp || 0);
       if (ltp <= 0) continue;
       // Use explicit breachDir ("gte" = upper trigger, "lte" = lower trigger) captured at arm time!
       // Fallback for older saved rules without breachDir: short => gte, long => lte.
       const dir = rule.breachDir || (l.openQty < 0 ? "gte" : "lte");
       const breached = dir === "gte" ? ltp >= rule.triggerLtp : ltp <= rule.triggerLtp;
+
+      // Two-stage early warning: SL NEAR (within nearPct%, default 5%) with +3% hysteresis reset
+      if (!breached && isInMarketHours(l.symbol)) {
+        const nearPct = Math.max(1, Math.min(25, Number(rule.nearPct || 5)));
+        const resetPct = nearPct + 3;
+        const nearLvl = dir === "gte" ? rule.triggerLtp * (1 - nearPct / 100) : rule.triggerLtp * (1 + nearPct / 100);
+        const resetLvl = dir === "gte" ? rule.triggerLtp * (1 - resetPct / 100) : rule.triggerLtp * (1 + resetPct / 100);
+        const inNear = dir === "gte" ? ltp >= nearLvl : ltp <= nearLvl;
+        const farEnough = dir === "gte" ? ltp <= resetLvl : ltp >= resetLvl;
+
+        if (farEnough) {
+          premSlNearSentMap.delete(l.id);
+        } else if (inNear && !premSlNearSentMap.get(l.id)) {
+          premSlNearSentMap.set(l.id, true);
+          const distPct = Math.abs((rule.triggerLtp - ltp) / rule.triggerLtp) * 100;
+          const legPnlVal = (ltp - l.avg) * l.openQty;
+          const instNear = `${fmtShortExp(l.expiry)} ${l.strike} ${l.type}`;
+          const nearKey = `sl_near:${l.symbol}:${l.expiry}:${l.strike}:${l.type}:${rule.triggerLtp.toFixed(2)}`;
+          showToast(`⚠ SL NEAR: ${instNear} LTP ₹${fmtNum(ltp, 2)} (${distPct.toFixed(1)}% from SL ₹${fmtNum(rule.triggerLtp, 2)})`);
+          fetch("/api/telegram/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              force: true,
+              priority: "warning",
+              dedupeKey: nearKey,
+              cooldownSec: 300,
+              text: `⚠ <b>SL NEAR (${distPct.toFixed(1)}% away)</b>\nContract: <b>${l.symbol} ${instNear}</b>\nLTP: <b>₹${fmtNum(ltp, 2)}</b> • Armed SL: <b>₹${fmtNum(rule.triggerLtp, 2)}</b>\nSpot: ₹${fmtNum(q.spot || 0, 1)} • P&L: <b>${fmtSigned(legPnlVal, 0)}</b>\nStrategy: ${strat.name} • ${nowStr()} IST`,
+            }),
+          }).catch(() => {});
+        }
+      }
+
       if (breached) {
         const hits = (premSlTickMap.get(l.id) || 0) + 1;
         premSlTickMap.set(l.id, hits);
         if (hits >= Math.max(1, Number(rule.confirmTicks || 1))) {
           triggeredLeg = l;
           triggerLtpNow = ltp;
+          premSlNearSentMap.delete(l.id);
           break;
         }
       } else {
@@ -2752,12 +2801,16 @@
     const inst = `${fmtShortExp(triggeredLeg.expiry)} ${triggeredLeg.strike} ${triggeredLeg.type}`;
     const msg = `Premium SL HIT: ${inst} (LTP ₹${fmtNum(triggerLtpNow, 2)} vs Trig ₹${fmtNum(rule.triggerLtp, 2)}) • Closed ${toExit.length} leg(s)${linkAll ? " (Short→Long)" : ""}`;
     showToast(`🎯 ${msg}`);
+    const hitKey = `sl_hit:${triggeredLeg.symbol}:${triggeredLeg.expiry}:${triggeredLeg.strike}:${triggeredLeg.type}:${rule.triggerLtp.toFixed(2)}`;
     fetch("/api/telegram/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         force: true,
-        text: `🎯 <b>${msg}</b>\nStrategy: <b>${strat.name}</b>\nCheck Zerodha/Sensibull SL Limit execution • ${nowStr()} IST`,
+        priority: "critical",
+        dedupeKey: hitKey,
+        cooldownSec: 30,
+        text: `🚨 <b>${msg}</b>\nStrategy: <b>${strat.name}</b>\nCheck Zerodha/Sensibull SL Limit execution • ${nowStr()} IST`,
       }),
     }).catch(() => {});
     setTimeout(() => { autoExitLock = false; }, 2000);
@@ -2767,6 +2820,15 @@
     $("premSlBtn")?.addEventListener("click", () => openPremSlModal("active"));
     $("sbPremSlBtn")?.addEventListener("click", () => openPremSlModal("builder"));
     $("closePremSlModal")?.addEventListener("click", () => { $("premSlModal").hidden = true; });
+    const slOnlyEl = $("tgSlOnlyChk");
+    if (slOnlyEl) {
+      slOnlyEl.checked = tgSlOnly;
+      slOnlyEl.addEventListener("change", () => {
+        tgSlOnly = slOnlyEl.checked;
+        try { localStorage.setItem(TG_SL_ONLY_LS, tgSlOnly ? "1" : "0"); } catch {}
+        showToast(tgSlOnly ? "Quiet Mode ON: SL / TGT Telegram alerts only" : "Quiet Mode OFF: All sniper alerts active");
+      });
+    }
     $("pslSpotInput")?.addEventListener("input", (e) => {
       e.target.dataset.userTouched = "1";
       $("pslRefRow")?.querySelectorAll(".psl-ref-btn").forEach((b) => b.classList.remove("active"));
@@ -2798,6 +2860,7 @@
       const strat = getActiveStrat();
       if (!strat) return;
       const confirmTicks = Math.max(1, Number($("pslConfirmTicks")?.value || 1));
+      const nearPct = Math.max(1, Math.min(25, Number($("pslNearPct")?.value || 5)));
       const linkedExitAll = Boolean($("pslLinkedExit")?.checked);
       const expiryMode = Boolean($("pslExpiryMode")?.checked);
       const open = (strat.legs || []).filter((l) => l.openQty !== 0);
@@ -2836,10 +2899,12 @@
           breachDir,
           armedAt,
           confirmTicks,
+          nearPct,
           linkedExitAll,
           expiryMode,
         };
         premSlTickMap.delete(leg.id);
+        premSlNearSentMap.delete(leg.id);
         count++;
       });
       saveState();

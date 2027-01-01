@@ -36,6 +36,35 @@ _CATALOG_CACHE: list[dict] | None = None
 _AUTH_SESSIONS: set[str] = set()
 _AUTH_REVOKED: set[str] = set()
 _SESSION_TTL_SEC = 30 * 86400  # 30 days (persistent across mobile PWA tabs & restarts)
+_TG_LOCK = threading.Lock()
+_TG_DEDUPE: dict[str, float] = {}
+_TG_RECENT_TS: list[float] = []
+
+
+def _tg_allow_send(dedupe_key: str, priority: str, cooldown_sec: float) -> tuple[bool, str]:
+    """Thread-safe server-side anti-flood guard shared across all tabs/devices."""
+    now = time.time()
+    prio = (priority or "routine").strip().lower()
+    with _TG_LOCK:
+        # Prune stale entries
+        cutoff_dedupe = now - 3600
+        for k in [k for k, ts in _TG_DEDUPE.items() if ts < cutoff_dedupe]:
+            _TG_DEDUPE.pop(k, None)
+        _TG_RECENT_TS[:] = [ts for ts in _TG_RECENT_TS if now - ts < 120]
+
+        # Same-key deduplication (fixes PC + Mobile + multi-tab duplicates)
+        last_ts = _TG_DEDUPE.get(dedupe_key)
+        if last_ts is not None and (now - last_ts) < cooldown_sec:
+            return False, "deduped"
+
+        # Global burst cap for non-critical messages (max 5 per 2 minutes)
+        if prio != "critical" and len(_TG_RECENT_TS) >= 5:
+            return False, "rate_limited"
+
+        _TG_DEDUPE[dedupe_key] = now
+        if prio != "critical":
+            _TG_RECENT_TS.append(now)
+        return True, "ok"
 
 
 def _make_auth_token() -> str:
@@ -2652,10 +2681,26 @@ class NSEHandler(BaseHTTPRequestHandler):
                 body = json.loads(raw.decode("utf-8"))
                 text = str(body.get("text", "")).strip()
                 force = bool(body.get("force", False))
+                priority = str(body.get("priority", "routine")).strip().lower()
+                raw_key = str(body.get("dedupeKey", "")).strip()
+                default_cd = 15.0 if priority == "critical" else 300.0
+                cooldown_sec = float(body.get("cooldownSec", default_cd) or default_cd)
+                norm = re.sub(r"\s+", " ", text.lower())[:240]
+                dedupe_key = raw_key or hashlib.sha256(norm.encode("utf-8")).hexdigest()[:20]
+
                 st = load_settings()
                 if not force and not st.get("telegramEnabled"):
                     self._send_json({"ok": False, "skipped": True, "error": "Telegram alerts disabled"})
                     return
+
+                # Manual test alerts bypass burst cap
+                is_manual = bool(body.get("manual", False))
+                if not is_manual:
+                    allowed, reason = _tg_allow_send(dedupe_key, priority, max(5.0, cooldown_sec))
+                    if not allowed:
+                        self._send_json({"ok": True, reason: True, "message": f"Suppressed ({reason})"})
+                        return
+
                 ok, msg = send_telegram_message(
                     text,
                     token=str(body.get("botToken", "")).strip(),
