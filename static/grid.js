@@ -140,6 +140,7 @@
           <button class="c-btn" data-act="save" title="Save drawings for this symbol">Save</button>
           <button class="c-btn danger" data-act="cleard" title="Clear drawings for this symbol">Del</button>
           <button class="c-btn active-soft" data-act="auto" title="Auto Y-Scale">Auto</button>
+          <button class="c-btn tools-toggle-btn" data-act="tools" title="Show / Hide Drawing Tools">✎</button>
           <button class="c-btn" data-act="reset" title="Reset chart zoom, pan &amp; Y-scale">↺ Reset</button>
         </div>
       </div>
@@ -152,7 +153,7 @@
           <label class="gov-chk"><input type="checkbox" data-ov="sr" /><span class="sw sw-sr"></span>S/R</label>
         </div>
       </div>
-      <div class="card-body">
+      <div class="card-body tools-hidden">
         <div class="card-tools">
           <button class="ct-btn active" data-tool="crosshair" title="Crosshair">
             <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none"><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
@@ -1183,6 +1184,13 @@
     p.card.querySelector('[data-act="reset"]').addEventListener("click", () => {
       resetPanelView(p);
       drawPanel(p);
+    });
+    p.card.querySelector('[data-act="tools"]')?.addEventListener("click", (e) => {
+      const body = p.card.querySelector(".card-body");
+      if (!body) return;
+      const hidden = body.classList.toggle("tools-hidden");
+      e.currentTarget.classList.toggle("active", !hidden);
+      setTimeout(() => drawPanel(p), 20);
     });
 
     // Save / Clear drawings for this symbol
