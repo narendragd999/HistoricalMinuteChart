@@ -1330,13 +1330,13 @@
         ctx.save();
         if (eIdx >= 0 && xIdx >= 0) {
           const i1 = Math.min(eIdx, xIdx), i2 = Math.max(eIdx, xIdx);
-          const x1 = xOf(i1), x2 = xOf(i2);
+          const x1 = idxToX(i1, plotW), x2 = idxToX(i2, plotW);
           ctx.fillStyle = isLight ? "rgba(59,130,246,0.08)" : "rgba(56,189,248,0.07)";
           ctx.fillRect(x1, MARGIN.top, Math.max(2, x2 - x1), plotH);
         }
         const drawWiLine = (idx, label, color, topOff) => {
           if (idx < 0 || idx < startIdx - 1 || idx > endIdx + 1) return;
-          const xx = Math.round(xOf(idx)) + 0.5;
+          const xx = Math.round(idxToX(idx, plotW)) + 0.5;
           ctx.strokeStyle = color;
           ctx.lineWidth = 2;
           ctx.setLineDash([5, 3]);
@@ -3223,7 +3223,8 @@
       } else if (!silent) {
         showToast(`No live OI levels available for ${sym}`);
       }
-    } catch {
+    } catch (err) {
+      console.error("Plot OI error:", err);
       if (!silent) showToast(`Failed to fetch live OI levels for ${sym}`);
     } finally {
       if (!silent && btn) { btn.disabled = false; btn.textContent = origTxt; }

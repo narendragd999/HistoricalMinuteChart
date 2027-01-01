@@ -231,6 +231,11 @@ html, body {
   gap: 7px;
   overflow-y: auto;
 }
+.charts-grid.layout-1x1 {
+  grid-template-columns: 1fr !important;
+  grid-auto-rows: minmax(78vh, 78vh) !important;
+  overflow-y: auto !important;
+}
 
 .chart-card {
   background: var(--chart);
