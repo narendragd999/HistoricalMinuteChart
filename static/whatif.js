@@ -1,4 +1,4 @@
-/* MarketDesk • Standalone What-If / Missed Entry Simulator (zero impact on existing pages) */
+/* MarketDesk • Standalone Option What-If Simulator (zero impact on existing pages) */
 (() => {
   "use strict";
 
