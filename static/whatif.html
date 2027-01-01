@@ -208,15 +208,15 @@
     </section>
 
     <section class="wi-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <strong style="font-size:12.5px;">Intraday Spot Path (Entry → Exit Markers)</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+        <strong style="font-size:12.5px;">Intraday Spot Path — <span style="color:var(--muted);font-weight:500;">Click to mark Entry / Exit • Drag markers to recalculate live</span></strong>
         <span class="wi-status" id="wiChartMeta">—</span>
       </div>
-      <div class="wi-canvas-box">
-        <canvas id="wiChartCanvas"></canvas>
+      <div class="wi-canvas-box" style="height:240px;">
+        <canvas id="wiChartCanvas" style="cursor:crosshair;touch-action:none;"></canvas>
       </div>
     </section>
   </div>
-  <script src="whatif.js?v=2"></script>
+  <script src="whatif.js?v=3"></script>
 </body>
 </html>

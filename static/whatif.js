@@ -261,13 +261,39 @@
     drawSpotChart(entryBar, exitBar, exitSpot);
   }
 
+  let wiChartState = { pool: [], pad: { l: 10, r: 62, t: 18, b: 22 }, pW: 1, pH: 1, W: 1, H: 1, entryIdx: -1, exitIdx: -1 };
+  let wiDragTarget = null; // "entry" | "exit" | null
+  let wiClickStep = 0; // 0 => next click sets entry, 1 => next click sets exit
+  let wiHoverIdx = -1;
+
+  function wiIdxFromClientX(clientX) {
+    const canvas = $("wiChartCanvas");
+    if (!canvas || wiChartState.pool.length < 2) return -1;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const frac = Math.max(0, Math.min(1, (x - wiChartState.pad.l) / Math.max(1, wiChartState.pW)));
+    return Math.round(frac * (wiChartState.pool.length - 1));
+  }
+
+  function applyChartMarker(which, idx) {
+    const bar = wiChartState.pool[idx];
+    if (!bar) return;
+    if (which === "entry") {
+      $("wiTime").value = bar.time;
+      document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === bar.time));
+    } else {
+      $("wiExitTime").value = bar.time;
+    }
+    recompute();
+  }
+
   function drawSpotChart(entryBar, exitBar, exitSpot) {
     const canvas = $("wiChartCanvas");
     if (!canvas) return;
     const dateVal = $("wiDate").value || todayIstIso();
     const dayBars = candles.filter((c) => c.date === dateVal);
     const pool = dayBars.length ? dayBars : candles.slice(-80);
-    if (pool.length < 2) { $("wiChartMeta").textContent = "No intraday bars for selected date"; return; }
+    if (pool.length < 2) { $("wiChartMeta").textContent = "No intraday bars for selected date"; wiChartState.pool = []; return; }
     const rect = canvas.parentElement.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(rect.width * dpr);
@@ -277,7 +303,7 @@
     const W = rect.width, H = rect.height;
     const isLight = document.documentElement.dataset.theme === "light";
     ctx.clearRect(0, 0, W, H);
-    const pad = { l: 10, r: 62, t: 16, b: 22 };
+    const pad = { l: 10, r: 62, t: 18, b: 22 };
     const pW = W - pad.l - pad.r, pH = H - pad.t - pad.b;
     let yMin = Infinity, yMax = -Infinity;
     for (const c of pool) { if (c.low < yMin) yMin = c.low; if (c.high > yMax) yMax = c.high; }
@@ -285,6 +311,10 @@
     yMin -= yPad; yMax += yPad;
     const xOf = (i) => pad.l + (i / Math.max(1, pool.length - 1)) * pW;
     const yOf = (v) => pad.t + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * pH;
+
+    const entryIdx = entryBar ? pool.findIndex((c) => c.date === entryBar.date && c.time === entryBar.time) : -1;
+    const exitIdx = exitBar ? pool.findIndex((c) => c.date === exitBar.date && c.time === exitBar.time) : -1;
+    wiChartState = { pool, pad, pW, pH, W, H, entryIdx, exitIdx };
 
     // Grid
     ctx.strokeStyle = isLight ? "#e2e8f0" : "#1e293b";
@@ -299,6 +329,15 @@
       ctx.fillText(val.toFixed(0), W - pad.r + 6, yy);
     }
 
+    // Highlight active window between Entry and Exit
+    if (entryIdx >= 0) {
+      const endI = exitIdx >= 0 ? exitIdx : pool.length - 1;
+      const x1 = xOf(Math.min(entryIdx, endI));
+      const x2 = xOf(Math.max(entryIdx, endI));
+      ctx.fillStyle = isLight ? "rgba(59,130,246,0.08)" : "rgba(56,189,248,0.07)";
+      ctx.fillRect(x1, pad.t, Math.max(2, x2 - x1), pH);
+    }
+
     // Spot line
     const up = pool[pool.length - 1].close >= pool[0].open;
     ctx.beginPath();
@@ -307,40 +346,54 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Missed entry vertical marker
+    // Hover vertical guide
+    if (wiHoverIdx >= 0 && wiHoverIdx < pool.length && !wiDragTarget) {
+      const hb = pool[wiHoverIdx];
+      const hx = xOf(wiHoverIdx);
+      ctx.save();
+      ctx.setLineDash([2, 3]);
+      ctx.strokeStyle = isLight ? "rgba(15,23,42,0.3)" : "rgba(148,163,184,0.35)";
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + pH); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = isLight ? "#334155" : "#cbd5e1";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`${hb.time} • ₹${fmt(hb.close, 0)}`, Math.max(pad.l + 48, Math.min(W - pad.r - 48, hx)), pad.t - 2);
+    }
+
+    // Entry marker (amber)
+    if (entryIdx >= 0) {
+      const ex = xOf(entryIdx), ey = yOf(pool[entryIdx].close);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(ex, pad.t); ctx.lineTo(ex, pad.t + pH); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath(); ctx.arc(ex, ey, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(`Entry ${pool[entryIdx].time}`, Math.max(pad.l + 34, Math.min(W - pad.r - 34, ex)), pad.t + 3);
+    }
+
+    // Exit marker (cyan)
+    if (exitIdx >= 0) {
+      const xx = xOf(exitIdx), xy = yOf(pool[exitIdx].close);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, pad.t + pH); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath(); ctx.arc(xx, xy, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(`Exit ${pool[exitIdx].time}`, Math.max(pad.l + 34, Math.min(W - pad.r - 34, xx)), pad.t + 16);
+    }
+
     if (entryBar) {
-      const eIdx = pool.findIndex((c) => c.date === entryBar.date && c.time === entryBar.time);
-      if (eIdx >= 0) {
-        const ex = xOf(eIdx), ey = yOf(entryBar.close);
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = "#f59e0b";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(ex, pad.t); ctx.lineTo(ex, pad.t + pH); ctx.stroke();
-        ctx.restore();
-        ctx.fillStyle = "#f59e0b";
-        ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
-        ctx.textAlign = "center";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(`Entry ${entryBar.time}`, Math.max(pad.l + 32, Math.min(W - pad.r - 32, ex)), pad.t - 1);
-      }
-      if (exitBar) {
-        const xIdx = pool.findIndex((c) => c.date === exitBar.date && c.time === exitBar.time);
-        if (xIdx >= 0) {
-          const xx = xOf(xIdx), xy = yOf(exitBar.close);
-          ctx.save();
-          ctx.setLineDash([4, 3]);
-          ctx.strokeStyle = "#38bdf8";
-          ctx.lineWidth = 1.4;
-          ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, pad.t + pH); ctx.stroke();
-          ctx.restore();
-          ctx.fillStyle = "#38bdf8";
-          ctx.beginPath(); ctx.arc(xx, xy, 4.5, 0, Math.PI * 2); ctx.fill();
-          ctx.textAlign = "center";
-          ctx.textBaseline = "bottom";
-          ctx.fillText(`Exit ${exitBar.time}`, Math.max(pad.l + 32, Math.min(W - pad.r - 32, xx)), pad.t - 1);
-        }
-      }
       $("wiChartMeta").textContent = `${dateVal} • Entry ${entryBar.time} @ ₹${fmt(entryBar.close, 1)} → ${exitBar ? `Exit ${exitBar.time}` : "Live"} ₹${fmt(exitSpot, 1)}`;
     }
 
@@ -379,6 +432,76 @@
     recompute();
   });
   $("wiRefreshBtn").addEventListener("click", () => loadChainAndCandles(false));
+
+  // Interactive chart marking: click 1=Entry, click 2=Exit; drag either marker smoothly
+  const wiCanvas = $("wiChartCanvas");
+  if (wiCanvas) {
+    let didDrag = false;
+    const hitMarker = (clientX) => {
+      const idx = wiIdxFromClientX(clientX);
+      if (idx < 0) return null;
+      const distE = wiChartState.entryIdx >= 0 ? Math.abs(idx - wiChartState.entryIdx) : 999;
+      const distX = wiChartState.exitIdx >= 0 ? Math.abs(idx - wiChartState.exitIdx) : 999;
+      if (distE <= 2 && distE <= distX) return "entry";
+      if (distX <= 2) return "exit";
+      return null;
+    };
+    wiCanvas.addEventListener("mousedown", (e) => {
+      didDrag = false;
+      wiDragTarget = hitMarker(e.clientX);
+      if (wiDragTarget) wiCanvas.style.cursor = "ew-resize";
+    });
+    window.addEventListener("mouseup", () => {
+      if (wiDragTarget) { wiDragTarget = null; wiCanvas.style.cursor = "crosshair"; }
+    });
+    wiCanvas.addEventListener("mousemove", (e) => {
+      const idx = wiIdxFromClientX(e.clientX);
+      if (wiDragTarget && idx >= 0) {
+        didDrag = true;
+        applyChartMarker(wiDragTarget, idx);
+        return;
+      }
+      wiCanvas.style.cursor = hitMarker(e.clientX) ? "ew-resize" : "crosshair";
+      if (idx !== wiHoverIdx) {
+        wiHoverIdx = idx;
+        drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+      }
+    });
+    wiCanvas.addEventListener("mouseleave", () => {
+      wiHoverIdx = -1;
+      drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+    });
+    wiCanvas.addEventListener("click", (e) => {
+      if (didDrag) { didDrag = false; return; }
+      const idx = wiIdxFromClientX(e.clientX);
+      if (idx < 0) return;
+      if (wiClickStep === 0) {
+        applyChartMarker("entry", idx);
+        wiClickStep = 1;
+      } else {
+        applyChartMarker("exit", idx);
+        wiClickStep = 0;
+      }
+    });
+    wiCanvas.addEventListener("touchstart", (e) => {
+      if (!e.touches[0]) return;
+      didDrag = false;
+      wiDragTarget = hitMarker(e.touches[0].clientX);
+    }, { passive: true });
+    wiCanvas.addEventListener("touchmove", (e) => {
+      if (!wiDragTarget || !e.touches[0]) return;
+      const idx = wiIdxFromClientX(e.touches[0].clientX);
+      if (idx >= 0) { didDrag = true; applyChartMarker(wiDragTarget, idx); }
+    }, { passive: true });
+    wiCanvas.addEventListener("touchend", () => { wiDragTarget = null; });
+  }
+
+  // Optional URL query params (for future Phase 2 links from main chart)
+  const qp = new URLSearchParams(window.location.search);
+  if (qp.get("symbol")) $("wiSymbol").value = qp.get("symbol").toUpperCase();
+  if (qp.get("date")) $("wiDate").value = qp.get("date");
+  if (qp.get("entry")) $("wiTime").value = qp.get("entry").slice(0, 5);
+  if (qp.get("exit")) $("wiExitTime").value = qp.get("exit").slice(0, 5);
 
   loadChainAndCandles(true);
   setInterval(() => loadChainAndCandles(false), 15000);
