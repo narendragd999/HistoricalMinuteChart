@@ -453,7 +453,17 @@ def _check_925_telegram_alert(sym: str, chain: dict, symbols: dict[str, dict]) -
         "<i>Golden Rule: Mood (VIX/Straddle) → Price (Strategy Level + 5m close) → OI check → Exit fast at SL.</i>",
         f"🕒 {now_ist.strftime('%H:%M:%S')} IST",
     ])
-    send_telegram_message("\n".join(lines))
+    dedupe_key = f"925:{sym}:{hashlib.sha256(lines[0].encode('utf-8')).hexdigest()[:10]}"
+    allowed, _, send_notice = _tg_allow_send(dedupe_key, "warning", 600.0)
+    if allowed:
+        send_telegram_message("\n".join(lines), silent=False)
+    elif send_notice:
+        send_telegram_message(
+            "🔇 <b>Alert Flood Paused (2 min)</b>\n"
+            "Too many 09:25 / OI alerts in a short burst.\n"
+            "Critical <b>SL HIT / TGT HIT / Price Alert</b> messages remain <b>ACTIVE</b>.",
+            silent=True,
+        )
 
 
 def _oi_recorder_loop() -> None:

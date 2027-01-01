@@ -2052,6 +2052,9 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              priority: "critical",
+              dedupeKey: `price_alert:${sym}:${a.cond}:${a.price}`,
+              cooldownSec: 60,
               text: `<b>🔔 Price Alert: ${sym}</b>\nCondition: ${String(a.cond).toUpperCase()} ₹${tStr}\nCurrent: <b>₹${pStr}</b>`,
             }),
           }).catch(() => {});

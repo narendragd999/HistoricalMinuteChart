@@ -1987,7 +1987,7 @@
           text,
           force: true,
           manual,
-          priority: manual ? "critical" : "routine",
+          priority: manual ? "critical" : "warning",
           dedupeKey: dedupeKey ? `oi:${sym}:${dedupeKey}` : "",
           cooldownSec: 600,
         }),
