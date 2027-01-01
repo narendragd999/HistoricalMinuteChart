@@ -1583,11 +1583,18 @@ html, body {
 }
 
 /* ---------- Option Premium (LTP) SL Calculator & Per-Leg Guard ---------- */
+#premSlModal .dp-modal-card.lg {
+  width: min(96vw, 1120px);
+  max-width: 1120px;
+}
 .psl-params {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
   margin-bottom: 10px;
+}
+.psl-params label[hidden] {
+  display: none !important;
 }
 .psl-params label {
   display: flex;
