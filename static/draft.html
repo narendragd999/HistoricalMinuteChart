@@ -13,7 +13,7 @@
   <title>Draft Portfolios &amp; Strategy Builder • Live Options Paper Trade</title>
   <script>try{if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){});}catch{}</script>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="draft.css?v=25" />
+  <link rel="stylesheet" href="draft.css?v=26" />
 </head>
 <body>
   <div class="dp-shell">
@@ -720,7 +720,13 @@
             </select>
           </label>
           <label id="pslSpotWrap">Spot Invalidation Level
-            <input type="number" id="pslSpotInput" class="dp-input" step="1" placeholder="e.g. 82700" />
+            <input type="number" id="pslSpotInput" class="dp-input" step="1" placeholder="e.g. 81953" />
+            <div class="psl-ref-row" id="pslRefRow" hidden>
+              <button type="button" class="psl-ref-btn" data-anchor="low" id="pslRefLowBtn">9:25 −0.12%</button>
+              <button type="button" class="psl-ref-btn" data-anchor="exact" id="pslRefExactBtn">9:25 Exact</button>
+              <button type="button" class="psl-ref-btn" data-anchor="high" id="pslRefHighBtn">9:25 +0.12%</button>
+            </div>
+            <span class="psl-ref-meta" id="pslRefMeta"></span>
           </label>
           <label id="pslPctWrap" hidden>Premium SL (%)
             <input type="number" id="pslPctInput" class="dp-input" value="35" min="1" max="300" step="1" />
@@ -788,6 +794,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=40"></script>
+  <script src="draft.js?v=41"></script>
 </body>
 </html>

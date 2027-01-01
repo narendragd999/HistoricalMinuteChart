@@ -2288,7 +2288,65 @@
   // ---------- Option Premium (LTP) SL Calculator & Per-Leg Guard ----------
   let premSlMode = "active";
   let premSlLastRows = [];
+  let premSlActiveAnchor = "auto";
   const premSlTickMap = new Map();
+
+  function getPremSlBias(legs) {
+    const netDelta = legs.reduce((s, l) => {
+      const S = l.spot > 0 ? l.spot : l.strike;
+      const sigma = Math.max(0.03, (l.iv > 0 ? l.iv : 14) / 100);
+      const T = yearsToExpiry(l.expiry, 0);
+      return s + bsGreeks(S, l.strike, T, sigma, l.type).delta * l.openQty;
+    }, 0);
+    if (netDelta > 0.05) return "bull";
+    if (netDelta < -0.05) return "bear";
+    return "neutral";
+  }
+
+  function apply925AnchorToModal(legs, forceAnchor = null) {
+    const refRow = $("pslRefRow");
+    const refMeta = $("pslRefMeta");
+    const spotInp = $("pslSpotInput");
+    if (!spotInp) return;
+
+    const sym = legs[0]?.symbol || appState.activeSymbol;
+    const spotNow = legs[0]?.spot || 0;
+    const ref = ref925Cache.get(sym);
+    const close925 = Number(ref?.close925 || 0);
+
+    if (close925 > 0) {
+      const buf = close925 * 0.0012;
+      const slLow = Math.round(close925 - buf);
+      const slExact = Math.round(close925);
+      const slHigh = Math.round(close925 + buf);
+      const bias = getPremSlBias(legs);
+      const anchor = forceAnchor || (bias === "bull" ? "low" : bias === "bear" ? "high" : "exact");
+      premSlActiveAnchor = anchor;
+
+      if (refRow) {
+        refRow.hidden = false;
+        $("pslRefLowBtn").textContent = `9:25 −0.12% (${slLow})`;
+        $("pslRefExactBtn").textContent = `9:25 (${slExact})`;
+        $("pslRefHighBtn").textContent = `9:25 +0.12% (${slHigh})`;
+        refRow.querySelectorAll(".psl-ref-btn").forEach((b) => b.classList.toggle("active", b.dataset.anchor === anchor));
+      }
+      if (refMeta) {
+        const biasLbl = bias === "bull" ? "Bullish → downside SL" : bias === "bear" ? "Bearish → upside SL" : "Neutral";
+        refMeta.textContent = `Auto 09:25 Strategy Level: ₹${slExact} (±0.12%: ${slLow}/${slHigh}) • ${biasLbl}`;
+      }
+      if (forceAnchor || !spotInp.dataset.userTouched) {
+        spotInp.value = anchor === "low" ? slLow : anchor === "high" ? slHigh : slExact;
+      }
+    } else {
+      if (refRow) refRow.hidden = true;
+      if (refMeta) refMeta.textContent = "09:25 candle close not loaded yet (using ±3 strike steps fallback).";
+      if (spotNow > 0 && !spotInp.dataset.userTouched) {
+        const step = STRIKE_STEPS[sym] || 50;
+        const bias = getPremSlBias(legs);
+        spotInp.value = Math.round(bias === "bull" ? spotNow - step * 3 : spotNow + step * 3);
+      }
+    }
+  }
 
   function roundTick(v) {
     return Math.max(0.05, Math.round(Number(v || 0) * 20) / 20);
@@ -2439,16 +2497,20 @@
   function openPremSlModal(mode = "active") {
     premSlMode = mode;
     const legs = getPremSlSourceLegs(mode);
-    const spotNow = legs[0]?.spot || 0;
+    const sym = legs[0]?.symbol || appState.activeSymbol;
     const spotInp = $("pslSpotInput");
-    if (spotInp && spotNow > 0 && !spotInp.dataset.userTouched) {
-      const hasShortCE = legs.some((l) => l.side === "SELL" && l.type === "CE");
-      const hasShortPE = legs.some((l) => l.side === "SELL" && l.type === "PE");
-      const step = STRIKE_STEPS[legs[0]?.symbol] || 50;
-      const move = step * 3;
-      const suggested = hasShortCE && !hasShortPE ? spotNow + move : (hasShortPE && !hasShortCE ? spotNow - move : spotNow + move);
-      spotInp.value = Math.round(suggested);
+    if (spotInp) delete spotInp.dataset.userTouched;
+
+    apply925AnchorToModal(legs, null);
+    if (!ref925Cache.has(sym) && sym) {
+      fetchRef925(sym).then(() => {
+        if (!$("premSlModal")?.hidden && !spotInp?.dataset.userTouched) {
+          apply925AnchorToModal(getPremSlSourceLegs(premSlMode), null);
+          renderPremSlModal();
+        }
+      });
     }
+
     const armBtn = $("pslArmBtn");
     const disarmBtn = $("pslDisarmBtn");
     if (armBtn) armBtn.style.display = mode === "active" ? "" : "none";
@@ -2521,7 +2583,19 @@
     $("premSlBtn")?.addEventListener("click", () => openPremSlModal("active"));
     $("sbPremSlBtn")?.addEventListener("click", () => openPremSlModal("builder"));
     $("closePremSlModal")?.addEventListener("click", () => { $("premSlModal").hidden = true; });
-    $("pslSpotInput")?.addEventListener("input", (e) => { e.target.dataset.userTouched = "1"; renderPremSlModal(); });
+    $("pslSpotInput")?.addEventListener("input", (e) => {
+      e.target.dataset.userTouched = "1";
+      $("pslRefRow")?.querySelectorAll(".psl-ref-btn").forEach((b) => b.classList.remove("active"));
+      renderPremSlModal();
+    });
+    document.querySelectorAll("#pslRefRow .psl-ref-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const spotInp = $("pslSpotInput");
+        if (spotInp) delete spotInp.dataset.userTouched;
+        apply925AnchorToModal(getPremSlSourceLegs(premSlMode), btn.dataset.anchor);
+        renderPremSlModal();
+      });
+    });
     ["pslMode", "pslPctInput", "pslRiskInput", "pslIvShock", "pslHours", "pslBufPct", "pslConfirmTicks", "pslLinkedExit"].forEach((id) => {
       $(id)?.addEventListener("input", renderPremSlModal);
       $(id)?.addEventListener("change", renderPremSlModal);
