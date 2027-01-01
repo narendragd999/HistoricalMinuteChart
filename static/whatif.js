@@ -54,7 +54,7 @@
     document.documentElement.dataset.theme = isL ? "" : "light";
     try { localStorage.setItem("hnse_theme", isL ? "dark" : "light"); } catch {}
     syncThemeIcon();
-    drawSpotChart(null, 0);
+    drawSpotChart(null, null, 0);
   });
   syncThemeIcon();
 
@@ -106,9 +106,17 @@
     const dayBars = candles.filter((c) => c.date === dateVal);
     const pool = dayBars.length ? dayBars : candles;
     if (!pool.length) return null;
-    // Exact or first candle >= target time
-    const match = pool.find((c) => c.time >= timeVal) || pool[pool.length - 1];
-    return match;
+    return pool.find((c) => c.time >= timeVal) || pool[pool.length - 1];
+  }
+
+  function getExitCandle() {
+    const rawExit = ($("wiExitTime")?.value || "").trim().slice(0, 5);
+    if (!rawExit) return null; // null => Live Now
+    const dateVal = $("wiDate").value || todayIstIso();
+    const dayBars = candles.filter((c) => c.date === dateVal);
+    const pool = dayBars.length ? dayBars : candles;
+    if (!pool.length) return null;
+    return pool.find((c) => c.time >= rawExit) || pool[pool.length - 1];
   }
 
   // ---------- Presets ----------
@@ -149,21 +157,30 @@
     const ivShock = Number($("wiIvShock").value || 0);
     const liveSpot = Number(chain?.spot || 0);
     const entryBar = getEntryCandle();
+    const exitBar = getExitCandle();
+    const isCustomExit = Boolean(exitBar);
     const entrySpot = Number(entryBar?.close || liveSpot || 0);
+    const exitSpot = isCustomExit ? Number(exitBar.close || liveSpot || 0) : liveSpot;
     const entryDate = entryBar?.date || $("wiDate").value || todayIstIso();
     const entryTime = entryBar?.time || ($("wiTime").value || "09:30").slice(0, 5);
     const entryMs = Date.parse(`${entryDate}T${entryTime}:00+05:30`);
     const nowMs = Date.now();
-    const elapsedHrs = !isNaN(entryMs) ? Math.max(0, (nowMs - entryMs) / 3600000) : 0;
+    const exitDate = isCustomExit ? (exitBar.date || entryDate) : entryDate;
+    const exitTime = isCustomExit ? exitBar.time : "Now";
+    const exitMs = isCustomExit ? Date.parse(`${exitDate}T${exitTime}:00+05:30`) : nowMs;
+    const elapsedHrs = (!isNaN(entryMs) && !isNaN(exitMs)) ? Math.max(0, (exitMs - entryMs) / 3600000) : 0;
 
     const T_entry = yearsBetween(!isNaN(entryMs) ? entryMs : nowMs, exp);
-    const T_now = yearsBetween(nowMs, exp);
+    const T_exit = yearsBetween(!isNaN(exitMs) ? exitMs : nowMs, exp);
+
+    const exitHdr = $("wiExitColHdr");
+    if (exitHdr) exitHdr.textContent = isCustomExit ? `Est. Exit @ ${exitTime}` : "Live LTP";
 
     // Spot KPI
-    const dSpot = liveSpot - entrySpot;
-    $("kpiSpotMove").textContent = `${fmt(entrySpot, 0)} → ${fmt(liveSpot, 0)}`;
-    $("kpiSpotSub").textContent = `${dSpot >= 0 ? "+" : ""}${dSpot.toFixed(1)} pts • ${entryDate} ${entryTime}`;
-    $("kpiElapsed").textContent = `Elapsed: ${elapsedHrs.toFixed(1)}h (θ included)`;
+    const dSpot = exitSpot - entrySpot;
+    $("kpiSpotMove").textContent = `${fmt(entrySpot, 0)} → ${fmt(exitSpot, 0)}`;
+    $("kpiSpotSub").textContent = `${dSpot >= 0 ? "+" : ""}${dSpot.toFixed(1)} pts • ${entryTime} → ${exitTime}`;
+    $("kpiElapsed").textContent = `Held: ${elapsedHrs.toFixed(1)}h (θ included)`;
 
     let totDeltaPnl = 0, totThetaPnl = 0, totVegaPnl = 0, totNetPnl = 0;
     const tbody = $("wiLegsBody");
@@ -177,20 +194,20 @@
       // Morning BS premium at missed entry
       const bsEntry = Math.max(0.05, bsPrice(entrySpot, Number(l.strike), T_entry, sigmaEntry, l.type));
       // Pure spot move (holding time & IV constant at entry)
-      const bsSpotOnly = Math.max(0.05, bsPrice(liveSpot, Number(l.strike), T_entry, sigmaEntry, l.type));
+      const bsSpotOnly = Math.max(0.05, bsPrice(exitSpot, Number(l.strike), T_entry, sigmaEntry, l.type));
       // Spot + Theta decay (holding IV constant at entry)
-      const bsSpotTheta = Math.max(0.05, bsPrice(liveSpot, Number(l.strike), T_now, sigmaEntry, l.type));
+      const bsSpotTheta = Math.max(0.05, bsPrice(exitSpot, Number(l.strike), T_exit, sigmaEntry, l.type));
       // Spot + Theta + IV shock
-      const bsFullNow = Math.max(0.05, bsPrice(liveSpot, Number(l.strike), T_now, sigmaNow, l.type));
+      const bsFullExit = Math.max(0.05, bsPrice(exitSpot, Number(l.strike), T_exit, sigmaNow, l.type));
 
       const hasOverride = l.override !== "" && Number(l.override) > 0;
       const entryPx = hasOverride ? Number(l.override) : bsEntry;
-      const liveLtp = q.ltp > 0 ? q.ltp : bsFullNow;
+      const exitPx = isCustomExit ? bsFullExit : (q.ltp > 0 ? q.ltp : bsFullExit);
 
       const spotPnl = (bsSpotOnly - bsEntry) * qty;
       const thetaPnl = (bsSpotTheta - bsSpotOnly) * qty;
-      const vegaPnl = (bsFullNow - bsSpotTheta) * qty;
-      const netPnl = (liveLtp - entryPx) * qty;
+      const vegaPnl = (bsFullExit - bsSpotTheta) * qty;
+      const netPnl = (exitPx - entryPx) * qty;
 
       totDeltaPnl += spotPnl;
       totThetaPnl += thetaPnl;
@@ -212,7 +229,7 @@
         <td class="num"><input type="number" class="wi-inp" style="width:54px;padding:4px 5px;font-size:12px;text-align:right;" min="1" data-act="lots" value="${l.lots}" /></td>
         <td class="num"><strong>₹${fmt(bsEntry, 2)}</strong><div class="wi-sub">IV ${(sigmaEntry * 100).toFixed(1)}%</div></td>
         <td class="num"><input type="number" class="wi-inp wi-inp-sm" style="text-align:right;" step="0.05" placeholder="auto" data-act="override" value="${l.override}" /></td>
-        <td class="num"><strong>₹${fmt(liveLtp, 2)}</strong><div class="wi-sub">IV ${(sigmaNow * 100).toFixed(1)}%</div></td>
+        <td class="num"><strong>₹${fmt(exitPx, 2)}</strong><div class="wi-sub">${isCustomExit ? `BS @ ${exitTime}` : `IV ${(sigmaNow * 100).toFixed(1)}%`}</div></td>
         <td class="num ${spotPnl >= 0 ? "up" : "dn"}">${fmtSigned(spotPnl, 0)}</td>
         <td class="num ${thetaPnl >= 0 ? "up" : "dn"}">${fmtSigned(thetaPnl, 0)}</td>
         <td class="num ${netPnl >= 0 ? "up" : "dn"}"><strong>${fmtSigned(netPnl, 0)}</strong></td>
@@ -241,10 +258,10 @@
       tr.querySelector("[data-act=del]")?.addEventListener("click", () => { legs = legs.filter((x) => x.id !== leg.id); recompute(); });
     });
 
-    drawSpotChart(entryBar, liveSpot);
+    drawSpotChart(entryBar, exitBar, exitSpot);
   }
 
-  function drawSpotChart(entryBar, liveSpot) {
+  function drawSpotChart(entryBar, exitBar, exitSpot) {
     const canvas = $("wiChartCanvas");
     if (!canvas) return;
     const dateVal = $("wiDate").value || todayIstIso();
@@ -307,7 +324,24 @@
         ctx.textBaseline = "bottom";
         ctx.fillText(`Entry ${entryBar.time}`, Math.max(pad.l + 32, Math.min(W - pad.r - 32, ex)), pad.t - 1);
       }
-      $("wiChartMeta").textContent = `${dateVal} • Entry ${entryBar.time} @ ₹${fmt(entryBar.close, 1)} → Live ₹${fmt(liveSpot, 1)}`;
+      if (exitBar) {
+        const xIdx = pool.findIndex((c) => c.date === exitBar.date && c.time === exitBar.time);
+        if (xIdx >= 0) {
+          const xx = xOf(xIdx), xy = yOf(exitBar.close);
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, pad.t + pH); ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = "#38bdf8";
+          ctx.beginPath(); ctx.arc(xx, xy, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(`Exit ${exitBar.time}`, Math.max(pad.l + 32, Math.min(W - pad.r - 32, xx)), pad.t - 1);
+        }
+      }
+      $("wiChartMeta").textContent = `${dateVal} • Entry ${entryBar.time} @ ₹${fmt(entryBar.close, 1)} → ${exitBar ? `Exit ${exitBar.time}` : "Live"} ₹${fmt(exitSpot, 1)}`;
     }
 
     ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
@@ -327,6 +361,8 @@
     document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
     recompute();
   });
+  $("wiExitTime").addEventListener("change", recompute);
+  $("wiExitLiveBtn").addEventListener("click", () => { $("wiExitTime").value = ""; recompute(); });
   $("wiIvShock").addEventListener("input", recompute);
   document.querySelectorAll(".wi-slot").forEach((btn) => {
     btn.addEventListener("click", () => {

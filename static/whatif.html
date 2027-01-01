@@ -124,6 +124,12 @@
         <label class="wi-lbl">Missed Entry Time (IST)
           <input type="time" id="wiTime" class="wi-inp" value="09:30" step="300" />
         </label>
+        <label class="wi-lbl">Exit Time (blank = Live Now)
+          <div style="display:flex;gap:4px;">
+            <input type="time" id="wiExitTime" class="wi-inp" step="300" title="Leave empty to use Live LTP / Now" />
+            <button type="button" class="wi-btn sm" id="wiExitLiveBtn" title="Clear exit time and use Live Now">Now</button>
+          </div>
+        </label>
         <label class="wi-lbl">IV Adj vs Live (±%)
           <input type="number" id="wiIvShock" class="wi-inp" value="0" step="0.5" min="-20" max="40" />
         </label>
@@ -186,7 +192,7 @@
               <th class="num">Lots</th>
               <th class="num">Entry @ Time (BS)</th>
               <th class="num">Actual Override</th>
-              <th class="num">Live LTP</th>
+              <th class="num" id="wiExitColHdr">Live LTP</th>
               <th class="num">Spot P&amp;L</th>
               <th class="num">Θ Decay</th>
               <th class="num">Net P&amp;L</th>
@@ -211,6 +217,6 @@
       </div>
     </section>
   </div>
-  <script src="whatif.js?v=1"></script>
+  <script src="whatif.js?v=2"></script>
 </body>
 </html>
