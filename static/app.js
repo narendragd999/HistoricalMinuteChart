@@ -2881,6 +2881,7 @@
       applyDateBounds();
       await loadDrawings(nextSym);
       await loadData(true);
+      plotOiForCurrentDate("", true);
     });
   }
 
@@ -3570,6 +3571,7 @@
       symModal.hidden = true;
       await loadDrawings(sym);
       await loadData(true);
+      plotOiForCurrentDate("", true);
       return;
     }
 
@@ -3616,6 +3618,7 @@
       symModal.hidden = true;
       await loadDrawings(sym);
       await loadData(true);
+      plotOiForCurrentDate("", true);
       showToast(`Loaded ${sym} (${meta?.tradingDays || ""} days)`);
     } catch (e) {
       symModalStatus.textContent = `Error fetching ${sym}: ${e.message}`;
@@ -3995,6 +3998,7 @@
       applyDateBounds();
       await loadDrawings(sym);
       await loadData(true);
+      plotOiForCurrentDate("", true);
     },
     getSymbols: () => allSymbolsList,
   };
