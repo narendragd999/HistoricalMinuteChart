@@ -1390,20 +1390,61 @@
         };
         ctx.save();
         ctx.textBaseline = "middle";
-        // Pass 1: Horizontal lines
-        for (const { lv, ly } of ordered) {
+        // Pass 1: Horizontal lines (PDH/PDL/PDC start from yesterday's exact H/L/C bar to current/selected date!)
+        const findTsIdx = (ts) => {
+          if (!ts || !Array.isArray(state.candles)) return -1;
+          for (let i = state.candles.length - 1; i >= 0; i--) {
+            if (state.candles[i].ts === ts) return i;
+          }
+          return -1;
+        };
+        const findDateEndIdx = (d) => {
+          if (!d || !Array.isArray(state.candles)) return -1;
+          for (let i = state.candles.length - 1; i >= 0; i--) {
+            if (state.candles[i].date <= d) return i;
+          }
+          return -1;
+        };
+        for (const item of ordered) {
+          const { lv, ly } = item;
+          let x1 = MARGIN.left;
+          let x2 = MARGIN.left + plotW;
+          let showOriginDot = false;
+          if (lv.group === "pd") {
+            const sIdx = findTsIdx(lv.startTs);
+            if (sIdx >= 0) {
+              const rawX = idxToX(sIdx, plotW);
+              if (rawX > MARGIN.left + plotW) { item.skipLine = true; continue; }
+              if (rawX >= MARGIN.left) { x1 = rawX; showOriginDot = true; }
+            }
+            if (lv.endDate) {
+              const eIdx = findDateEndIdx(lv.endDate);
+              if (eIdx >= 0 && eIdx < state.candles.length - 1) {
+                const rawE = idxToX(eIdx, plotW);
+                x2 = Math.min(MARGIN.left + plotW, Math.max(x1, rawE));
+              }
+            }
+          }
+          item.x1 = x1;
+          item.x2 = x2;
           ctx.setLineDash(lv.dash || [6, 4]);
           ctx.strokeStyle = lv.color;
           ctx.lineWidth = lv.width || 1.7;
           ctx.beginPath();
-          ctx.moveTo(MARGIN.left, ly);
-          ctx.lineTo(MARGIN.left + plotW, ly);
+          ctx.moveTo(x1, ly);
+          ctx.lineTo(x2, ly);
           ctx.stroke();
           ctx.setLineDash([]);
+          if (showOriginDot) {
+            ctx.fillStyle = lv.bg || lv.color;
+            ctx.beginPath();
+            ctx.arc(x1, ly, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
         // Pass 2: Smart stacked pills
-        const stacked = stackPills(ordered, isNarrow ? 16 : 19, MARGIN.top + 9, MARGIN.top + plotH - 9);
-        for (const { lv, ly, py } of stacked) {
+        const stacked = stackPills(ordered.filter((x) => !x.skipLine), isNarrow ? 16 : 19, MARGIN.top + 9, MARGIN.top + plotH - 9);
+        for (const { lv, ly, py, x1 } of stacked) {
           const pillAlpha = lv.alpha != null ? lv.alpha : 0.92;
           if (isNarrow) {
             // 1. Price pill cleanly on the RIGHT price axis gutter (0% candle overlap!)
@@ -1421,20 +1462,23 @@
             ctx.textAlign = "center";
             ctx.fillText(pTxt, axX + axW / 2, py + 0.5);
 
-            // 2. Tiny label pill pinned on the far LEFT edge
+            // 2. Tiny label pill pinned on the far LEFT edge (or at PD origin bar if visible!)
             const lbl = shortTag(lv.label);
             ctx.font = "bold 8.5px system-ui, -apple-system, sans-serif";
             const lw = ctx.measureText(lbl).width + 6;
             const lpy = Math.max(MARGIN.top + 7, py - 0.5);
-            ctx.globalAlpha = lv.group === "pd" ? 0.80 : 0.88;
+            const lx = (lv.group === "pd" && x1 != null && x1 > MARGIN.left + 2 && x1 + lw + 6 < MARGIN.left + plotW)
+              ? x1 + 4
+              : MARGIN.left + 2;
+            ctx.globalAlpha = lv.group === "pd" ? 0.82 : 0.88;
             ctx.fillStyle = lv.bg || lv.color;
             ctx.beginPath();
-            ctx.roundRect(MARGIN.left + 2, lpy - 6.5, lw, 13, 3);
+            ctx.roundRect(lx, lpy - 6.5, lw, 13, 3);
             ctx.fill();
             ctx.globalAlpha = 1;
             ctx.fillStyle = "#fff";
             ctx.textAlign = "left";
-            ctx.fillText(lbl, MARGIN.left + 5, lpy + 0.5);
+            ctx.fillText(lbl, lx + 3, lpy + 0.5);
           } else {
             ctx.font = lv.group === "pd"
               ? "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace"
@@ -3005,21 +3049,22 @@
     }
     if (!prevDate) return [];
     let hi = -Infinity, lo = Infinity, cl = null;
+    let hiTs = "", loTs = "", clTs = "";
     for (let i = candles.length - 1; i >= 0; i--) {
       const c = candles[i];
       if (c.date === prevDate) {
-        if (cl == null) cl = Number(c.close);
+        if (cl == null) { cl = Number(c.close); clTs = c.ts || ""; }
         const ch = Number(c.high), clo = Number(c.low);
-        if (ch > hi) hi = ch;
-        if (clo < lo) lo = clo;
+        if (ch >= hi) { hi = ch; hiTs = c.ts || ""; }
+        if (clo <= lo) { lo = clo; loTs = c.ts || ""; }
       } else if (c.date < prevDate) {
         break;
       }
     }
     const out = [];
-    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.82)", bg: "#0f766e", dash: [2, 3], width: 1.3, group: "pd", alpha: 0.86 });
-    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.82)", bg: "#e11d48", dash: [2, 3], width: 1.3, group: "pd", alpha: 0.86 });
-    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.72)", bg: "#475569", dash: [6, 3, 1.5, 3], width: 1.15, group: "pd", alpha: 0.80 });
+    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.88)", bg: "#0f766e", dash: [4, 3], width: 1.5, group: "pd", alpha: 0.9, startTs: hiTs, endDate: target });
+    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.88)", bg: "#e11d48", dash: [4, 3], width: 1.5, group: "pd", alpha: 0.9, startTs: loTs, endDate: target });
+    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.78)", bg: "#475569", dash: [6, 3, 1.5, 3], width: 1.3, group: "pd", alpha: 0.85, startTs: clTs, endDate: target });
     return out;
   }
 

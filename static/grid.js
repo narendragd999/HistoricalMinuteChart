@@ -839,30 +839,53 @@
       : [];
     if (oiOrdered.length) {
       ctx.save();
-      for (const { lv, ly } of oiOrdered) {
+      for (const item of oiOrdered) {
+        const { lv, ly } = item;
+        let x1 = MARGIN.left;
+        let x2 = MARGIN.left + plotW;
+        let showDot = false;
+        if (lv.group === "pd" && lv.startTs && p.tsIndex && p.tsIndex.has(lv.startTs)) {
+          const rawX = idxToX(p.tsIndex.get(lv.startTs));
+          if (rawX > MARGIN.left + plotW) { item.skipLine = true; continue; }
+          if (rawX >= MARGIN.left) { x1 = rawX; showDot = true; }
+        }
+        item.x1 = x1;
+        item.x2 = x2;
         ctx.setLineDash(lv.dash || [6, 4]);
         ctx.strokeStyle = lv.color;
         ctx.lineWidth = lv.width || 1.6;
         ctx.beginPath();
-        ctx.moveTo(MARGIN.left, ly);
-        ctx.lineTo(MARGIN.left + plotW, ly);
+        ctx.moveTo(x1, ly);
+        ctx.lineTo(x2, ly);
         ctx.stroke();
         ctx.setLineDash([]);
+        if (showDot) {
+          ctx.fillStyle = lv.bg || lv.color;
+          ctx.beginPath();
+          ctx.arc(x1, ly, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
-      for (const { lv, py } of oiStacked) {
+      for (const st of oiStacked) {
+        const { lv, py } = st;
+        const orig = oiOrdered.find((o) => o.lv === lv);
+        if (orig?.skipLine) continue;
         const lbl = shortTag(lv.label);
         ctx.font = "bold 8.5px system-ui, -apple-system, sans-serif";
         const lw = ctx.measureText(lbl).width + 6;
-        ctx.globalAlpha = lv.group === "pd" ? 0.80 : 0.88;
+        const lx = (lv.group === "pd" && orig?.x1 > MARGIN.left + 2 && orig.x1 + lw + 6 < MARGIN.left + plotW)
+          ? orig.x1 + 3
+          : MARGIN.left + 2;
+        ctx.globalAlpha = lv.group === "pd" ? 0.82 : 0.88;
         ctx.fillStyle = lv.bg || lv.color;
         ctx.beginPath();
-        ctx.roundRect(MARGIN.left + 2, py - 6.5, lw, 13, 3);
+        ctx.roundRect(lx, py - 6.5, lw, 13, 3);
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.fillStyle = "#fff";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText(lbl, MARGIN.left + 5, py + 0.5);
+        ctx.fillText(lbl, lx + 3, py + 0.5);
       }
       ctx.restore();
     }
@@ -1728,21 +1751,22 @@
     }
     if (!prevDate) return [];
     let hi = -Infinity, lo = Infinity, cl = null;
+    let hiTs = "", loTs = "", clTs = "";
     for (let i = candles.length - 1; i >= 0; i--) {
       const c = candles[i];
       if (c.date === prevDate) {
-        if (cl == null) cl = Number(c.close);
+        if (cl == null) { cl = Number(c.close); clTs = c.ts || ""; }
         const ch = Number(c.high), clo = Number(c.low);
-        if (ch > hi) hi = ch;
-        if (clo < lo) lo = clo;
+        if (ch >= hi) { hi = ch; hiTs = c.ts || ""; }
+        if (clo <= lo) { lo = clo; loTs = c.ts || ""; }
       } else if (c.date < prevDate) {
         break;
       }
     }
     const out = [];
-    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.82)", bg: "#0f766e", dash: [2, 3], width: 1.25, group: "pd", alpha: 0.86 });
-    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.82)", bg: "#e11d48", dash: [2, 3], width: 1.25, group: "pd", alpha: 0.86 });
-    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.72)", bg: "#475569", dash: [6, 3, 1.5, 3], width: 1.1, group: "pd", alpha: 0.80 });
+    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.88)", bg: "#0f766e", dash: [4, 3], width: 1.4, group: "pd", alpha: 0.9, startTs: hiTs, endDate: target });
+    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.88)", bg: "#e11d48", dash: [4, 3], width: 1.4, group: "pd", alpha: 0.9, startTs: loTs, endDate: target });
+    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.78)", bg: "#475569", dash: [6, 3, 1.5, 3], width: 1.25, group: "pd", alpha: 0.85, startTs: clTs, endDate: target });
     return out;
   }
 
