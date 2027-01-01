@@ -1498,14 +1498,19 @@ def save_settings(cfg: dict) -> None:
     SETTINGS_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
 
-def send_telegram_message(text: str, token: str = "", chat_id: str = "") -> tuple[bool, str]:
+def send_telegram_message(text: str, token: str = "", chat_id: str = "", silent: bool = False) -> tuple[bool, str]:
     st = load_settings()
     bot_token = (token or st.get("telegramBotToken") or "").strip()
     target_chat = (chat_id or st.get("telegramChatId") or "").strip()
     if not bot_token or not target_chat:
         return False, "Telegram Bot Token and Chat ID are required."
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    payload = json.dumps({"chat_id": target_chat, "text": text, "parse_mode": "HTML"}).encode("utf-8")
+    payload = json.dumps({
+        "chat_id": target_chat,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_notification": bool(silent),
+    }).encode("utf-8")
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
@@ -2715,14 +2720,19 @@ class NSEHandler(BaseHTTPRequestHandler):
                                 notice,
                                 token=str(body.get("botToken", "")).strip(),
                                 chat_id=str(body.get("chatId", "")).strip(),
+                                silent=True,
                             )
                         self._send_json({"ok": True, reason: True, "message": f"Suppressed ({reason})"})
                         return
 
+                # Only ring loudly on CRITICAL (SL HIT / TGT HIT) or manual test alerts.
+                # Warnings (SL NEAR) & routine OI/Strategy-Level alerts arrive silently!
+                silent = (priority != "critical") and (not is_manual)
                 ok, msg = send_telegram_message(
                     text,
                     token=str(body.get("botToken", "")).strip(),
                     chat_id=str(body.get("chatId", "")).strip(),
+                    silent=silent,
                 )
                 self._send_json({"ok": ok, "message": msg}, status=200 if ok else 400)
             except Exception as exc:
