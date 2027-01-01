@@ -1628,13 +1628,18 @@
     showToast(`Deleted "${st.name}"`);
   }
 
-  let scChartMode = "candles"; // "candles" | "line"
+  let scChartMode = "5m"; // "5m" | "1m" | "line"
   let scLastCount = 0;
 
-  function groupStrikeCandles(ticks) {
+  function groupStrikeCandles(ticks, bucketMin = 5) {
     const out = [];
     for (const t of ticks) {
-      const mKey = String(t.ts || "").slice(0, 5) || nowStr().slice(0, 5);
+      const hhmm = String(t.ts || "").slice(0, 5) || nowStr().slice(0, 5);
+      const parts = hhmm.split(":");
+      const hh = parts[0] || "00";
+      const mm = Number(parts[1] || 0);
+      const bMm = bucketMin > 1 ? Math.floor(mm / bucketMin) * bucketMin : mm;
+      const mKey = `${hh}:${String(bMm).padStart(2, "0")}`;
       const px = Number(t.ltp || 0);
       if (px <= 0) continue;
       const last = out[out.length - 1];
@@ -1679,7 +1684,8 @@
     recordStrikeTick(m.symbol, m.expiry, m.strike, m.type, ltp);
     const ticks = strikeTicks.get(strikeKey(m.symbol, m.expiry, m.strike, m.type)) || [{ ts: nowStr(), ltp }];
     const pts = ticks.length === 1 ? [{ ts: "Entry", ltp: m.avg || ltp }, ticks[0]] : ticks;
-    const candles = groupStrikeCandles(pts);
+    const isCandles = scChartMode === "5m" || scChartMode === "1m";
+    const candles = groupStrikeCandles(pts, scChartMode === "5m" ? 5 : 1);
 
     const inst = m.type === "FUT" ? `${fmtShortExp(m.expiry)} ${m.symbol} FUT` : `${fmtShortExp(m.expiry)} ${m.strike} ${m.type}`;
     const pnl = m.openQty !== 0 ? (ltp - m.avg) * m.openQty : 0;
@@ -1690,8 +1696,9 @@
       (m.openQty !== 0 ? ` • P&L: <strong class="${pnl >= 0 ? "up" : "down"}">${fmtSigned(pnl, 0)}</strong>` : "") +
       (m.sl > 0 ? ` • <span style="color:#f87171;">SL: ₹${fmtNum(m.sl, 2)}</span>` : "");
 
-    const cBtn = $("scCandlesBtn"), lBtn = $("scLineBtn");
-    if (cBtn) cBtn.style.borderColor = scChartMode === "candles" ? "#3b82f6" : "";
+    const b5 = $("sc5mBtn"), b1 = $("sc1mBtn"), lBtn = $("scLineBtn");
+    if (b5) b5.style.borderColor = scChartMode === "5m" ? "#3b82f6" : "";
+    if (b1) b1.style.borderColor = scChartMode === "1m" ? "#3b82f6" : "";
     if (lBtn) lBtn.style.borderColor = scChartMode === "line" ? "#3b82f6" : "";
 
     const canvas = $("strikeChartCanvas");
@@ -1714,7 +1721,7 @@
       if (m.sl < yMin) yMin = m.sl;
       if (m.sl > yMax) yMax = m.sl;
     }
-    if (scChartMode === "candles") {
+    if (isCandles) {
       for (const c of candles) { if (c.l < yMin) yMin = c.l; if (c.h > yMax) yMax = c.h; }
     } else {
       for (const p of pts) { if (p.ltp < yMin) yMin = p.ltp; if (p.ltp > yMax) yMax = p.ltp; }
@@ -1766,7 +1773,7 @@
       ctx.restore();
     }
 
-    if (scChartMode === "candles" && candles.length > 0) {
+    if (isCandles && candles.length > 0) {
       scLastCount = candles.length;
       const n = candles.length;
       const slotW = pW / Math.max(1, n);
@@ -3327,7 +3334,8 @@
         switchTab("chart");
       }
     });
-    $("scCandlesBtn")?.addEventListener("click", () => { scChartMode = "candles"; scHoverIdx = -1; renderStrikeChart(); });
+    $("sc5mBtn")?.addEventListener("click", () => { scChartMode = "5m"; scHoverIdx = -1; renderStrikeChart(); });
+    $("sc1mBtn")?.addEventListener("click", () => { scChartMode = "1m"; scHoverIdx = -1; renderStrikeChart(); });
     $("scLineBtn")?.addEventListener("click", () => { scChartMode = "line"; scHoverIdx = -1; renderStrikeChart(); });
     const sc = $("strikeChartCanvas");
     if (sc) {
