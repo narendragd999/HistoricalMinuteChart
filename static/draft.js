@@ -907,10 +907,13 @@
         l.entryTime ? `In: ${l.entryTime}` : "",
         l.exitTime ? `Out: ${l.exitTime}` : "",
       ].filter(Boolean).join(" • ");
+      const pslPill = (!isClosed && l.premSl && l.premSl.enabled && l.premSl.triggerLtp > 0)
+        ? `<span class="dp-leg-sl-pill" data-psl-leg="${l.id}" title="Armed Premium SL (${l.premSl.confirmTicks || 2} confirm ticks${l.premSl.linkedExitAll ? ', linked spread exit' : ''}) — click to edit">SL ₹${fmtNum(l.premSl.triggerLtp, 2)}</span>`
+        : "";
       return `<tr class="${isClosed ? "closed-row" : ""}">
         <td><input type="checkbox" class="leg-chk" data-id="${l.id}" checked /></td>
         <td>
-          <div><span class="dp-bs ${sideCls}">${sideCls.toUpperCase()}</span><strong class="dp-strike-link" data-leg-id="${l.id}" title="Click to view live strike chart">${inst}</strong> <span style="color:var(--muted);font-size:11px;">${l.symbol}</span></div>
+          <div><span class="dp-bs ${sideCls}">${sideCls.toUpperCase()}</span><strong class="dp-strike-link" data-leg-id="${l.id}" title="Click to view live strike chart">${inst}</strong> <span style="color:var(--muted);font-size:11px;">${l.symbol}</span>${pslPill}</div>
           ${timeMeta ? `<div class="dp-leg-times">${escapeHtml(timeMeta)}</div>` : ""}
         </td>
         <td class="num">${l.openQty} <span style="color:var(--muted);font-size:11px;">(${Number.isInteger(lots) ? lots : lots.toFixed(1)}L)</span></td>
@@ -941,6 +944,9 @@
         const leg = getActiveStrat()?.legs.find((x) => x.id === el.dataset.legId);
         if (leg) openStrikeChartModal(leg);
       });
+    });
+    body.querySelectorAll(".dp-leg-sl-pill").forEach((el) => {
+      el.addEventListener("click", () => openPremSlModal("active"));
     });
   }
 
@@ -1063,7 +1069,14 @@
       slBtn.textContent = on ? `🛡 ${r.sl > 0 ? `-₹${r.sl}` : ""}${r.sl > 0 && r.tgt > 0 ? "/" : ""}${r.tgt > 0 ? `+₹${r.tgt}` : ""}` : "🛡 SL/TGT";
       slBtn.style.borderColor = on ? "#f59e0b" : "";
     }
+    const pslBtn = $("premSlBtn");
+    if (pslBtn) {
+      const armedCount = (strat.legs || []).filter((l) => l.openQty !== 0 && l.premSl && l.premSl.enabled && l.premSl.triggerLtp > 0).length;
+      pslBtn.textContent = armedCount > 0 ? `🎯 SL (${armedCount})` : "🎯 Prem SL";
+      pslBtn.style.borderColor = armedCount > 0 ? "#f59e0b" : "";
+    }
     checkStrategyAutoSlTgt(strat, sm.total);
+    checkLegPremiumSL(strat);
     updateExtraBadges();
     renderSidebar();
     renderMetricsBar(strat, sm);
@@ -2272,6 +2285,300 @@
     setTimeout(() => { autoExitLock = false; }, 2000);
   }
 
+  // ---------- Option Premium (LTP) SL Calculator & Per-Leg Guard ----------
+  let premSlMode = "active";
+  let premSlLastRows = [];
+  const premSlTickMap = new Map();
+
+  function roundTick(v) {
+    return Math.max(0.05, Math.round(Number(v || 0) * 20) / 20);
+  }
+
+  function getPremSlSourceLegs(mode) {
+    if (mode === "builder") {
+      const mult = Number($("sbMultSel")?.value || 1);
+      return sbLegs.filter((l) => l.checked).map((l) => {
+        const lotSize = l.lotSize || LOT_SIZES[l.symbol] || 50;
+        const qty = Math.round(l.lots * mult * lotSize);
+        const signedQty = (l.side === "BUY" ? 1 : -1) * qty;
+        const q = getLegQuote({ symbol: l.symbol, expiry: l.expiry, strike: l.strike, type: l.type, iv: l.iv, avg: l.price });
+        return {
+          id: l.id, isBuilder: true, symbol: l.symbol, expiry: l.expiry, strike: Number(l.strike), type: l.type,
+          side: l.side, openQty: signedQty, absQty: Math.abs(signedQty), avg: Number(l.price || q.ltp || 0),
+          ltp: Number(q.ltp || l.price || 0), iv: Number(q.iv || l.iv || 14), spot: Number(q.spot || 0),
+          premSl: null,
+        };
+      });
+    }
+    const strat = getActiveStrat();
+    return (strat?.legs || []).filter((l) => l.openQty !== 0).map((l) => {
+      const q = getLegQuote(l);
+      return {
+        id: l.id, isBuilder: false, symbol: l.symbol, expiry: l.expiry, strike: Number(l.strike), type: l.type,
+        side: l.openQty < 0 ? "SELL" : "BUY", openQty: l.openQty, absQty: Math.abs(l.openQty), avg: Number(l.avg || q.ltp || 0),
+        ltp: Number(q.ltp || l.avg || 0), iv: Number(q.iv || l.iv || 14), spot: Number(q.spot || 0),
+        premSl: l.premSl || null,
+      };
+    });
+  }
+
+  function classifyStrategyShape(legs) {
+    if (!legs.length) return "Empty";
+    const shorts = legs.filter((l) => l.side === "SELL");
+    const longs = legs.filter((l) => l.side === "BUY");
+    if (legs.length === 1) return shorts.length ? "Single Option Sell" : "Single Option Buy";
+    if (shorts.length && longs.length) {
+      const netCred = legs.reduce((s, l) => s + (l.side === "SELL" ? l.avg : -l.avg) * l.absQty, 0);
+      return netCred >= 0 ? "Credit Spread / Defined-Risk Short" : "Debit Spread";
+    }
+    return shorts.length ? "Multi-Leg Short" : "Multi-Leg Long";
+  }
+
+  function computePremSlRows(legs) {
+    const basis = $("pslMode")?.value || "spot";
+    const invSpotInput = Number($("pslSpotInput")?.value || 0);
+    const pctVal = Math.max(1, Number($("pslPctInput")?.value || 35));
+    const riskBudget = Math.max(100, Number($("pslRiskInput")?.value || 2000));
+    const ivShock = Number($("pslIvShock")?.value || 0);
+    const hoursPassed = Math.max(0, Number($("pslHours")?.value || 0));
+    const bufPct = Math.max(0.5, Number($("pslBufPct")?.value || 3));
+
+    const totalAbsQty = legs.reduce((s, l) => s + l.absQty, 0) || 1;
+
+    return legs.map((l) => {
+      const S = l.spot > 0 ? l.spot : l.strike;
+      const sigma = Math.max(0.03, (l.iv > 0 ? l.iv : 14) / 100);
+      const T = yearsToExpiry(l.expiry, 0);
+      const Tnew = Math.max(1 / (365 * 24 * 60), T - hoursPassed / (365 * 24));
+      const g = bsGreeks(S, l.strike, T, sigma, l.type);
+      const sigmaNew = Math.max(0.03, sigma + ivShock / 100);
+
+      let estSl = l.ltp;
+      if (basis === "spot" && invSpotInput > 0) {
+        const curTheo = bsPrice(S, l.strike, T, sigma, l.type);
+        const invTheo = bsPrice(invSpotInput, l.strike, Tnew, sigmaNew, l.type);
+        estSl = Math.max(0.05, l.ltp + (invTheo - curTheo));
+      } else if (basis === "pct") {
+        estSl = l.side === "SELL"
+          ? l.avg * (1 + pctVal / 100)
+          : Math.max(0.05, l.avg * Math.max(0.02, 1 - pctVal / 100));
+      } else if (basis === "risk") {
+        const legBudget = riskBudget * (l.absQty / totalAbsQty);
+        const deltaP = legBudget / Math.max(1, l.absQty);
+        estSl = l.side === "SELL" ? l.avg + deltaP : Math.max(0.05, l.avg - deltaP);
+      } else {
+        estSl = l.side === "SELL" ? l.avg * 1.35 : Math.max(0.05, l.avg * 0.65);
+      }
+
+      const trig = roundTick(estSl);
+      const rawBuf = Math.max(trig < 100 ? 3.0 : 1.0, trig * (bufPct / 100));
+      const exitSide = l.side === "SELL" ? "BUY" : "SELL";
+      const limit = exitSide === "BUY" ? roundTick(trig + rawBuf) : roundTick(Math.max(0.05, trig - rawBuf));
+      const estLoss = (trig - l.avg) * l.absQty * (l.side === "BUY" ? 1 : -1);
+      const armedTrig = l.premSl && l.premSl.triggerLtp > 0 ? roundTick(l.premSl.triggerLtp) : trig;
+
+      return { ...l, g, exitSide, triggerLtp: trig, limitPrice: limit, estLoss, armedTrig, bufAbs: rawBuf };
+    });
+  }
+
+  function renderPremSlModal() {
+    const legs = getPremSlSourceLegs(premSlMode);
+    const body = $("pslTableBody");
+    const banner = $("pslBanner");
+    const basis = $("pslMode")?.value || "spot";
+    $("pslSpotWrap").hidden = basis !== "spot";
+    $("pslPctWrap").hidden = basis !== "pct";
+    $("pslRiskWrap").hidden = basis !== "risk";
+
+    if (!legs.length) {
+      $("pslSubTitle").textContent = premSlMode === "builder" ? "No checked legs in Strategy Builder" : "No open positions in active strategy";
+      banner.className = "psl-banner ok";
+      banner.innerHTML = "Add at least one leg to calculate premium stop-loss levels and Zerodha/Sensibull SL Limit orders.";
+      body.innerHTML = `<tr><td colspan="7" class="empty-cell">No legs to calculate.</td></tr>`;
+      premSlLastRows = [];
+      return;
+    }
+
+    const sym = legs[0].symbol;
+    const spotNow = legs[0].spot || 0;
+    const shape = classifyStrategyShape(legs);
+    $("pslSubTitle").textContent = `${premSlMode === "builder" ? "Builder Preview" : "Active Strategy"} • ${sym} Spot ₹${fmtNum(spotNow, 1)} • ${shape} (${legs.length} leg${legs.length > 1 ? "s" : ""})`;
+
+    const rows = computePremSlRows(legs);
+    premSlLastRows = rows;
+    const netLoss = rows.reduce((s, r) => s + r.estLoss, 0);
+    const shorts = rows.filter((r) => r.side === "SELL");
+    const longs = rows.filter((r) => r.side === "BUY");
+
+    if (shorts.length && longs.length) {
+      const netCred = rows.reduce((s, r) => s + (r.side === "SELL" ? r.avg : -r.avg) * r.absQty, 0);
+      banner.className = "psl-banner";
+      banner.innerHTML = `<strong>⚠ Spread Margin Safeguard:</strong> Net ${netCred >= 0 ? "Credit" : "Debit"} <strong>₹${fmtNum(Math.abs(netCred), 0)}</strong> • Combined Est. P&amp;L at SL: <strong class="${netLoss < 0 ? "down" : "up"}">${fmtSigned(netLoss, 0)}</strong>. Always exit <strong>SHORT leg(s) FIRST, then LONG hedge(s)</strong> so SPAN margin never spikes.`;
+    } else {
+      banner.className = "psl-banner ok";
+      banner.innerHTML = `<strong>${shape}:</strong> Total Est. P&amp;L at SL: <strong class="${netLoss < 0 ? "down" : "up"}">${fmtSigned(netLoss, 0)}</strong> • Spot Invalidation delta moves both Δ and Γ with IV shock applied.`;
+    }
+
+    body.innerHTML = rows.map((r) => {
+      const inst = r.type === "FUT" ? `${fmtShortExp(r.expiry)} FUT` : `${fmtShortExp(r.expiry)} ${r.strike} ${r.type}`;
+      const sideCls = r.side === "SELL" ? "s" : "b";
+      const ordCls = r.exitSide === "SELL" ? "sell" : "";
+      const lossCls = r.estLoss < -0.5 ? "down" : r.estLoss > 0.5 ? "up" : "";
+      return `<tr>
+        <td><span class="dp-bs ${sideCls}">${r.side === "SELL" ? "S" : "B"}</span><strong>${inst}</strong><div style="font-size:10px;color:var(--muted);">${r.absQty} qty</div></td>
+        <td class="num">₹${fmtNum(r.avg, 2)}<div style="font-size:10px;color:var(--muted);">LTP ₹${fmtNum(r.ltp, 2)}</div></td>
+        <td class="num" style="font-family:ui-monospace,monospace;font-size:10.5px;">${r.g.delta.toFixed(2)} / ${r.g.gamma.toFixed(4)} / ${r.g.vega.toFixed(1)}</td>
+        <td class="num"><strong>₹${fmtNum(r.triggerLtp, 2)}</strong></td>
+        <td><span class="psl-order-pill ${ordCls}">${r.exitSide} SL • Trig ₹${fmtNum(r.triggerLtp, 2)} • Lim ₹${fmtNum(r.limitPrice, 2)}</span></td>
+        <td class="num ${lossCls}"><strong>${fmtSigned(r.estLoss, 0)}</strong></td>
+        <td class="num"><input type="number" class="dp-input psl-trig-input" data-id="${r.id}" step="0.05" min="0.05" value="${r.armedTrig.toFixed(2)}" /></td>
+      </tr>`;
+    }).join("");
+  }
+
+  function openPremSlModal(mode = "active") {
+    premSlMode = mode;
+    const legs = getPremSlSourceLegs(mode);
+    const spotNow = legs[0]?.spot || 0;
+    const spotInp = $("pslSpotInput");
+    if (spotInp && spotNow > 0 && !spotInp.dataset.userTouched) {
+      const hasShortCE = legs.some((l) => l.side === "SELL" && l.type === "CE");
+      const hasShortPE = legs.some((l) => l.side === "SELL" && l.type === "PE");
+      const step = STRIKE_STEPS[legs[0]?.symbol] || 50;
+      const move = step * 3;
+      const suggested = hasShortCE && !hasShortPE ? spotNow + move : (hasShortPE && !hasShortCE ? spotNow - move : spotNow + move);
+      spotInp.value = Math.round(suggested);
+    }
+    const armBtn = $("pslArmBtn");
+    const disarmBtn = $("pslDisarmBtn");
+    if (armBtn) armBtn.style.display = mode === "active" ? "" : "none";
+    if (disarmBtn) disarmBtn.style.display = mode === "active" ? "" : "none";
+    renderPremSlModal();
+    $("premSlModal").hidden = false;
+  }
+
+  function checkLegPremiumSL(strat) {
+    if (autoExitLock || !strat) return;
+    const open = (strat.legs || []).filter((l) => l.openQty !== 0);
+    if (!open.length) return;
+
+    let triggeredLeg = null;
+    let triggerLtpNow = 0;
+    for (const l of open) {
+      const rule = l.premSl;
+      if (!rule || !rule.enabled || !(rule.triggerLtp > 0)) {
+        premSlTickMap.delete(l.id);
+        continue;
+      }
+      const ltp = Number(getLegQuote(l).ltp || 0);
+      if (ltp <= 0) continue;
+      const isShort = l.openQty < 0;
+      const breached = isShort ? ltp >= rule.triggerLtp : ltp <= rule.triggerLtp;
+      if (breached) {
+        const hits = (premSlTickMap.get(l.id) || 0) + 1;
+        premSlTickMap.set(l.id, hits);
+        if (hits >= Math.max(1, Number(rule.confirmTicks || 2))) {
+          triggeredLeg = l;
+          triggerLtpNow = ltp;
+          break;
+        }
+      } else {
+        premSlTickMap.set(l.id, 0);
+      }
+    }
+    if (!triggeredLeg) return;
+
+    autoExitLock = true;
+    const rule = triggeredLeg.premSl;
+    const linkAll = Boolean(rule.linkedExitAll) && open.length > 1;
+    // Always close SHORT legs first, then LONG hedges (prevents margin spikes)
+    const toExit = linkAll
+      ? [...open].sort((a, b) => (a.openQty < 0 ? -1 : 1) - (b.openQty < 0 ? -1 : 1))
+      : [triggeredLeg];
+
+    toExit.forEach((l) => {
+      if (l.premSl) l.premSl.enabled = false;
+      premSlTickMap.delete(l.id);
+      exitLeg(l.id);
+    });
+    saveState();
+
+    const inst = `${fmtShortExp(triggeredLeg.expiry)} ${triggeredLeg.strike} ${triggeredLeg.type}`;
+    const msg = `Premium SL HIT: ${inst} (LTP ₹${fmtNum(triggerLtpNow, 2)} vs Trig ₹${fmtNum(rule.triggerLtp, 2)}) • Closed ${toExit.length} leg(s)${linkAll ? " (Short→Long)" : ""}`;
+    showToast(`🎯 ${msg}`);
+    fetch("/api/telegram/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        force: true,
+        text: `🎯 <b>${msg}</b>\nStrategy: <b>${strat.name}</b>\nCheck Zerodha/Sensibull SL Limit execution • ${nowStr()} IST`,
+      }),
+    }).catch(() => {});
+    setTimeout(() => { autoExitLock = false; }, 2000);
+  }
+
+  function bindPremSlEvents() {
+    $("premSlBtn")?.addEventListener("click", () => openPremSlModal("active"));
+    $("sbPremSlBtn")?.addEventListener("click", () => openPremSlModal("builder"));
+    $("closePremSlModal")?.addEventListener("click", () => { $("premSlModal").hidden = true; });
+    $("pslSpotInput")?.addEventListener("input", (e) => { e.target.dataset.userTouched = "1"; renderPremSlModal(); });
+    ["pslMode", "pslPctInput", "pslRiskInput", "pslIvShock", "pslHours", "pslBufPct", "pslConfirmTicks", "pslLinkedExit"].forEach((id) => {
+      $(id)?.addEventListener("input", renderPremSlModal);
+      $(id)?.addEventListener("change", renderPremSlModal);
+    });
+    $("pslExpiryMode")?.addEventListener("change", (e) => {
+      if (e.target.checked) {
+        $("pslBufPct").value = "6";
+        $("pslConfirmTicks").value = "3";
+      } else {
+        $("pslBufPct").value = "3";
+        $("pslConfirmTicks").value = "2";
+      }
+      renderPremSlModal();
+    });
+    $("pslArmBtn")?.addEventListener("click", () => {
+      const strat = getActiveStrat();
+      if (!strat) return;
+      const confirmTicks = Math.max(1, Number($("pslConfirmTicks")?.value || 2));
+      const linkedExitAll = Boolean($("pslLinkedExit")?.checked);
+      const expiryMode = Boolean($("pslExpiryMode")?.checked);
+      let count = 0;
+      document.querySelectorAll("#pslTableBody .psl-trig-input").forEach((inp) => {
+        const leg = strat.legs.find((l) => l.id === inp.dataset.id && l.openQty !== 0);
+        const trig = roundTick(Number(inp.value || 0));
+        if (leg && trig > 0) {
+          leg.premSl = { enabled: true, triggerLtp: trig, confirmTicks, linkedExitAll, expiryMode };
+          premSlTickMap.delete(leg.id);
+          count++;
+        }
+      });
+      saveState();
+      renderAll();
+      $("premSlModal").hidden = true;
+      showToast(`🎯 Armed Premium SL on ${count} leg(s) (${confirmTicks} confirm ticks${linkedExitAll && count > 1 ? ", Short→Long linked" : ""})`);
+    });
+    $("pslDisarmBtn")?.addEventListener("click", () => {
+      const strat = getActiveStrat();
+      if (!strat) return;
+      (strat.legs || []).forEach((l) => { if (l.premSl) l.premSl.enabled = false; premSlTickMap.delete(l.id); });
+      saveState();
+      renderAll();
+      $("premSlModal").hidden = true;
+      showToast("Disarmed all per-leg Premium SLs");
+    });
+    $("pslCopyBtn")?.addEventListener("click", () => {
+      if (!premSlLastRows.length) return;
+      const lines = premSlLastRows.map((r) =>
+        `${r.side} ${r.symbol} ${fmtShortExp(r.expiry)} ${r.strike} ${r.type} (${r.absQty} qty) | Entry ₹${fmtNum(r.avg, 2)} | Broker Order: ${r.exitSide} SL Trigger ₹${fmtNum(r.triggerLtp, 2)} Limit ₹${fmtNum(r.limitPrice, 2)} | Est P&L ${fmtSigned(r.estLoss, 0)}`
+      );
+      if (premSlLastRows.length > 1) lines.push("Exit Order: Close SHORT leg(s) FIRST, then LONG hedge(s) to avoid margin spike.");
+      navigator.clipboard?.writeText(lines.join("\n")).then(
+        () => showToast("📋 Zerodha/Sensibull SL order plan copied!"),
+        () => showToast("Could not access clipboard")
+      );
+    });
+  }
+
   async function fetchSignal925AndVix() {
     const now = Date.now();
     if (now - lastSigFetchTs < 12000) return;
@@ -2815,6 +3122,7 @@
   // Bind UI FIRST so clicks work instantaneously, then hydrate state & live chains
   ensureStrategy();
   bindEvents();
+  bindPremSlEvents();
   renderAll();
   (async () => {
     await loadState();
