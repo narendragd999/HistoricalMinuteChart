@@ -844,10 +844,22 @@
         let x1 = MARGIN.left;
         let x2 = MARGIN.left + plotW;
         let showDot = false;
-        if (lv.group === "pd" && lv.startTs && p.tsIndex && p.tsIndex.has(lv.startTs)) {
-          const rawX = idxToX(p.tsIndex.get(lv.startTs));
-          if (rawX > MARGIN.left + plotW) { item.skipLine = true; continue; }
-          if (rawX >= MARGIN.left) { x1 = rawX; showDot = true; }
+        if (lv.group === "pd") {
+          if (lv.startTs && p.tsIndex && p.tsIndex.has(lv.startTs)) {
+            const rawX = idxToX(p.tsIndex.get(lv.startTs));
+            if (rawX > MARGIN.left + plotW) { item.skipLine = true; continue; }
+            if (rawX >= MARGIN.left) { x1 = rawX; showDot = true; }
+          }
+          if (lv.endDate) {
+            let eIdx = -1;
+            for (let k = p.candles.length - 1; k >= 0; k--) {
+              if (p.candles[k].date <= lv.endDate) { eIdx = k; break; }
+            }
+            if (eIdx >= 0) {
+              const rawE = idxToX(eIdx);
+              x2 = Math.min(MARGIN.left + plotW, Math.max(x1, rawE));
+            }
+          }
         }
         item.x1 = x1;
         item.x2 = x2;
@@ -1764,9 +1776,9 @@
       }
     }
     const out = [];
-    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(20,184,166,0.9)", bg: "#0f766e", dash: [6, 4], width: 1.4, group: "pd", alpha: 0.9, startTs: hiTs, endDate: target });
-    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(251,113,133,0.9)", bg: "#e11d48", dash: [6, 4], width: 1.4, group: "pd", alpha: 0.9, startTs: loTs, endDate: target });
-    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(203,213,225,0.8)", bg: "#475569", dash: [8, 4, 2, 4], width: 1.25, group: "pd", alpha: 0.85, startTs: clTs, endDate: target });
+    if (isFinite(hi)) out.push({ label: "PDH", price: +hi.toFixed(1), color: "rgba(34,211,238,0.95)", bg: "#0891b2", dash: [7, 4], width: 1.4, group: "pd", alpha: 0.92, startTs: hiTs, endDate: target });
+    if (isFinite(lo)) out.push({ label: "PDL", price: +lo.toFixed(1), color: "rgba(129,140,248,0.95)", bg: "#4f46e5", dash: [7, 4], width: 1.4, group: "pd", alpha: 0.92, startTs: loTs, endDate: target });
+    if (cl != null && isFinite(cl)) out.push({ label: "PDC", price: +cl.toFixed(1), color: "rgba(255,255,255,0.88)", bg: "#475569", dash: [9, 4, 2, 4], width: 1.25, group: "pd", alpha: 0.90, startTs: clTs, endDate: target });
     return out;
   }
 
