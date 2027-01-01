@@ -2303,7 +2303,7 @@
         const res = await fetch("/api/telegram/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: "✅ Test alert from HistoricalNSEData Multi-Chart Grid" }),
+          body: JSON.stringify({ text: "✅ Test alert from MarketDesk Multi-Chart Grid" }),
         });
         const d = await res.json();
         gridTgStatusMsg.style.color = d.ok ? "#4ade80" : "#f87171";

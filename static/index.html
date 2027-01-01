@@ -10,7 +10,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-  <title>HistoricalNSEData • TradingView-Style Market Terminal</title>
+  <title>MarketDesk • TradingView-Style Market Terminal</title>
   <script>try{if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){});}catch{}</script>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
   <link rel="stylesheet" href="styles.css?v=20" />
@@ -21,7 +21,7 @@
     <header class="top-header top-header-clean">
       <div class="header-left">
         <span class="symbol-title" id="symbolTitle">BSE SENSEX</span>
-        <span class="pill-badge" id="headerPill">HistoricalNSEData • Loading…</span>
+        <span class="pill-badge" id="headerPill">MarketDesk • Loading…</span>
       </div>
       <div class="header-center">
         <button class="action-search-bar" id="searchSymBtn" title="Search or load any of 3,182 NSE stocks, ETFs &amp; indices (Ctrl+K)">
@@ -53,7 +53,7 @@
             <button class="hdr-dd-item" id="fullscreenBtn" title="Toggle Fullscreen">⛶ Fullscreen</button>
             <button class="hdr-dd-item" id="themeToggleBtn" title="Toggle Light / Dark Theme">☀ Light Theme</button>
             <button class="hdr-dd-item" id="settingsBtn" title="Settings &amp; Telegram Alert Config">⚙ Settings &amp; Telegram</button>
-            <button class="hdr-dd-item danger-item" id="lockAppBtn" title="Lock app (require PIN)">🔒 Lock App</button>
+            <button class="hdr-dd-item danger-item" id="lockAppBtn" title="Logout / Lock app (require PIN)">🔒 Lock / Logout</button>
           </div>
         </div>
       </div>

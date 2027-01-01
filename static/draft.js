@@ -1265,6 +1265,19 @@
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
       else document.exitFullscreen?.().catch(() => {});
     });
+    $("dpLogoutBtn")?.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/logout", { method: "POST" });
+        const d = await res.json().catch(() => ({}));
+        if (d.pinConfigured === false) {
+          showToast("No APP_PIN configured yet.");
+          return;
+        }
+        window.location.href = "/login";
+      } catch {
+        window.location.href = "/login";
+      }
+    });
 
     $("mobSidebarBtn").addEventListener("click", () => $("dpSidebar").classList.add("open"));
     $("closeSidebarBtn").addEventListener("click", () => $("dpSidebar").classList.remove("open"));

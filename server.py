@@ -2942,7 +2942,7 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="HistoricalNSEData Chart Server")
+    parser = argparse.ArgumentParser(description="MarketDesk Chart Server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8060)
     args = parser.parse_args()
@@ -2968,7 +2968,7 @@ def main() -> None:
     _start_screener()
     threading.Thread(target=_auto_sync_loop, daemon=True).start()
     threading.Thread(target=_oi_recorder_loop, daemon=True).start()
-    print(f"HistoricalNSEData running at http://{args.host}:{port}")
+    print(f"MarketDesk running at http://{args.host}:{port}")
     if _SCREENER_PORT:
         print(f"Nifty50 S/R Screener running at http://{args.host}:{port}/screener")
     print(f"Loaded symbols: {', '.join(symbols.keys())}")

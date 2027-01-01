@@ -718,7 +718,7 @@
             force: true,
             botToken: tgTokenInput.value.trim(),
             chatId: tgChatIdInput.value.trim(),
-            text: "✅ <b>HistoricalNSEData</b> test alert connected successfully!",
+            text: "✅ <b>MarketDesk</b> test alert connected successfully!",
           }),
         });
         const d = await res.json();
