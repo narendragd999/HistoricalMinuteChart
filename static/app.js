@@ -3142,7 +3142,10 @@
 
       // For a past End Date: compute exact 09:25 Close straight from loaded candles (don't overlay today's live OI walls!)
       if (isPastDate) {
-        const dayBars = (state.candles || []).filter((c) => c.date === selDate);
+        let dayBars = pdSrc.filter((c) => c.date === selDate);
+        if (!dayBars.length && Array.isArray(state.candles)) {
+          dayBars = state.candles.filter((c) => c.date === selDate);
+        }
         const bar925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
         if (bar925) p925 = Number(bar925.close || 0);
         if (p925 > 0) {
