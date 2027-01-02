@@ -75,11 +75,22 @@ def bootstrap_data() -> None:
     (BASE_DIR / "screener" / "data" / "cache_intraday").mkdir(parents=True, exist_ok=True)
 
     if not (DATA_DIR / "registry.json").exists():
-        print("[HF Boot] Running fetch_lite.py (SENSEX, NIFTY, BANKNIFTY, MIDCPNIFTY)...", flush=True)
-        try:
-            subprocess.run([sys.executable, "-u", str(BASE_DIR / "fetch_lite.py")], cwd=str(BASE_DIR), check=False)
-        except Exception as exc:
-            print(f"[HF Boot] WARN fetch_lite.py: {exc}", flush=True)
+        lite_script = BASE_DIR / "fetch_lite.py"
+        if lite_script.exists():
+            print("[HF Boot] Running fetch_lite.py (SENSEX, NIFTY, BANKNIFTY, MIDCPNIFTY)...", flush=True)
+            try:
+                subprocess.run([sys.executable, "-u", str(lite_script)], cwd=str(BASE_DIR), check=False)
+            except Exception as exc:
+                print(f"[HF Boot] WARN fetch_lite.py: {exc}", flush=True)
+        else:
+            print("[HF Boot] fetch_lite.py not found; running fetch_hf.py / fetch_sensex.py / fetch_yf.py...", flush=True)
+            for script in ("fetch_hf.py", "fetch_sensex.py", "fetch_yf.py"):
+                sp = BASE_DIR / script
+                if sp.exists():
+                    try:
+                        subprocess.run([sys.executable, "-u", str(sp)], cwd=str(BASE_DIR), check=False)
+                    except Exception as exc:
+                        print(f"[HF Boot] WARN {script}: {exc}", flush=True)
 
     if os.environ.get("HF_FULL_SYNC", "").strip() == "1":
         threading.Thread(target=_background_full_sync, daemon=True).start()
