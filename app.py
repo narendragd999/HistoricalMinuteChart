@@ -92,7 +92,9 @@ def bootstrap_data() -> None:
                     except Exception as exc:
                         print(f"[HF Boot] WARN {script}: {exc}", flush=True)
 
-    if os.environ.get("HF_FULL_SYNC", "").strip() == "1":
+    # HF ZeroGPU has 16 GB RAM / ~50 GB disk: backfill full 2018-2026 history for all 5 indices
+    # in the background by default (set Space Secret HF_FULL_SYNC=0 to disable).
+    if os.environ.get("HF_FULL_SYNC", "1").strip() != "0":
         threading.Thread(target=_background_full_sync, daemon=True).start()
 
     settings_path = DATA_DIR / "settings.json"
