@@ -22,68 +22,69 @@
       margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
       background:var(--bg); color:var(--text); min-height:100vh;
     }
-    .wi-wrap { width:100%; max-width:none; margin:0 auto; padding:8px 12px 24px; }
+    .wi-wrap { width:100%; max-width:none; margin:0 auto; padding:5px 10px 14px; }
     .wi-hdr {
-      display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;
-      background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:12px;
+      display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
+      background:var(--card); border:1px solid var(--border); border-radius:9px; padding:6px 10px; margin-bottom:6px;
     }
-    .wi-h-left, .wi-h-right { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .wi-brand { font-weight:700; font-size:15px; }
+    .wi-h-left, .wi-h-right { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .wi-brand { font-weight:700; font-size:13.5px; }
     .wi-badge {
-      font-size:10px; font-weight:700; letter-spacing:.04em; padding:2px 7px; border-radius:999px;
+      font-size:9.5px; font-weight:700; letter-spacing:.04em; padding:2px 6px; border-radius:999px;
       background:rgba(56,189,248,.14); color:#38bdf8; border:1px solid rgba(56,189,248,.35);
     }
     .wi-btn, .wi-link {
       appearance:none; border:1px solid var(--border); background:var(--card2); color:var(--text);
-      border-radius:8px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer; text-decoration:none;
-      display:inline-flex; align-items:center; gap:5px; white-space:nowrap;
+      border-radius:7px; padding:4px 8px; font-size:11.5px; font-weight:600; cursor:pointer; text-decoration:none;
+      display:inline-flex; align-items:center; gap:4px; white-space:nowrap;
     }
     .wi-btn:hover, .wi-link:hover { border-color:var(--accent); }
     .wi-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-    .wi-btn.sm { padding:4px 8px; font-size:11px; }
+    .wi-btn.sm { padding:3px 6px; font-size:10.5px; }
     .wi-btn.active { background:rgba(59,130,246,.22); border-color:var(--accent); color:#93c5fd; }
     :root[data-theme="light"] .wi-btn.active { background:#dbeafe; color:#1d4ed8; }
     .wi-card {
-      background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px;
+      background:var(--card); border:1px solid var(--border); border-radius:9px; padding:8px 10px; margin-bottom:6px;
     }
     .wi-grid {
-      display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px;
+      display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:6px;
     }
-    .wi-lbl { display:flex; flex-direction:column; gap:4px; font-size:11px; color:var(--muted); }
+    .wi-lbl { display:flex; flex-direction:column; gap:2px; font-size:10px; color:var(--muted); }
     .wi-inp, .wi-sel {
       width:100%; border:1px solid var(--border); background:var(--card2); color:var(--text);
-      border-radius:8px; padding:7px 9px; font-size:13px; font-family:inherit;
+      border-radius:6px; padding:4px 7px; font-size:12px; font-family:inherit;
     }
-    .wi-slots { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; align-items:center; }
+    .wi-slots { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; align-items:center; }
     .wi-kpis {
-      display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-bottom:12px;
+      display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin-bottom:6px;
     }
     .wi-kpi {
-      background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px;
+      background:var(--card); border:1px solid var(--border); border-radius:8px; padding:5px 9px;
+      display:flex; flex-direction:column; justify-content:center;
     }
-    .wi-kpi span { display:block; font-size:11px; color:var(--muted); margin-bottom:3px; }
-    .wi-kpi strong { font-size:18px; font-family:ui-monospace,SFMono-Regular,monospace; }
+    .wi-kpi span { display:block; font-size:10px; color:var(--muted); margin-bottom:1px; }
+    .wi-kpi strong { font-size:14.5px; font-family:ui-monospace,SFMono-Regular,monospace; line-height:1.2; }
     .up { color:var(--up); } .dn { color:var(--dn); } .warn { color:var(--warn); }
-    .wi-sub { font-size:11px; color:var(--muted); margin-top:2px; font-family:ui-monospace,monospace; }
-    .wi-tbl-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:9px; }
-    table.wi-tbl { width:100%; border-collapse:collapse; font-size:12px; }
-    .wi-tbl th, .wi-tbl td { padding:8px 9px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
-    .wi-tbl th { font-size:10.5px; text-transform:uppercase; color:var(--muted); background:var(--card2); letter-spacing:.03em; }
+    .wi-sub { font-size:10px; color:var(--muted); margin-top:1px; font-family:ui-monospace,monospace; }
+    .wi-tbl-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:7px; }
+    table.wi-tbl { width:100%; border-collapse:collapse; font-size:11.5px; }
+    .wi-tbl th, .wi-tbl td { padding:4px 7px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
+    .wi-tbl th { font-size:10px; text-transform:uppercase; color:var(--muted); background:var(--card2); letter-spacing:.03em; }
     .wi-tbl td.num, .wi-tbl th.num { text-align:right; font-family:ui-monospace,monospace; }
     .wi-bs {
       display:inline-block; width:20px; text-align:center; border-radius:4px; font-size:10px; font-weight:700;
-      padding:2px 0; margin-right:6px; cursor:pointer; user-select:none;
+      padding:1px 0; margin-right:5px; cursor:pointer; user-select:none;
     }
     .wi-bs.s { background:rgba(239,68,68,.18); color:#f87171; border:1px solid rgba(239,68,68,.4); }
     .wi-bs.b { background:rgba(34,197,94,.18); color:#4ade80; border:1px solid rgba(34,197,94,.4); }
     tr.wi-disabled { opacity:0.42; }
-    .wi-chk { width:15px; height:15px; accent-color:var(--accent); cursor:pointer; vertical-align:middle; margin-right:6px; }
-    .wi-canvas-box { height:440px; width:100%; position:relative; }
+    .wi-chk { width:14px; height:14px; accent-color:var(--accent); cursor:pointer; vertical-align:middle; margin-right:4px; }
+    .wi-canvas-box { height:380px; width:100%; position:relative; }
     .wi-canvas-box.expanded { height:80vh; }
     canvas { width:100%; height:100%; display:block; }
-    .wi-note { font-size:11.5px; color:var(--muted); line-height:1.5; margin-top:8px; }
-    .wi-status { font-size:11.5px; color:var(--muted); }
-    .wi-inp-sm { width:84px; padding:4px 6px; font-size:12px; font-family:ui-monospace,monospace; }
+    .wi-note { font-size:10.5px; color:var(--muted); line-height:1.35; margin-top:4px; }
+    .wi-status { font-size:11px; color:var(--muted); }
+    .wi-inp-sm { width:78px; padding:3px 5px; font-size:11.5px; font-family:ui-monospace,monospace; }
     @media (max-width:640px) {
       .wi-wrap {
         padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
@@ -244,8 +245,8 @@
           <tbody id="wiLegsBody"></tbody>
         </table>
       </div>
-      <div class="wi-note">
-        <strong>How it works:</strong> Pulls the exact <strong>5m historical index spot candle</strong> at your entry time, calculates the option premium via <strong>Black-Scholes</strong> using remaining time-to-expiry (<code>T_entry</code> vs <code>T_exit</code>) &amp; live IV, and breaks down <strong>Spot Move (Δ+Γ)</strong> vs <strong>Theta Decay (Θ)</strong>. Optional <strong>Actual Override</strong> lets you paste Zerodha's exact fill price for 100% real P&amp;L.
+      <div class="wi-note" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="Pulls the exact 5m historical index spot candle at your entry time, calculates option premiums via Black-Scholes using remaining time-to-expiry &amp; IV, and breaks down Spot Move (Δ+Γ) vs Theta Decay (Θ). Actual Override lets you paste Zerodha's exact fill price.">
+        <strong>BS Pricing:</strong> 5m spot candle + remaining DTE &amp; IV • Paste Zerodha fill in <em>Actual Override</em> for exact P&amp;L.
       </div>
     </section>
 
@@ -265,7 +266,7 @@
       </div>
 
       <!-- Complete Main-Page Interactive Chart (Entry/Exit markers rendered directly on it!) -->
-      <div id="wiFullWrap" style="height:78vh;min-height:540px;width:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+      <div id="wiFullWrap" style="height:54vh;min-height:380px;width:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
         <iframe id="wiFullChartFrame" title="Complete Interactive Index Chart" style="width:100%;height:100%;border:0;display:block;" allow="fullscreen"></iframe>
       </div>
 
@@ -284,7 +285,7 @@
           <span>Breakeven: <strong id="wiBreakeven">—</strong></span>
         </div>
       </div>
-      <div style="height:210px;width:100%;position:relative;">
+      <div style="height:160px;width:100%;position:relative;">
         <canvas id="wiPayoffCanvas"></canvas>
       </div>
     </section>
