@@ -202,7 +202,9 @@ def main() -> None:
     bootstrap_data()
     proc = _start_internal_server()
     _wait_for_internal(25.0)
-    port = int(os.environ.get("PORT", "7860"))
+    raw_port = os.environ.get("APP_PORT") or os.environ.get("GRADIO_SERVER_PORT") or "7860"
+    port = int(raw_port)
+    print(f"[HF Boot] Env PORT={os.environ.get('PORT')} GRADIO_SERVER_PORT={os.environ.get('GRADIO_SERVER_PORT')}", flush=True)
     print(f"[HF Boot] Launching FastAPI+Gradio ZeroGPU proxy on 0.0.0.0:{port}...", flush=True)
     try:
         uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
