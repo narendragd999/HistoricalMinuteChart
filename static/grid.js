@@ -1813,7 +1813,10 @@
         const sym = p.cfg.id;
         if (!sym) return;
         const selDate = shared.endDate || (p.candles.length ? p.candles[p.candles.length - 1].date : "");
-        const isPast = Boolean(selDate && todayMax && selDate < todayMax);
+        const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        const latestBarD = p.candles.length ? p.candles[p.candles.length - 1].date : "";
+        const refLatest = [todayMax, latestBarD, todayIso].filter(Boolean).sort().pop() || "";
+        const isPast = Boolean(selDate && refLatest && selDate < refLatest);
         const oiPlot = [...computePrevDayLevels(p.candles, selDate)];
         let p925 = 0;
 

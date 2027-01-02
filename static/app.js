@@ -3123,9 +3123,12 @@
     const sym = state.symbol || "SENSEX";
     const selDate = overrideDate || state.sessionDate || state.endDate || "";
     const maxD = endDateInput?.max || "";
-    const isPastDate = Boolean(selDate && maxD && selDate < maxD);
-    const origTxt = btn ? btn.textContent : "📍 Plot OI";
+    const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const pdSrc = (Array.isArray(state.fullCandles) && state.fullCandles.length) ? state.fullCandles : state.candles;
+    const lastBarD = (Array.isArray(pdSrc) && pdSrc.length) ? pdSrc[pdSrc.length - 1].date : "";
+    const refLatest = [maxD, lastBarD, todayIso].filter(Boolean).sort().pop() || "";
+    const isPastDate = Boolean(selDate && refLatest && selDate < refLatest);
+    const origTxt = btn ? btn.textContent : "📍 Plot OI";
     const pdLevels = computePrevDayLevels(pdSrc, selDate);
     if (!silent && !state.ov.psych) {
       state.ov.psych = true;
@@ -3146,7 +3149,8 @@
         if (!dayBars.length && Array.isArray(state.candles)) {
           dayBars = state.candles.filter((c) => c.date === selDate);
         }
-        const bar925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+        const bar925 = dayBars.find((c) => String(c.time || "").slice(0, 5) === "09:25") ||
+          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:25" && t <= "09:29"; });
         if (bar925) p925 = Number(bar925.close || 0);
         if (p925 > 0) {
           oiPlot.push({ label: `Strategy Level (${selDate})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
@@ -3212,7 +3216,8 @@
           const lastD = state.candles[state.candles.length - 1].date;
           dayBars = state.candles.filter((c) => c.date === lastD);
         }
-        const bar925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+        const bar925 = dayBars.find((c) => String(c.time || "").slice(0, 5) === "09:25") ||
+          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:25" && t <= "09:29"; });
         if (bar925) p925 = Number(bar925.close || 0);
       }
       if (p925 > 0) {
