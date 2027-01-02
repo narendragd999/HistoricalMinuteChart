@@ -1669,17 +1669,18 @@ html, body {
     flex-shrink: 0;
   }
   #headerMenuBtn {
-    width: 30px !important;
-    height: 30px !important;
+    width: 38px !important;
+    height: 34px !important;
     padding: 0 !important;
     font-size: 0 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    border-radius: 8px !important;
   }
   #headerMenuBtn::before {
     content: "☰";
-    font-size: 15px;
+    font-size: 18px;
     line-height: 1;
   }
   /* Moved compactly to Row 3 beside price on mobile */
@@ -1698,26 +1699,26 @@ html, body {
   #endDatePrevBtn,
   #endDateNextBtn {
     height: 28px !important;
-    padding: 0 5px !important;
+    padding: 0 4px !important;
     font-size: 10px !important;
   }
   #endDateInput {
     height: 28px !important;
-    width: 98px !important;
+    width: 90px !important;
     padding: 1px 2px !important;
-    font-size: 11.5px !important;
+    font-size: 11px !important;
   }
   .header-center {
     order: 3 !important;
     flex: 1 1 0 !important;
-    min-width: 68px !important;
+    min-width: 56px !important;
   }
   .action-search-bar {
     width: 100% !important;
-    height: 30px !important;
-    padding: 0 7px !important;
-    font-size: 11.5px !important;
-    gap: 4px !important;
+    height: 28px !important;
+    padding: 0 6px !important;
+    font-size: 11px !important;
+    gap: 3px !important;
   }
   .asb-text {
     white-space: nowrap;
