@@ -706,6 +706,9 @@
         loadStats();
       }
 
+      if (typeof window._hnseAutoRefreshPlotOi === "function") {
+        window._hnseAutoRefreshPlotOi(state.sessionDate || state.endDate || "");
+      }
       render();
       if (typeof window.HNSE_ON_DATA_LOADED === "function") {
         window.HNSE_ON_DATA_LOADED(state.symbol, state.candles);
