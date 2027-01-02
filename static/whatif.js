@@ -589,6 +589,7 @@
       document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === bar.time));
     } else {
       $("wiExitTime").value = bar.time;
+      syncExitSlots();
     }
     recompute();
   }
@@ -755,8 +756,22 @@
     document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
     recompute();
   });
-  $("wiExitTime").addEventListener("change", recompute);
-  $("wiExitLiveBtn").addEventListener("click", () => { $("wiExitTime").value = ""; recompute(); });
+  function syncExitSlots() {
+    const et = ($("wiExitTime")?.value || "").trim().slice(0, 5);
+    document.querySelectorAll(".wi-exit-slot").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.et || "") === et);
+    });
+  }
+  $("wiExitTime").addEventListener("change", () => { syncExitSlots(); recompute(); });
+  $("wiExitLiveBtn").addEventListener("click", () => { $("wiExitTime").value = ""; syncExitSlots(); recompute(); });
+  document.querySelectorAll(".wi-exit-slot").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("wiExitTime").value = btn.dataset.et || "";
+      syncExitSlots();
+      recompute();
+    });
+  });
+  syncExitSlots();
   $("wiIvShock").addEventListener("input", recompute);
   document.querySelectorAll(".wi-slot").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -824,6 +839,7 @@
         wiPickTarget = "exit";
       } else {
         $("wiExitTime").value = d.time.slice(0, 5);
+        syncExitSlots();
         wiPickTarget = "entry";
       }
       syncPickBtns();
