@@ -26,6 +26,14 @@
     /* Desktop pro split-screen cockpit: Left = Controls + KPIs + Legs + Payoff | Right = Full-Height Chart */
     .wi-split { display:flex; flex-direction:column; gap:6px; }
     .wi-left, .wi-right { min-width:0; }
+    @media (max-width:1119px) {
+      .wi-left, .wi-right { display:contents; }
+      .wi-left > .wi-card:nth-of-type(1) { order:1; }
+      .wi-left > .wi-kpis { order:2; }
+      .wi-left > .wi-card:nth-of-type(2) { order:3; }
+      .wi-right > #wiChartCard { order:4; }
+      .wi-left > #wiPayoffCard { order:5; }
+    }
     @media (min-width:1120px) {
       .wi-split {
         display:grid;
