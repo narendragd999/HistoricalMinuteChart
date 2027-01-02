@@ -3593,6 +3593,7 @@
         kbIdx = -1;
         return;
       }
+      const PROTECTED_INDICES = new Set(["SENSEX", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]);
       symResults.innerHTML = rows
         .map(
           (r) => `
@@ -3601,7 +3602,10 @@
               <div class="sym-row-title">${r.symbol} <span style="color:#64748b;font-weight:500">(${r.type || "EQ"})</span></div>
               <div class="sym-row-sub">${r.name} • ${r.minDate || "—"} → ${r.maxDate || "—"}</div>
             </div>
-            <span class="sym-badge ${r.loaded ? "loaded" : "remote"}">${r.loaded ? "Loaded" : "Fetch HF"}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              ${r.loaded && !PROTECTED_INDICES.has(r.symbol) ? `<button type="button" class="sym-del-btn" data-del-sym="${r.symbol}" title="Delete ${r.symbol} local DB to free disk space" style="background:rgba(239,68,68,0.14);border:1px solid rgba(248,113,113,0.45);color:#f87171;border-radius:6px;padding:3px 7px;font-size:11px;font-weight:600;cursor:pointer;">🗑 Delete</button>` : ""}
+              <span class="sym-badge ${r.loaded ? "loaded" : "remote"}">${r.loaded ? "Loaded" : "Fetch HF"}</span>
+            </div>
           </div>`
         )
         .join("");
@@ -3730,7 +3734,37 @@
       }
     });
     symTypeFilter.addEventListener("change", runCatalogSearch);
-    symResults.addEventListener("click", (e) => {
+    symResults.addEventListener("click", async (e) => {
+      const delBtn = e.target.closest("[data-del-sym]");
+      if (delBtn) {
+        e.stopPropagation();
+        const delSym = delBtn.dataset.delSym;
+        if (!delSym) return;
+        if (!confirm(`Delete ${delSym} stored data to free disk space?`)) return;
+        delBtn.disabled = true;
+        delBtn.textContent = "Deleting…";
+        try {
+          const r = await fetch(`/api/symbol?symbol=${encodeURIComponent(delSym)}`, { method: "DELETE" });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+          delete state.metaBySymbol[delSym];
+          if (state.symbol === delSym) {
+            state.symbol = "SENSEX";
+            renderSymbolSwitcher();
+            await loadDrawings("SENSEX");
+            await loadData(true);
+          } else {
+            renderSymbolSwitcher();
+          }
+          showToast(`Deleted ${delSym} (freed ${j.freedMb ?? 0} MB)`);
+          runCatalogSearch();
+        } catch (err) {
+          showToast(`Delete failed: ${err.message}`);
+          delBtn.disabled = false;
+          delBtn.textContent = "🗑 Delete";
+        }
+        return;
+      }
       const row = e.target.closest(".sym-row");
       if (row) selectOrFetchSymbol(row.dataset.sym);
     });

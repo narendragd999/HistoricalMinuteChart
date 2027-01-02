@@ -3057,6 +3057,38 @@ class NSEHandler(BaseHTTPRequestHandler):
             p.write_text("[]", encoding="utf-8")
             self._send_json({"ok": True, "symbol": sym, "count": 0})
             return
+        if parsed.path == "/api/symbol" and req_sym_raw:
+            protected = {"SENSEX", "NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
+            if req_sym_raw in protected:
+                self._send_json({"ok": False, "error": f"{req_sym_raw} is a core index and cannot be deleted"}, status=400)
+                return
+            try:
+                from fetch_yf import load_registry, save_registry
+                reg = load_registry()
+                cfg = reg.pop(req_sym_raw, None)
+                if not cfg:
+                    self._send_json({"ok": False, "error": f"{req_sym_raw} is not currently stored"}, status=404)
+                    return
+                freed_bytes = 0
+                if cfg.get("dbFile"):
+                    base_db = DATA_DIR / cfg["dbFile"]
+                    for suf in ("", "-wal", "-shm"):
+                        p = Path(str(base_db) + suf)
+                        if p.exists():
+                            try:
+                                freed_bytes += p.stat().st_size
+                                p.unlink()
+                            except Exception:
+                                pass
+                save_registry(reg)
+                self._send_json({
+                    "ok": True,
+                    "symbol": req_sym_raw,
+                    "freedMb": round(freed_bytes / (1024 * 1024), 2),
+                })
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
         self.send_error(404, "Not Found")
 
 
