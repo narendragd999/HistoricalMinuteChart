@@ -3236,9 +3236,7 @@
   }
 
   window._hnseAutoRefreshPlotOi = (targetDate) => {
-    if (Array.isArray(state.oiPlotLevels) && state.oiPlotLevels.length) {
-      plotOiForCurrentDate(targetDate, true);
-    }
+    plotOiForCurrentDate(targetDate, true);
   };
 
   document.getElementById("plotOiBtn")?.addEventListener("click", () => plotOiForCurrentDate("", false));
@@ -4152,6 +4150,7 @@
     if (oiPlot.length) state.oiPlotLevels = oiPlot;
     await loadDrawings(state.symbol);
     await loadData(true);
+    plotOiForCurrentDate(state.sessionDate || state.endDate || "", true);
     // Auto-enable Plot OI (OI levels + Strategy Level + PDH/PDL/PDC + Psych Levels) on load
     if (!state.oiPlotLevels || !state.oiPlotLevels.length) {
       plotOiForCurrentDate("", true);
