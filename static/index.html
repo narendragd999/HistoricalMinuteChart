@@ -13,7 +13,7 @@
   <title>MarketDesk • TradingView-Style Market Terminal</title>
   <script>try{if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){});}catch{}</script>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="styles.css?v=21" />
+  <link rel="stylesheet" href="styles.css?v=22" />
 </head>
 <body>
   <div class="app-shell">
@@ -220,6 +220,13 @@
       <!-- Chart Canvas Container -->
       <div class="chart-stage" id="chartStage">
         <canvas id="chartCanvas"></canvas>
+        <div class="chart-loader" id="chartLoader" hidden>
+          <div class="cl-card">
+            <div class="cl-spinner"></div>
+            <div class="cl-text" id="chartLoaderText">Loading chart data…</div>
+            <div class="cl-bar"><div class="cl-bar-fill"></div></div>
+          </div>
+        </div>
         <button type="button" class="chart-zen-btn" id="chartZenBtn" title="Toggle Full-Screen Chart (hide everything else)" aria-label="Toggle Full-Screen Chart">⛶</button>
         <div class="ohlc-legend" id="ohlcLegend">Loading data…</div>
         <div class="compare-legend" id="compareLegend"></div>
@@ -543,7 +550,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=65"></script>
+  <script src="app.js?v=66"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>

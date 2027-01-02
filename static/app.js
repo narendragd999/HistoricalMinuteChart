@@ -660,6 +660,12 @@
     const mobileSymBadge = document.getElementById("mobileSymBadge");
     if (mobileSymBadge) mobileSymBadge.textContent = info.label || state.symbol;
     headerPill.textContent = `${info.name} Chart • Loading…`;
+    const chartLoader = document.getElementById("chartLoader");
+    const chartLoaderText = document.getElementById("chartLoaderText");
+    if (chartLoader) {
+      if (chartLoaderText) chartLoaderText.textContent = `Loading ${info.label || reqSymbol} (${state.tf})…`;
+      chartLoader.hidden = false;
+    }
 
     const qs = new URLSearchParams({
       symbol: reqSymbol,
@@ -717,6 +723,11 @@
       if (seq !== loadSeq) return;
       console.error(e);
       showToast("Failed to load candles");
+    } finally {
+      if (seq === loadSeq) {
+        const cl = document.getElementById("chartLoader");
+        if (cl) cl.hidden = true;
+      }
     }
   }
 

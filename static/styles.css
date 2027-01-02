@@ -1924,3 +1924,81 @@ body.chart-zen .chart-zen-btn {
   font-size: 13px;
   font-weight: 700;
 }
+
+/* ================= Sleek Chart Loading Spinner & Progress Bar ================= */
+.chart-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 20, 0.72);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.chart-loader[hidden] {
+  display: none !important;
+}
+[data-theme="light"] .chart-loader {
+  background: rgba(241, 245, 249, 0.76);
+}
+.cl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 24px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  min-width: 210px;
+}
+[data-theme="light"] .cl-card {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: rgba(37, 99, 235, 0.25);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+.cl-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid rgba(56, 189, 248, 0.22);
+  border-top-color: #38bdf8;
+  animation: clSpin 0.8s linear infinite;
+}
+[data-theme="light"] .cl-spinner {
+  border-color: rgba(37, 99, 235, 0.18);
+  border-top-color: #2563eb;
+}
+.cl-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  letter-spacing: 0.01em;
+}
+[data-theme="light"] .cl-text {
+  color: #0f172a;
+}
+.cl-bar {
+  width: 170px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+.cl-bar-fill {
+  height: 100%;
+  width: 42%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #0284c7);
+  animation: clSlide 1.15s ease-in-out infinite;
+}
+@keyframes clSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes clSlide {
+  0%   { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
