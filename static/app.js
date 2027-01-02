@@ -3156,7 +3156,8 @@
     const isPastDate = Boolean(selDate && refLatest && selDate < refLatest);
     const origTxt = btn ? btn.textContent : "📍 Plot OI";
     const pdLevels = computePrevDayLevels(pdSrc, selDate);
-    if (!silent && !state.ov.psych) {
+    // Auto-enable Psych Levels together with Plot OI (unless user explicitly clicked it OFF this session)
+    if (!state.ov.psych && (!silent || localStorage.getItem("hnse_pref_psych") !== "0")) {
       state.ov.psych = true;
       const pb = document.getElementById("psychBtn");
       if (pb) {
@@ -3171,30 +3172,33 @@
 
       // For a past End Date: compute exact 09:25 Close straight from loaded candles (don't overlay today's live OI walls!)
       if (isPastDate) {
-        let dayBars = pdSrc.filter((c) => c.date === selDate);
+        const targetD = selDate || (state.candles?.length ? state.candles[state.candles.length - 1].date : "");
+        let dayBars = pdSrc.filter((c) => c.date === targetD);
         if (!dayBars.length && Array.isArray(state.candles)) {
-          dayBars = state.candles.filter((c) => c.date === selDate);
+          dayBars = state.candles.filter((c) => c.date === targetD);
         }
-        const bar925 = dayBars.find((c) => String(c.time || "").slice(0, 5) === "09:25") ||
-          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:25" && t <= "09:29"; });
+        const bar925 =
+          dayBars.find((c) => String(c.time || "").slice(0, 5) === "09:25") ||
+          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:25" && t <= "09:29"; }) ||
+          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:20" && t <= "09:35"; });
         if (bar925) p925 = Number(bar925.close || 0);
         if (p925 > 0) {
           const slPct = getStrategySlPct();
           const slLbl = slPct.toFixed(2);
-          oiPlot.push({ label: `Strategy Level (${selDate})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+          oiPlot.push({ label: `Strategy Level (${targetD})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
           oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           state.oiPlotLevels = oiPlot;
           render();
-          if (!silent) showToast(`Plotted Strategy Level, ±${slLbl}% SL & PDH/PDL/PDC for ${selDate}`);
+          if (!silent) showToast(`Plotted Strategy Level, ±${slLbl}% SL & PDH/PDL/PDC for ${targetD}`);
         } else if (oiPlot.length) {
           state.oiPlotLevels = oiPlot;
           render();
-          if (!silent) showToast(`Plotted PDH/PDL/PDC for ${selDate} (no Strategy Level candle on this TF)`);
+          if (!silent) showToast(`Plotted PDH/PDL/PDC for ${targetD} (no Strategy Level candle on this TF)`);
         } else {
           state.oiPlotLevels = null;
           render();
-          if (!silent) showToast(`No Strategy Level candle found for ${selDate} (try 5m or 1m timeframe)`);
+          if (!silent) showToast(`No Strategy Level candle found for ${targetD} (try 5m or 1m timeframe)`);
         }
         return;
       }
