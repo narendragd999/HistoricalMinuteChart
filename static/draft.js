@@ -1077,6 +1077,7 @@
     }
     checkStrategyAutoSlTgt(strat, sm.total);
     checkLegPremiumSL(strat);
+    checkDailyMaxLossGuard();
     updateExtraBadges();
     renderSidebar();
     renderMetricsBar(strat, sm);
@@ -3511,6 +3512,103 @@
     }
   }
 
+
+  // ---------- #5 Replay in What-If Simulator & #6 Daily Max-Loss Guard ----------
+  const DAILY_LOSS_CAP_KEY = "hnse_daily_max_loss_cap";
+  const DAILY_LOSS_ALERT_KEY = "hnse_daily_max_loss_alerted_date";
+  function getDailyLossCap() {
+    try { return Math.max(0, Number(localStorage.getItem(DAILY_LOSS_CAP_KEY) || 0)); } catch { return 0; }
+  }
+  function editDailyLossCap() {
+    const cur = getDailyLossCap();
+    const raw = prompt("Set Daily Max-Loss Guard cap in ₹ (0 to disable):\nExample: 5000", cur > 0 ? String(cur) : "5000");
+    if (raw === null) return;
+    const val = Math.max(0, Math.round(Number(raw) || 0));
+    try {
+      localStorage.setItem(DAILY_LOSS_CAP_KEY, String(val));
+      if (val === 0) localStorage.removeItem(DAILY_LOSS_ALERT_KEY);
+    } catch {}
+    showToast(val > 0 ? `Daily Max-Loss Guard set to −₹${val.toLocaleString("en-IN")}` : "Daily Max-Loss Guard disabled");
+    checkDailyMaxLossGuard();
+  }
+  function checkDailyMaxLossGuard() {
+    const cap = getDailyLossCap();
+    const btn = $("dailyLossBtn");
+    if (btn) {
+      btn.textContent = cap > 0 ? `🛑 -₹${cap}` : "🛑 Max Loss";
+      btn.style.borderColor = cap > 0 ? "rgba(248,113,113,0.5)" : "";
+    }
+    const banner = $("dailyLossGuardBanner");
+    const txt = $("dailyLossGuardText");
+    if (!banner || !txt) return;
+    if (!(cap > 0)) { banner.style.display = "none"; return; }
+    const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    let todayTotal = 0;
+    for (const s of (appState.strategies || [])) {
+      const sd = (typeof stratPrimaryDate === "function" ? stratPrimaryDate(s) : "") || String(s.createdAt || "").slice(0, 10);
+      if (sd === todayIso) {
+        const sm = strategySummary(s);
+        todayTotal += Number(sm.total || 0);
+      }
+    }
+    const breached = todayTotal <= -cap;
+    banner.style.display = breached ? "flex" : "none";
+    if (breached) {
+      txt.textContent = `🚨 Daily Max-Loss HIT: ${fmtSigned(todayTotal, 0)} (Cap −₹${cap.toLocaleString("en-IN")}). Pause new trades to protect capital!`;
+      try {
+        if (localStorage.getItem(DAILY_LOSS_ALERT_KEY) !== todayIso) {
+          localStorage.setItem(DAILY_LOSS_ALERT_KEY, todayIso);
+          fetch("/api/telegram/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: `🚨 DAILY MAX-LOSS HIT!\nToday's Draft P&L: ${fmtSigned(todayTotal, 0)}\nCap: −₹${cap.toLocaleString("en-IN")}\n🛑 Step away & avoid revenge/overtrading.`,
+              silent: false,
+            }),
+          }).catch(() => {});
+        }
+      } catch {}
+    }
+  }
+  $("dailyLossBtn")?.addEventListener("click", editDailyLossCap);
+  $("dailyLossGuardEditBtn")?.addEventListener("click", editDailyLossCap);
+
+  $("replayWhatIfBtn")?.addEventListener("click", () => {
+    const strat = getActiveStrat();
+    if (!strat || !(strat.legs || []).length) {
+      showToast("No legs in this strategy to replay in What-If");
+      return;
+    }
+    const optLegs = (strat.legs || []).filter((l) => l.type === "CE" || l.type === "PE");
+    if (!optLegs.length) {
+      showToast("What-If Simulator supports CE/PE option legs");
+      return;
+    }
+    const firstLeg = optLegs[0];
+    const sym = String(firstLeg.symbol || appState.activeSymbol || "SENSEX").toUpperCase();
+    const rawEntry = String(firstLeg.entryTime || strat.createdAt || "").trim();
+    const dateMatch = rawEntry.match(/\d{4}-\d{2}-\d{2}/);
+    const timeMatch = rawEntry.match(/\b(\d{2}:\d{2})/);
+    const rawExit = String(firstLeg.exitTime || "").trim();
+    const exitTimeMatch = rawExit.match(/\b(\d{2}:\d{2})/);
+    const payload = {
+      symbol: sym,
+      date: dateMatch ? dateMatch[0] : "",
+      entryTime: timeMatch ? timeMatch[1] : "09:30",
+      exitTime: exitTimeMatch ? exitTimeMatch[1] : "",
+      expiry: firstLeg.expiry || "",
+      legs: optLegs.map((l) => ({
+        side: l.initialSide || (l.openQty >= 0 ? "BUY" : "SELL"),
+        strike: Number(l.strike || 0),
+        type: l.type,
+        lots: Math.max(1, Math.round(Math.abs(l.openQty || l.lotSize || 1) / Math.max(1, l.lotSize || 1))),
+        override: Number(l.avg || 0),
+        enabled: true,
+      })),
+    };
+    try { localStorage.setItem("hnse_whatif_import", JSON.stringify(payload)); } catch {}
+    window.location.href = "whatif.html";
+  });
 
   // Bind UI FIRST so clicks work instantaneously, then hydrate state & live chains
   ensureStrategy();

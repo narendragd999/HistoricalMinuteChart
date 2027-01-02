@@ -270,6 +270,7 @@
     $("kpiElapsed").textContent = `Held: ${elapsedHrs.toFixed(1)}h (θ included${histMode ? " • BS" : ""})`;
 
     let totDeltaPnl = 0, totThetaPnl = 0, totVegaPnl = 0, totNetPnl = 0;
+    const payoffLegs = [];
     const tbody = $("wiLegsBody");
 
     tbody.innerHTML = legs.map((l) => {
@@ -306,6 +307,7 @@
         totThetaPnl += thetaPnl;
         totVegaPnl += vegaPnl;
         totNetPnl += netPnl;
+        payoffLegs.push({ strike: Number(l.strike), type: l.type, qty, entryPx, sigma: sigmaNow });
       }
 
       const sideCls = l.side === "SELL" ? "s" : "b";
@@ -354,8 +356,172 @@
       tr.querySelector("[data-act=del]")?.addEventListener("click", () => { legs = legs.filter((x) => x.id !== leg.id); recompute(); });
     });
 
+    drawPayoffChart(payoffLegs, entrySpot, exitSpot, T_exit);
     drawSpotChart(entryBar, exitBar, exitSpot);
     pushMarkersToChartFrame();
+  }
+
+  function drawPayoffChart(pLegs, entrySpot, exitSpot, T_exit) {
+    const cv = $("wiPayoffCanvas");
+    if (!cv) return;
+    const rect = cv.parentElement?.getBoundingClientRect();
+    const W = Math.max(260, Math.floor(rect?.width || 600));
+    const H = Math.max(160, Math.floor(rect?.height || 210));
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.width !== W * dpr || cv.height !== H * dpr) {
+      cv.width = W * dpr;
+      cv.height = H * dpr;
+    }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const isLight = document.documentElement.dataset.theme === "light";
+    ctx.fillStyle = isLight ? "#f8fafc" : "#0b1019";
+    ctx.fillRect(0, 0, W, H);
+
+    if (!pLegs.length || !(entrySpot > 0)) {
+      $("wiMaxProfit").textContent = "—";
+      $("wiMaxLoss").textContent = "—";
+      $("wiBreakeven").textContent = "—";
+      ctx.fillStyle = isLight ? "#64748b" : "#94a3b8";
+      ctx.font = "12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Enable at least one leg to view Payoff Curve", W / 2, H / 2);
+      return;
+    }
+
+    const strikes = pLegs.map((l) => l.strike).filter((s) => s > 0);
+    const center = exitSpot > 0 ? exitSpot : entrySpot;
+    const span = Math.max(center * 0.04, (Math.max(...strikes) - Math.min(...strikes)) * 1.4, 400);
+    const sMin = Math.floor((Math.min(center, ...strikes) - span * 0.45) / 50) * 50;
+    const sMax = Math.ceil((Math.max(center, ...strikes) + span * 0.45) / 50) * 50;
+    const N = 120;
+    const xs = [], expYs = [], curYs = [];
+    for (let i = 0; i <= N; i++) {
+      const s = sMin + ((sMax - sMin) * i) / N;
+      xs.push(s);
+      let ep = 0, cp = 0;
+      for (const l of pLegs) {
+        const intrinsic = l.type === "CE" ? Math.max(0, s - l.strike) : Math.max(0, l.strike - s);
+        ep += (intrinsic - l.entryPx) * l.qty;
+        const theo = Math.max(0.05, bsPrice(s, l.strike, T_exit, l.sigma, l.type));
+        cp += (theo - l.entryPx) * l.qty;
+      }
+      expYs.push(ep);
+      curYs.push(cp);
+    }
+
+    // Net slope at far tails detects unlimited risk/reward
+    const netCallQty = pLegs.filter((l) => l.type === "CE").reduce((a, l) => a + l.qty, 0);
+    const netPutQty = pLegs.filter((l) => l.type === "PE").reduce((a, l) => a + l.qty, 0);
+    const rawMax = Math.max(...expYs);
+    const rawMin = Math.min(...expYs);
+    const unlimProfit = netCallQty > 0;
+    const unlimLoss = netCallQty < 0 || netPutQty < 0;
+    $("wiMaxProfit").textContent = unlimProfit ? "Unlimited" : fmtSigned(rawMax, 0);
+    $("wiMaxLoss").textContent = unlimLoss ? "Unlimited" : fmtSigned(rawMin, 0);
+
+    const bes = [];
+    for (let i = 1; i <= N; i++) {
+      if ((expYs[i - 1] <= 0 && expYs[i] > 0) || (expYs[i - 1] >= 0 && expYs[i] < 0)) {
+        const t = Math.abs(expYs[i - 1]) / (Math.abs(expYs[i - 1]) + Math.abs(expYs[i]) || 1);
+        bes.push(Math.round(xs[i - 1] + (xs[i] - xs[i - 1]) * t));
+      }
+    }
+    $("wiBreakeven").textContent = bes.length ? bes.map((b) => b.toLocaleString("en-IN")).join(" / ") : "—";
+
+    const yMax = Math.max(1000, ...expYs, ...curYs) * 1.12;
+    const yMin = Math.min(-1000, ...expYs, ...curYs) * 1.12;
+    const pad = { l: 58, r: 16, t: 14, b: 24 };
+    const pW = W - pad.l - pad.r;
+    const pH = H - pad.t - pad.b;
+    const toX = (s) => pad.l + ((s - sMin) / (sMax - sMin || 1)) * pW;
+    const toY = (v) => pad.t + (1 - (v - yMin) / (yMax - yMin || 1)) * pH;
+    const y0 = toY(0);
+
+    // Grid & zero line
+    ctx.strokeStyle = isLight ? "rgba(100,116,139,0.2)" : "rgba(148,163,184,0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y0);
+    ctx.lineTo(W - pad.r, y0);
+    ctx.stroke();
+
+    // Expiry curve filled profit/loss regions
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad.l, pad.t, pW, Math.max(0, y0 - pad.t));
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(toX(xs[0]), y0);
+    xs.forEach((s, i) => ctx.lineTo(toX(s), toY(expYs[i])));
+    ctx.lineTo(toX(xs[N]), y0);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(34,197,94,0.18)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad.l, y0, pW, Math.max(0, pad.t + pH - y0));
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(toX(xs[0]), y0);
+    xs.forEach((s, i) => ctx.lineTo(toX(s), toY(expYs[i])));
+    ctx.lineTo(toX(xs[N]), y0);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(239,68,68,0.18)";
+    ctx.fill();
+    ctx.restore();
+
+    // Expiry stroke
+    ctx.beginPath();
+    xs.forEach((s, i) => (i ? ctx.lineTo(toX(s), toY(expYs[i])) : ctx.moveTo(toX(s), toY(expYs[i]))));
+    ctx.strokeStyle = isLight ? "#0f172a" : "#e2e8f0";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Exit T+0 dashed stroke
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    xs.forEach((s, i) => (i ? ctx.lineTo(toX(s), toY(curYs[i])) : ctx.moveTo(toX(s), toY(curYs[i]))));
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    // Exit Spot vertical marker
+    if (exitSpot >= sMin && exitSpot <= sMax) {
+      const sx = toX(exitSpot);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.moveTo(sx, pad.t);
+      ctx.lineTo(sx, pad.t + pH);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#f59e0b";
+      ctx.font = "bold 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`Spot ${Math.round(exitSpot)}`, sx, pad.t + 10);
+    }
+
+    // Y labels
+    ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    [yMax / 1.12, 0, yMin / 1.12].forEach((v) => {
+      ctx.fillText(fmtSigned(v, 0).replace("₹", ""), pad.l - 6, toY(v));
+    });
+
+    // X labels
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    [sMin, Math.round((sMin + sMax) / 2), sMax].forEach((s) => {
+      ctx.fillText(s.toLocaleString("en-IN"), toX(s), pad.t + pH + 6);
+    });
   }
 
   let wiChartState = { pool: [], pad: { l: 10, r: 68, t: 22, b: 24 }, pW: 1, pH: 1, W: 1, H: 1, entryIdx: -1, exitIdx: -1 };
@@ -674,7 +840,7 @@
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   window.addEventListener("resize", () => {
-    if (wiViewTab === "marker") drawSpotChart(getEntryCandle(), getExitCandle(), Number(chain?.spot || 0));
+    recompute();
   });
 
   // Interactive chart marking: click 1=Entry, click 2=Exit; drag either marker smoothly
@@ -740,14 +906,41 @@
     wiCanvas.addEventListener("touchend", () => { wiDragTarget = null; });
   }
 
-  // Optional URL query params (for future Phase 2 links from main chart)
+  // Optional Draft Portfolio import (#5 "Replay in What-If") or URL query params
+  let importedFromDraft = false;
+  try {
+    const rawImp = localStorage.getItem("hnse_whatif_import");
+    if (rawImp) {
+      localStorage.removeItem("hnse_whatif_import");
+      const imp = JSON.parse(rawImp);
+      if (imp?.symbol) $("wiSymbol").value = String(imp.symbol).toUpperCase();
+      if (imp?.date) $("wiDate").value = String(imp.date);
+      if (imp?.entryTime) $("wiTime").value = String(imp.entryTime).slice(0, 5);
+      if (imp?.exitTime) $("wiExitTime").value = String(imp.exitTime).slice(0, 5);
+      if (Array.isArray(imp?.legs) && imp.legs.length) {
+        legs = imp.legs.map((l) => ({
+          id: uid(),
+          side: l.side === "BUY" ? "BUY" : "SELL",
+          strike: Number(l.strike || 0),
+          type: l.type === "CE" ? "CE" : "PE",
+          lots: Math.max(1, Number(l.lots || 1)),
+          override: l.override != null && Number(l.override) > 0 ? String(l.override) : "",
+          enabled: l.enabled !== false,
+        }));
+        importedFromDraft = true;
+      }
+      if (imp?.expiry) {
+        if (isHistoricalMode() && $("wiHistExpiry")) $("wiHistExpiry").value = imp.expiry;
+      }
+    }
+  } catch {}
   const qp = new URLSearchParams(window.location.search);
   if (qp.get("symbol")) $("wiSymbol").value = qp.get("symbol").toUpperCase();
   if (qp.get("date")) $("wiDate").value = qp.get("date");
   if (qp.get("entry")) $("wiTime").value = qp.get("entry").slice(0, 5);
   if (qp.get("exit")) $("wiExitTime").value = qp.get("exit").slice(0, 5);
 
-  loadChainAndCandles(true);
+  loadChainAndCandles(!importedFromDraft);
   setInterval(() => {
     if (!isHistoricalMode()) loadChainAndCandles(false);
   }, 15000);

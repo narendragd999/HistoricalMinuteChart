@@ -124,6 +124,12 @@
 
       <!-- Main Workspace -->
       <main class="dp-main">
+        <!-- #6 Daily Max-Loss Guard Banner (shown only when today's total P&L breaches cap) -->
+        <div id="dailyLossGuardBanner" style="display:none;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-radius:8px;background:rgba(220,38,38,0.16);border:1px solid rgba(248,113,113,0.55);color:#fecaca;font-size:12px;font-weight:600;">
+          <span id="dailyLossGuardText">🚨 Daily Max-Loss limit breached! Step away &amp; protect capital.</span>
+          <button type="button" class="dp-nav-btn sm" id="dailyLossGuardEditBtn" style="border-color:rgba(248,113,113,0.5);color:#fff;">⚙ Cap</button>
+        </div>
+
         <!-- Strategy Header -->
         <div class="dp-card dp-strat-hdr">
           <div class="dp-sh-left">
@@ -134,6 +140,8 @@
               <button class="dp-icon-btn danger" id="deleteStratBtn" title="Delete strategy">🗑</button>
               <button class="dp-nav-btn sm" id="slTgtBtn" title="Auto Stop-Loss / Target / Trailing SL (MTM ₹)">🛡 SL/TGT</button>
               <button class="dp-nav-btn sm" id="premSlBtn" title="Option Premium (LTP) Stop-Loss Calculator &amp; Per-Leg Guard">🎯 Prem SL</button>
+              <button class="dp-nav-btn sm" id="replayWhatIfBtn" title="Open this strategy inside Option What-If Simulator with exact legs &amp; entry prices">⏱ What-If</button>
+              <button class="dp-nav-btn sm" id="dailyLossBtn" title="Set Daily Max-Loss Guard cap (soft warning + 1x loud Telegram alert)">🛑 Max Loss</button>
               <button class="dp-nav-btn sm" id="notesBtn" title="Strategy notes">📝 Notes</button>
             </div>
             <div class="dp-sh-sub" id="activeStratSub">0 of 0 Positions</div>
@@ -810,6 +818,6 @@
 
   <div class="dp-toast" id="dpToast" hidden></div>
 
-  <script src="draft.js?v=48"></script>
+  <script src="draft.js?v=49"></script>
 </body>
 </html>

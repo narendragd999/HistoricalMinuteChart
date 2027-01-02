@@ -235,6 +235,20 @@
       </div>
     </section>
 
+    <section class="wi-card" id="wiPayoffCard">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <strong style="font-size:12.5px;">📊 Payoff Curve (Expiry vs Exit T+0)</strong>
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:12px;font-family:ui-monospace,monospace;">
+          <span>Max Profit: <strong id="wiMaxProfit" class="up">—</strong></span>
+          <span>Max Loss: <strong id="wiMaxLoss" class="dn">—</strong></span>
+          <span>Breakeven: <strong id="wiBreakeven">—</strong></span>
+        </div>
+      </div>
+      <div style="height:210px;width:100%;position:relative;">
+        <canvas id="wiPayoffCanvas"></canvas>
+      </div>
+    </section>
+
     <section class="wi-card" id="wiChartCard">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -261,6 +275,6 @@
       </div>
     </section>
   </div>
-  <script src="whatif.js?v=8"></script>
+  <script src="whatif.js?v=9"></script>
 </body>
 </html>

@@ -3259,8 +3259,16 @@
   });
 
   const psychBtn = document.getElementById("psychBtn");
+  try {
+    if (localStorage.getItem("hnse_pref_psych") === "1") {
+      state.ov.psych = true;
+      psychBtn.classList.add("on");
+      psychBtn.textContent = "Psych Levels: ON";
+    }
+  } catch {}
   psychBtn.addEventListener("click", () => {
     state.ov.psych = !state.ov.psych;
+    try { localStorage.setItem("hnse_pref_psych", state.ov.psych ? "1" : "0"); } catch {}
     psychBtn.classList.toggle("on", state.ov.psych);
     psychBtn.textContent = state.ov.psych ? "Psych Levels: ON" : "Psych Levels: OFF";
     render();

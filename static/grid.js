@@ -1190,8 +1190,15 @@
       if (!body) return;
       const hidden = body.classList.toggle("tools-hidden");
       e.currentTarget.classList.toggle("active", !hidden);
+      try { localStorage.setItem("hnse_grid_pref_tools", hidden ? "0" : "1"); } catch {}
       setTimeout(() => drawPanel(p), 20);
     });
+    try {
+      if (localStorage.getItem("hnse_grid_pref_tools") === "1") {
+        p.card.querySelector(".card-body")?.classList.remove("tools-hidden");
+        p.card.querySelector('[data-act="tools"]')?.classList.add("active");
+      }
+    } catch {}
 
     // Save / Clear drawings for this symbol
     p.card.querySelector('[data-act="save"]').addEventListener("click", async () => {
@@ -1879,8 +1886,16 @@
   });
 
   const psychBtn = document.getElementById("psychBtn");
+  try {
+    if (localStorage.getItem("hnse_grid_pref_psych") === "1") {
+      shared.psychLevels = true;
+      psychBtn.classList.add("on");
+      psychBtn.textContent = "Psych Levels: ON";
+    }
+  } catch {}
   psychBtn.addEventListener("click", () => {
     shared.psychLevels = !shared.psychLevels;
+    try { localStorage.setItem("hnse_grid_pref_psych", shared.psychLevels ? "1" : "0"); } catch {}
     psychBtn.classList.toggle("on", shared.psychLevels);
     psychBtn.textContent = shared.psychLevels ? "Psych Levels: ON" : "Psych Levels: OFF";
     panels.forEach(drawPanel);
