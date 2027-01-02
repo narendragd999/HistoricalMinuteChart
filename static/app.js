@@ -1414,8 +1414,8 @@
         const shortTag = (lbl) => {
           const s = String(lbl || "");
           if (/^Strategy Level|^09:25/.test(s)) return "Strat";
-          if (/SL \+/.test(s)) return "SL+";
-          if (/SL -/.test(s)) return "SL-";
+          if (/SL \+/.test(s)) { const m = s.match(/\(([+-]?[\d.]+)/); return m ? `SL+ ${m[1]}` : "SL+"; }
+          if (/SL -/.test(s)) { const m = s.match(/\(([+-]?[\d.]+)/); return m ? `SL- ${m[1]}` : "SL-"; }
           if (/Broken Sup/.test(s)) return "B-Sup";
           if (/Broken Res/.test(s)) return "B-Res";
           if (/CE Res/.test(s)) return "Res";
