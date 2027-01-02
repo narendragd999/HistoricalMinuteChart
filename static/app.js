@@ -2377,8 +2377,9 @@
     const diff = c.close - c.open;
     const pct = c.open ? (diff / c.open) * 100 : 0;
     const sign = diff >= 0 ? "+" : "";
+    const tsLabel = (c.ts && c.time && String(c.ts).includes(String(c.time))) ? c.ts : `${c.ts} (${c.time})`;
     ohlcLegend.innerHTML =
-      `<span class="dim">${c.ts} (${c.time}) •</span> ` +
+      `<span class="dim">${tsLabel} •</span> ` +
       `O:<span class="${cls}">${c.open.toFixed(2)}</span> ` +
       `H:<span class="${cls}">${c.high.toFixed(2)}</span> ` +
       `L:<span class="${cls}">${c.low.toFixed(2)}</span> ` +

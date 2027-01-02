@@ -1855,6 +1855,19 @@ html, body {
     max-width: calc(100vw - 20px);
     z-index: 9999;
   }
+  .ohlc-legend {
+    top: 4px !important;
+    left: 5px !important;
+    right: 98px !important;
+    max-width: calc(100% - 104px) !important;
+    white-space: normal !important;
+    font-size: 9.5px !important;
+    line-height: 1.32 !important;
+    padding: 3px 6px !important;
+  }
+  .chart-fold-btn {
+    top: 44px !important;
+  }
   #indDdWrap .ind-dd-menu {
     left: auto !important;
     right: 0 !important;
