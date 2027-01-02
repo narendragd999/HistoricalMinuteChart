@@ -169,6 +169,120 @@ _DRAFT_OC_CACHE: dict[str, tuple[float, dict]] = {}
 _OI_SNAPSHOTS: dict[str, list[dict]] = {}
 OI_SNAPSHOTS_PATH = DATA_DIR / "oi_snapshots.json"
 DRAFT_STATE_PATH = DATA_DIR / "draft_portfolios.json"
+DRAFT_DB_PATH = DATA_DIR / "drafts.db"
+_DRAFT_DB_LOCK = threading.Lock()
+
+
+def _today_ist_str() -> str:
+    return datetime.now(IST).strftime("%Y-%m-%d")
+
+
+def _strat_entry_date(s: dict) -> str:
+    if not isinstance(s, dict):
+        return ""
+    ca = str(s.get("createdAt") or "").strip()
+    if len(ca) >= 10 and ca[4:5] == "-" and ca[7:8] == "-":
+        return ca[:10]
+    dates: list[str] = []
+    for o in (s.get("orders") or []):
+        t = str((o or {}).get("time") or "").strip()
+        if len(t) >= 10 and t[4:5] == "-" and t[7:8] == "-":
+            dates.append(t[:10])
+    for l in (s.get("legs") or []):
+        t = str((l or {}).get("entryTime") or "").strip()
+        if len(t) >= 10 and t[4:5] == "-" and t[7:8] == "-":
+            dates.append(t[:10])
+    return min(dates) if dates else ""
+
+
+def _filter_today_draft_state(state_obj, today_str: str):
+    if not isinstance(state_obj, dict):
+        return state_obj
+    out = dict(state_obj)
+    strats = out.get("strategies")
+    if isinstance(strats, list):
+        kept = []
+        for s in strats:
+            sd = _strat_entry_date(s)
+            if not sd or sd == today_str:
+                kept.append(s)
+        out["strategies"] = kept
+        active_id = out.get("activeId")
+        if active_id and kept and not any(x.get("id") == active_id for x in kept if isinstance(x, dict)):
+            out["activeId"] = kept[0].get("id")
+        elif not kept:
+            out["activeId"] = None
+    return out
+
+
+def _draft_db_init_and_prune(conn: sqlite3.Connection, today_str: str) -> int:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS draft_state (
+            user_id    TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            payload    TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, trade_date)
+        )
+        """
+    )
+    cur = conn.execute("DELETE FROM draft_state WHERE trade_date < ?", (today_str,))
+    conn.commit()
+    return cur.rowcount or 0
+
+
+def _draft_db_load(user_id: str = "default"):
+    today_str = _today_ist_str()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with _DRAFT_DB_LOCK:
+        conn = sqlite3.connect(str(DRAFT_DB_PATH), timeout=5)
+        try:
+            pruned = _draft_db_init_and_prune(conn, today_str)
+            if pruned > 0:
+                conn.execute("VACUUM")
+            row = conn.execute(
+                "SELECT payload FROM draft_state WHERE user_id = ? AND trade_date = ?",
+                (user_id, today_str),
+            ).fetchone()
+            if row and row[0]:
+                return json.loads(row[0])
+            # One-time seamless fallback/migration from legacy JSON (today's strategies only)
+            if DRAFT_STATE_PATH.exists():
+                legacy = json.loads(DRAFT_STATE_PATH.read_text(encoding="utf-8"))
+                filtered = _filter_today_draft_state(legacy, today_str)
+                return filtered
+            return None
+        finally:
+            conn.close()
+
+
+def _draft_db_save(state_obj, user_id: str = "default") -> dict:
+    today_str = _today_ist_str()
+    filtered = _filter_today_draft_state(state_obj, today_str)
+    now_iso = datetime.now(IST).isoformat(timespec="seconds")
+    raw_json = json.dumps(filtered, separators=(",", ":"))
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with _DRAFT_DB_LOCK:
+        conn = sqlite3.connect(str(DRAFT_DB_PATH), timeout=5)
+        try:
+            pruned = _draft_db_init_and_prune(conn, today_str)
+            conn.execute(
+                """
+                INSERT INTO draft_state (user_id, trade_date, payload, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id, trade_date) DO UPDATE SET
+                    payload = excluded.payload,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, today_str, raw_json, now_iso),
+            )
+            conn.commit()
+            if pruned > 0:
+                conn.execute("VACUUM")
+        finally:
+            conn.close()
+    return {"tradeDate": today_str, "prunedRows": pruned, "bytes": len(raw_json)}
 
 
 def _load_oi_snapshots() -> None:
@@ -2288,11 +2402,8 @@ class NSEHandler(BaseHTTPRequestHandler):
 
         if path == "/api/draft/state":
             try:
-                if DRAFT_STATE_PATH.exists():
-                    data = json.loads(DRAFT_STATE_PATH.read_text(encoding="utf-8"))
-                    self._send_json({"ok": True, "state": data})
-                else:
-                    self._send_json({"ok": True, "state": None})
+                data = _draft_db_load("default")
+                self._send_json({"ok": True, "state": data, "storage": "sqlite", "tradeDate": _today_ist_str()})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
@@ -2670,9 +2781,8 @@ class NSEHandler(BaseHTTPRequestHandler):
             try:
                 payload = json.loads(raw.decode("utf-8"))
                 state_obj = payload.get("state") if isinstance(payload, dict) and "state" in payload else payload
-                DATA_DIR.mkdir(parents=True, exist_ok=True)
-                DRAFT_STATE_PATH.write_text(json.dumps(state_obj, indent=2), encoding="utf-8")
-                self._send_json({"ok": True})
+                meta = _draft_db_save(state_obj, "default")
+                self._send_json({"ok": True, "storage": "sqlite", **meta})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=400)
             return
