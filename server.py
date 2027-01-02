@@ -232,6 +232,38 @@ def _draft_db_init_and_prune(conn: sqlite3.Connection, today_str: str) -> int:
     return cur.rowcount or 0
 
 
+_VIX_HIST_CACHE: dict = {"ts": 0.0, "byDate": {}}
+
+
+def fetch_india_vix_history() -> dict:
+    """Fetch & cache daily ^INDIAVIX close prices (6h in-memory TTL, zero disk bloat)."""
+    now = time.time()
+    if _VIX_HIST_CACHE["byDate"] and (now - float(_VIX_HIST_CACHE["ts"] or 0.0)) < 21600:
+        return {"ok": True, "byDate": _VIX_HIST_CACHE["byDate"], "cached": True}
+    try:
+        import yfinance as yf
+        df = yf.Ticker("^INDIAVIX").history(period="5y", interval="1d", auto_adjust=False)
+        by_date: dict[str, float] = {}
+        if df is not None and not df.empty:
+            for idx, row in df.iterrows():
+                try:
+                    d_str = idx.strftime("%Y-%m-%d")
+                    val = float(row.get("Close", 0) or 0)
+                    if val > 0:
+                        by_date[d_str] = round(val, 2)
+                except Exception:
+                    continue
+        if by_date:
+            _VIX_HIST_CACHE["ts"] = now
+            _VIX_HIST_CACHE["byDate"] = by_date
+            return {"ok": True, "byDate": by_date, "cached": False}
+    except Exception as exc:
+        if _VIX_HIST_CACHE["byDate"]:
+            return {"ok": True, "byDate": _VIX_HIST_CACHE["byDate"], "cached": True}
+        return {"ok": False, "error": str(exc), "byDate": {}}
+    return {"ok": False, "byDate": {}}
+
+
 def _draft_db_load(user_id: str = "default"):
     today_str = _today_ist_str()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -2398,6 +2430,10 @@ class NSEHandler(BaseHTTPRequestHandler):
             except ValueError:
                 mins = 5
             self._send_json(fetch_oi_window_diff(req_sym, expiry=exp, minutes=mins))
+            return
+
+        if path == "/api/draft/vix-history":
+            self._send_json(fetch_india_vix_history())
             return
 
         if path == "/api/draft/state":

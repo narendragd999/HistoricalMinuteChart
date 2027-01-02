@@ -94,6 +94,27 @@
   }
 
   let wiManualBaseIv = false;
+  let vixByDate = {};
+  let vixLoaded = false;
+
+  async function ensureVixHistory() {
+    if (vixLoaded) return vixByDate;
+    vixLoaded = true;
+    try {
+      const r = await fetch("/api/draft/vix-history").then((x) => x.json());
+      if (r?.ok && r.byDate) vixByDate = r.byDate;
+    } catch {}
+    return vixByDate;
+  }
+
+  function lookupHistoricalVix(dateIso) {
+    if (!dateIso || !vixByDate) return null;
+    if (vixByDate[dateIso] > 0) return { date: dateIso, vix: Number(vixByDate[dateIso]) };
+    const keys = Object.keys(vixByDate).filter((k) => k <= dateIso).sort();
+    if (!keys.length) return null;
+    const lastK = keys[keys.length - 1];
+    return { date: lastK, vix: Number(vixByDate[lastK]) };
+  }
 
   // ---------- Theme ----------
   function syncThemeIcon() {
@@ -148,9 +169,18 @@
         }
       }
       candles = Array.isArray(bRes?.candles) ? bRes.candles : [];
-      if (histMode && !wiManualBaseIv && candles.length) {
-        const estIv = estimateRealizedIv(candles, dateVal);
-        if ($("wiBaseIv")) $("wiBaseIv").value = estIv.toFixed(1);
+      let vixHit = null;
+      if (histMode) {
+        await ensureVixHistory();
+        vixHit = lookupHistoricalVix(dateVal);
+        if (!wiManualBaseIv) {
+          if (vixHit?.vix > 0) {
+            if ($("wiBaseIv")) $("wiBaseIv").value = vixHit.vix.toFixed(1);
+          } else if (candles.length) {
+            const estIv = estimateRealizedIv(candles, dateVal);
+            if ($("wiBaseIv")) $("wiBaseIv").value = estIv.toFixed(1);
+          }
+        }
       }
       if (resetPreset || !legs.length) {
         applyPreset("bull_put");
@@ -161,7 +191,8 @@
       if (histMode) {
         const eBar = getEntryCandle();
         const sSpot = Number(eBar?.close || (candles.length ? candles[candles.length - 1].close : 0));
-        setStatus(`Historical BS • ${dateVal} • Spot ₹${fmt(sSpot, 1)} • ${candles.length} candles`);
+        const vixTag = vixHit?.vix > 0 ? ` • Real VIX ${vixHit.vix.toFixed(1)}%` : "";
+        setStatus(`Historical BS • ${dateVal} • Spot ₹${fmt(sSpot, 1)}${vixTag} • ${candles.length} candles`);
       } else {
         setStatus(`${sym} Spot ₹${fmt(chain?.spot || 0, 1)} • ${candles.length} candles`);
       }
@@ -745,10 +776,14 @@
     loadChainAndCandles(true);
   });
   $("wiBaseIv")?.addEventListener("input", () => { wiManualBaseIv = true; recompute(); });
-  $("wiAutoIvBtn")?.addEventListener("click", () => {
+  $("wiAutoIvBtn")?.addEventListener("click", async () => {
     wiManualBaseIv = false;
-    const est = estimateRealizedIv(candles, $("wiDate").value);
+    await ensureVixHistory();
+    const d = $("wiDate").value;
+    const hit = lookupHistoricalVix(d);
+    const est = hit?.vix > 0 ? hit.vix : estimateRealizedIv(candles, d);
     if ($("wiBaseIv")) $("wiBaseIv").value = est.toFixed(1);
+    setStatus(hit?.vix > 0 ? `Historical IV set to real India VIX (${hit.vix.toFixed(1)}% on ${hit.date})` : `Historical IV set to 5m realized vol (${est.toFixed(1)}%)`);
     recompute();
   });
   $("wiTime").addEventListener("change", () => {
