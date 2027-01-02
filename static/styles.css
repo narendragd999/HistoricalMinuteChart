@@ -1925,6 +1925,18 @@ body.chart-zen .chart-zen-btn {
   font-weight: 700;
 }
 
+.chart-fold-btn {
+  right: 100px;
+  font-size: 11px;
+}
+body.toolbar-folded .toolbar-row,
+body.toolbar-folded .info-row {
+  display: none !important;
+}
+body.chart-zen .chart-fold-btn {
+  display: none !important;
+}
+
 /* ================= Sleek Chart Loading Spinner & Progress Bar ================= */
 .chart-loader {
   position: absolute;

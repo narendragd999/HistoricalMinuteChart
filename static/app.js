@@ -3412,6 +3412,27 @@
     });
   }
 
+  const toolbarFoldBtn = document.getElementById("toolbarFoldBtn");
+  const syncFoldUi = () => {
+    const folded = document.body.classList.contains("toolbar-folded");
+    if (toolbarFoldBtn) {
+      toolbarFoldBtn.textContent = folded ? "▼" : "▲";
+      toolbarFoldBtn.title = folded ? "Show Chart Toolbar" : "Hide Chart Toolbar";
+    }
+    setTimeout(render, 40);
+  };
+  try {
+    if (localStorage.getItem("hnse_toolbar_folded") === "1") {
+      document.body.classList.add("toolbar-folded");
+    }
+  } catch {}
+  syncFoldUi();
+  toolbarFoldBtn?.addEventListener("click", () => {
+    const folded = document.body.classList.toggle("toolbar-folded");
+    try { localStorage.setItem("hnse_toolbar_folded", folded ? "1" : "0"); } catch {}
+    syncFoldUi();
+  });
+
   const chartZenBtn = document.getElementById("chartZenBtn");
   const syncZenUi = () => {
     const isZen = document.body.classList.contains("chart-zen");

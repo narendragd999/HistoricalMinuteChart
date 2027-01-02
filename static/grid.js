@@ -127,6 +127,7 @@
           <select class="c-select" data-role="sympick" title="Switch symbol for this chart card"></select>
           <span class="card-chg" data-role="chg">—</span>
           <span class="card-price" data-role="price">₹—</span>
+          <button type="button" class="c-btn card-fold-btn" data-act="fold" title="Hide / Show this chart's toolbar" style="padding:1px 5px;font-size:9.5px;margin-left:auto;">▲</button>
         </div>
         <div class="card-controls">
           <button class="c-btn active-soft" data-tf="5m">5m</button>
@@ -1184,6 +1185,12 @@
     p.card.querySelector('[data-act="reset"]').addEventListener("click", () => {
       resetPanelView(p);
       drawPanel(p);
+    });
+    p.card.querySelector('[data-act="fold"]')?.addEventListener("click", (e) => {
+      const folded = p.card.classList.toggle("card-folded");
+      e.currentTarget.textContent = folded ? "▼" : "▲";
+      e.currentTarget.title = folded ? "Show this chart's toolbar" : "Hide this chart's toolbar";
+      setTimeout(() => drawPanel(p), 25);
     });
     p.card.querySelector('[data-act="tools"]')?.addEventListener("click", (e) => {
       const body = p.card.querySelector(".card-body");
