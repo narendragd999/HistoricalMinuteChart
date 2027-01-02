@@ -22,7 +22,53 @@
       margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
       background:var(--bg); color:var(--text); min-height:100vh;
     }
-    .wi-wrap { width:100%; max-width:none; margin:0 auto; padding:5px 10px 14px; }
+    .wi-wrap { width:100%; max-width:none; margin:0 auto; padding:5px 10px 10px; }
+    /* Desktop pro split-screen cockpit: Left = Controls + KPIs + Legs + Payoff | Right = Full-Height Chart */
+    .wi-split { display:flex; flex-direction:column; gap:6px; }
+    .wi-left, .wi-right { min-width:0; }
+    @media (min-width:1120px) {
+      .wi-split {
+        display:grid;
+        grid-template-columns:minmax(430px, 470px) minmax(0, 1fr);
+        gap:8px;
+        align-items:start;
+      }
+      .wi-left {
+        max-height:calc(100vh - 54px);
+        overflow-y:auto;
+        padding-right:2px;
+      }
+      .wi-left .wi-grid {
+        grid-template-columns:repeat(2, minmax(0, 1fr));
+      }
+      .wi-left .wi-kpis {
+        grid-template-columns:repeat(3, minmax(0, 1fr));
+      }
+      .wi-left .wi-kpis .wi-kpi:nth-child(1),
+      .wi-left .wi-kpis .wi-kpi:nth-child(2) {
+        grid-column:span 1;
+      }
+      .wi-right {
+        position:sticky;
+        top:6px;
+        height:calc(100vh - 54px);
+        display:flex;
+        flex-direction:column;
+      }
+      .wi-right #wiChartCard {
+        flex:1;
+        display:flex;
+        flex-direction:column;
+        margin-bottom:0;
+        height:100%;
+        min-height:0;
+      }
+      .wi-right #wiFullWrap {
+        flex:1 !important;
+        height:auto !important;
+        min-height:0 !important;
+      }
+    }
     .wi-hdr {
       display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
       background:var(--card); border:1px solid var(--border); border-radius:9px; padding:6px 10px; margin-bottom:6px;
@@ -126,7 +172,9 @@
       </div>
     </header>
 
-    <section class="wi-card">
+    <div class="wi-split">
+      <div class="wi-left">
+        <section class="wi-card">
       <div class="wi-grid">
         <label class="wi-lbl">Index
           <select id="wiSymbol" class="wi-sel">
@@ -250,45 +298,49 @@
       </div>
     </section>
 
-    <section class="wi-card" id="wiChartCard">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong style="font-size:12.5px;">📈 Full Interactive Chart</strong>
-          <button class="wi-btn sm active" id="wiPickEntryBtn" title="Next click on chart sets Entry candle">🎯 Mark Entry</button>
-          <button class="wi-btn sm" id="wiPickExitBtn" title="Next click on chart sets Exit candle">🏁 Mark Exit</button>
-          <span class="wi-status" id="wiPickHint">Click any candle on the chart below to set <strong>ENTRY</strong> (or Exit)</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <span class="wi-status" id="wiChartMeta">—</span>
-          <a class="wi-link" id="wiOpenFullTabBtn" href="index.html" target="_blank" rel="noopener" style="padding:4px 8px;font-size:11px;">↗ Full Tab</a>
-          <button class="wi-btn sm" id="wiExpandBtn" title="Expand chart height">⛶ Expand</button>
-        </div>
+        <section class="wi-card" id="wiPayoffCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+            <strong style="font-size:12px;">📊 Payoff Curve (Expiry vs Exit T+0)</strong>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:11px;font-family:ui-monospace,monospace;">
+              <span>Max P: <strong id="wiMaxProfit" class="up">—</strong></span>
+              <span>Max L: <strong id="wiMaxLoss" class="dn">—</strong></span>
+              <span>BE: <strong id="wiBreakeven">—</strong></span>
+            </div>
+          </div>
+          <div style="height:170px;width:100%;position:relative;">
+            <canvas id="wiPayoffCanvas"></canvas>
+          </div>
+        </section>
       </div>
 
-      <!-- Complete Main-Page Interactive Chart (Entry/Exit markers rendered directly on it!) -->
-      <div id="wiFullWrap" style="height:54vh;min-height:380px;width:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
-        <iframe id="wiFullChartFrame" title="Complete Interactive Index Chart" style="width:100%;height:100%;border:0;display:block;" allow="fullscreen"></iframe>
-      </div>
+      <div class="wi-right">
+        <section class="wi-card" id="wiChartCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:12.5px;">📈 Full Interactive Chart</strong>
+              <button class="wi-btn sm active" id="wiPickEntryBtn" title="Next click on chart sets Entry candle">🎯 Mark Entry</button>
+              <button class="wi-btn sm" id="wiPickExitBtn" title="Next click on chart sets Exit candle">🏁 Mark Exit</button>
+              <span class="wi-status" id="wiPickHint">Click any candle on the chart below to set <strong>ENTRY</strong> (or Exit)</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="wi-status" id="wiChartMeta">—</span>
+              <a class="wi-link" id="wiOpenFullTabBtn" href="index.html" target="_blank" rel="noopener" style="padding:3px 7px;font-size:11px;">↗ Full Tab</a>
+              <button class="wi-btn sm" id="wiExpandBtn" title="Expand chart height">⛶ Expand</button>
+            </div>
+          </div>
 
-      <!-- Hidden fallback canvas id kept empty so existing helper calls stay safe -->
-      <div class="wi-canvas-box" id="wiCanvasBox" style="display:none;">
-        <canvas id="wiChartCanvas"></canvas>
-      </div>
-    </section>
+          <!-- Complete Main-Page Interactive Chart (Entry/Exit markers rendered directly on it!) -->
+          <div id="wiFullWrap" style="height:78vh;min-height:520px;width:100%;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+            <iframe id="wiFullChartFrame" title="Complete Interactive Index Chart" style="width:100%;height:100%;border:0;display:block;" allow="fullscreen"></iframe>
+          </div>
 
-    <section class="wi-card" id="wiPayoffCard">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-        <strong style="font-size:12.5px;">📊 Payoff Curve (Expiry vs Exit T+0)</strong>
-        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:12px;font-family:ui-monospace,monospace;">
-          <span>Max Profit: <strong id="wiMaxProfit" class="up">—</strong></span>
-          <span>Max Loss: <strong id="wiMaxLoss" class="dn">—</strong></span>
-          <span>Breakeven: <strong id="wiBreakeven">—</strong></span>
-        </div>
+          <!-- Hidden fallback canvas id kept empty so existing helper calls stay safe -->
+          <div class="wi-canvas-box" id="wiCanvasBox" style="display:none;">
+            <canvas id="wiChartCanvas"></canvas>
+          </div>
+        </section>
       </div>
-      <div style="height:160px;width:100%;position:relative;">
-        <canvas id="wiPayoffCanvas"></canvas>
-      </div>
-    </section>
+    </div>
   </div>
   <script src="whatif.js?v=10"></script>
 </body>

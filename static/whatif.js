@@ -851,7 +851,7 @@
     const target = $("wiFullWrap");
     if (!target) return;
     const isBig = target.style.height === "92vh";
-    target.style.height = isBig ? "54vh" : "92vh";
+    target.style.height = isBig ? "78vh" : "92vh";
     $("wiExpandBtn").textContent = isBig ? "⛶ Expand" : "🗗 Normal";
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
