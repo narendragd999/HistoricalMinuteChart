@@ -3414,22 +3414,22 @@
 
   const toolbarFoldBtn = document.getElementById("toolbarFoldBtn");
   const syncFoldUi = () => {
-    const folded = document.body.classList.contains("toolbar-folded");
+    const hidden = document.body.classList.contains("draw-tools-hidden");
     if (toolbarFoldBtn) {
-      toolbarFoldBtn.textContent = folded ? "▼" : "▲";
-      toolbarFoldBtn.title = folded ? "Show Chart Toolbar" : "Hide Chart Toolbar";
+      toolbarFoldBtn.textContent = hidden ? "▶" : "◀";
+      toolbarFoldBtn.title = hidden ? "Show Left Drawing Toolbar" : "Hide Left Drawing Toolbar";
     }
     setTimeout(render, 40);
   };
   try {
-    if (localStorage.getItem("hnse_toolbar_folded") === "1") {
-      document.body.classList.add("toolbar-folded");
+    if (localStorage.getItem("hnse_draw_tools_hidden") === "1") {
+      document.body.classList.add("draw-tools-hidden");
     }
   } catch {}
   syncFoldUi();
   toolbarFoldBtn?.addEventListener("click", () => {
-    const folded = document.body.classList.toggle("toolbar-folded");
-    try { localStorage.setItem("hnse_toolbar_folded", folded ? "1" : "0"); } catch {}
+    const hidden = document.body.classList.toggle("draw-tools-hidden");
+    try { localStorage.setItem("hnse_draw_tools_hidden", hidden ? "1" : "0"); } catch {}
     syncFoldUi();
   });
 

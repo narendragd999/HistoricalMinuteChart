@@ -15,7 +15,7 @@
   <title>MarketDesk • TradingView-Style Market Terminal</title>
   <script>try{if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(function(){});}catch{}</script>
   <script>try{var t=(localStorage.getItem("hnse_theme")||"").replace(/^"+|"+$/g,"");if(t==="light")document.documentElement.dataset.theme="light";}catch{}</script>
-  <link rel="stylesheet" href="styles.css?v=23" />
+  <link rel="stylesheet" href="styles.css?v=24" />
 </head>
 <body>
   <div class="app-shell">
@@ -229,7 +229,7 @@
             <div class="cl-bar"><div class="cl-bar-fill"></div></div>
           </div>
         </div>
-        <button type="button" class="chart-zen-btn chart-fold-btn" id="toolbarFoldBtn" title="Hide / Show Chart Toolbar" aria-label="Hide or Show Chart Toolbar">▲</button>
+        <button type="button" class="chart-zen-btn chart-fold-btn" id="toolbarFoldBtn" title="Hide / Show Left Drawing Toolbar" aria-label="Hide or Show Left Drawing Toolbar">◀</button>
         <button type="button" class="chart-zen-btn" id="chartZenBtn" title="Toggle Full-Screen Chart (hide everything else)" aria-label="Toggle Full-Screen Chart">⛶</button>
         <div class="ohlc-legend" id="ohlcLegend">Loading data…</div>
         <div class="compare-legend" id="compareLegend"></div>
@@ -553,7 +553,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=68"></script>
+  <script src="app.js?v=69"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>
