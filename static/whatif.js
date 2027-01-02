@@ -44,6 +44,56 @@
   function todayIstIso() {
     return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   }
+  function isHistoricalMode() {
+    const d = $("wiDate")?.value || todayIstIso();
+    return d < todayIstIso();
+  }
+  function nextExpiryForDate(sym, dateIso) {
+    // Weekly expiry weekdays: Thu(4)=NIFTY/BANKNIFTY/SENSEX, Tue(2)=FINNIFTY, Mon(1)=MIDCPNIFTY
+    const targetDow = sym === "FINNIFTY" ? 2 : sym === "MIDCPNIFTY" ? 1 : 4;
+    const base = new Date(`${dateIso || todayIstIso()}T12:00:00+05:30`);
+    if (isNaN(base.getTime())) return dateIso || todayIstIso();
+    const diff = (targetDow - base.getDay() + 7) % 7;
+    base.setDate(base.getDate() + diff);
+    return base.toISOString().slice(0, 10);
+  }
+  function estimateRealizedIv(bars, targetDate) {
+    const filtered = (bars || []).filter((c) => !targetDate || c.date <= targetDate);
+    if (filtered.length < 10) return 13.5;
+    const rets = [];
+    for (let i = 1; i < filtered.length; i++) {
+      // Skip overnight gaps (different date) so intraday volatility stays realistic
+      if (filtered[i].date !== filtered[i - 1].date) continue;
+      const p0 = Number(filtered[i - 1].close || 0);
+      const p1 = Number(filtered[i].close || 0);
+      if (p0 > 0 && p1 > 0) rets.push(Math.log(p1 / p0));
+    }
+    if (rets.length < 8) return 13.5;
+    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1);
+    // ~75 5-min bars/day * 252 trading days
+    const annPct = Math.sqrt(variance) * Math.sqrt(75 * 252) * 100;
+    return Math.round(Math.min(45, Math.max(8, annPct)) * 2) / 2;
+  }
+  function syncModeUi(histMode) {
+    const badge = $("wiModeBadge");
+    if (badge) {
+      badge.textContent = histMode ? "HISTORICAL BS" : "LIVE";
+      badge.style.color = histMode ? "#f59e0b" : "#38bdf8";
+      badge.style.borderColor = histMode ? "rgba(245,158,11,.45)" : "rgba(56,189,248,.35)";
+      badge.style.background = histMode ? "rgba(245,158,11,.14)" : "rgba(56,189,248,.14)";
+    }
+    const expSel = $("wiExpiry");
+    const histExp = $("wiHistExpiry");
+    const ivWrap = $("wiBaseIvWrap");
+    if (expSel) expSel.style.display = histMode ? "none" : "";
+    if (histExp) histExp.style.display = histMode ? "" : "none";
+    if (ivWrap) ivWrap.style.display = histMode ? "" : "none";
+    const refBtn = $("wiRefreshBtn");
+    if (refBtn) refBtn.textContent = histMode ? "↻ Reload Candles" : "↻ Refresh Live";
+  }
+
+  let wiManualBaseIv = false;
 
   // ---------- Theme ----------
   function syncThemeIcon() {
@@ -65,13 +115,21 @@
     const sym = $("wiSymbol").value;
     const exp = $("wiExpiry").value || "";
     const dateVal = $("wiDate").value || todayIstIso();
-    setStatus(`Loading ${sym}…`);
+    const histMode = isHistoricalMode();
+    syncModeUi(histMode);
+    setStatus(histMode ? `Loading ${sym} historical candles (${dateVal})…` : `Loading ${sym}…`);
     try {
-      const [cRes, bRes] = await Promise.all([
-        fetch(`/api/draft/chain?symbol=${encodeURIComponent(sym)}${exp ? `&expiry=${encodeURIComponent(exp)}` : ""}`).then((r) => r.json()),
-        fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&tf=5m&range=5D&end=${encodeURIComponent(dateVal)}`).then((r) => r.json()),
-      ]);
-      if (cRes?.ok) {
+      let cRes = null;
+      let bRes = null;
+      if (histMode) {
+        bRes = await fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&tf=5m&range=5D&end=${encodeURIComponent(dateVal)}`).then((r) => r.json());
+      } else {
+        [cRes, bRes] = await Promise.all([
+          fetch(`/api/draft/chain?symbol=${encodeURIComponent(sym)}${exp ? `&expiry=${encodeURIComponent(exp)}` : ""}`).then((r) => r.json()).catch(() => null),
+          fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&tf=5m&range=5D&end=${encodeURIComponent(dateVal)}`).then((r) => r.json()),
+        ]);
+      }
+      if (!histMode && cRes?.ok) {
         chain = cRes;
         const expSel = $("wiExpiry");
         const exps = cRes.expiries || [];
@@ -79,17 +137,36 @@
           expSel.innerHTML = exps.map((e) => `<option value="${e}">${e}</option>`).join("");
         }
         if (cRes.expiry) expSel.value = cRes.expiry;
+      } else if (histMode) {
+        chain = null;
+        const histExpEl = $("wiHistExpiry");
+        if (histExpEl && (!histExpEl.value || histExpEl.value < dateVal)) {
+          histExpEl.value = nextExpiryForDate(sym, dateVal);
+        }
+        if (!$("wiExitTime").value) {
+          $("wiExitTime").value = "15:25";
+        }
       }
       candles = Array.isArray(bRes?.candles) ? bRes.candles : [];
+      if (histMode && !wiManualBaseIv && candles.length) {
+        const estIv = estimateRealizedIv(candles, dateVal);
+        if ($("wiBaseIv")) $("wiBaseIv").value = estIv.toFixed(1);
+      }
       if (resetPreset || !legs.length) {
         applyPreset("bull_put");
       } else {
         recompute();
       }
       syncFullChartFrame();
-      setStatus(`${sym} Spot ₹${fmt(chain?.spot || 0, 1)} • ${candles.length} candles`);
+      if (histMode) {
+        const eBar = getEntryCandle();
+        const sSpot = Number(eBar?.close || (candles.length ? candles[candles.length - 1].close : 0));
+        setStatus(`Historical BS • ${dateVal} • Spot ₹${fmt(sSpot, 1)} • ${candles.length} candles`);
+      } else {
+        setStatus(`${sym} Spot ₹${fmt(chain?.spot || 0, 1)} • ${candles.length} candles`);
+      }
     } catch (e) {
-      setStatus("Failed to load live data");
+      setStatus(histMode ? "Failed to load historical candles" : "Failed to load live data");
     }
   }
 
@@ -124,7 +201,10 @@
   function atmStrike() {
     const sym = $("wiSymbol").value;
     const step = STRIKE_STEPS[sym] || 50;
-    const s = Number(chain?.atmStrike || chain?.spot || 0);
+    const entrySpot = Number(getEntryCandle()?.close || 0);
+    const s = isHistoricalMode()
+      ? entrySpot
+      : Number(chain?.atmStrike || chain?.spot || entrySpot || 0);
     return s > 0 ? Math.round(s / step) * step : 0;
   }
   function applyPreset(name) {
@@ -154,20 +234,26 @@
   function recompute() {
     const sym = $("wiSymbol").value;
     const lotSize = LOT_SIZES[sym] || 50;
-    const exp = $("wiExpiry").value || "";
+    const histMode = isHistoricalMode();
+    syncModeUi(histMode);
+    const exp = histMode
+      ? ($("wiHistExpiry")?.value || nextExpiryForDate(sym, $("wiDate").value || todayIstIso()))
+      : ($("wiExpiry").value || "");
+    const baseIvPct = Math.max(3, Number($("wiBaseIv")?.value || 13.5));
     const ivShock = Number($("wiIvShock").value || 0);
-    const liveSpot = Number(chain?.spot || 0);
+    const liveSpot = histMode ? 0 : Number(chain?.spot || 0);
     const entryBar = getEntryCandle();
     const exitBar = getExitCandle();
-    const isCustomExit = Boolean(exitBar);
+    const isCustomExit = Boolean(exitBar) || histMode;
     const entrySpot = Number(entryBar?.close || liveSpot || 0);
-    const exitSpot = isCustomExit ? Number(exitBar.close || liveSpot || 0) : liveSpot;
+    const lastHistSpot = candles.length ? Number(candles[candles.length - 1].close || 0) : entrySpot;
+    const exitSpot = exitBar ? Number(exitBar.close || lastHistSpot) : (histMode ? lastHistSpot : liveSpot);
     const entryDate = entryBar?.date || $("wiDate").value || todayIstIso();
     const entryTime = entryBar?.time || ($("wiTime").value || "09:30").slice(0, 5);
     const entryMs = Date.parse(`${entryDate}T${entryTime}:00+05:30`);
     const nowMs = Date.now();
-    const exitDate = isCustomExit ? (exitBar.date || entryDate) : entryDate;
-    const exitTime = isCustomExit ? exitBar.time : "Now";
+    const exitDate = exitBar ? (exitBar.date || entryDate) : entryDate;
+    const exitTime = exitBar ? exitBar.time : (histMode ? (candles[candles.length - 1]?.time || "15:25") : "Now");
     const exitMs = isCustomExit ? Date.parse(`${exitDate}T${exitTime}:00+05:30`) : nowMs;
     const elapsedHrs = (!isNaN(entryMs) && !isNaN(exitMs)) ? Math.max(0, (exitMs - entryMs) / 3600000) : 0;
 
@@ -181,16 +267,20 @@
     const dSpot = exitSpot - entrySpot;
     $("kpiSpotMove").textContent = `${fmt(entrySpot, 0)} → ${fmt(exitSpot, 0)}`;
     $("kpiSpotSub").textContent = `${dSpot >= 0 ? "+" : ""}${dSpot.toFixed(1)} pts • ${entryTime} → ${exitTime}`;
-    $("kpiElapsed").textContent = `Held: ${elapsedHrs.toFixed(1)}h (θ included)`;
+    $("kpiElapsed").textContent = `Held: ${elapsedHrs.toFixed(1)}h (θ included${histMode ? " • BS" : ""})`;
 
     let totDeltaPnl = 0, totThetaPnl = 0, totVegaPnl = 0, totNetPnl = 0;
     const tbody = $("wiLegsBody");
 
     tbody.innerHTML = legs.map((l) => {
       const enabled = l.enabled !== false;
-      const q = findQuote(l.strike, l.type);
-      const sigmaNow = Math.max(0.03, (q.iv > 0 ? q.iv : 14) / 100);
-      const sigmaEntry = Math.max(0.03, sigmaNow - ivShock / 100);
+      const q = histMode ? { ltp: 0, iv: baseIvPct } : findQuote(l.strike, l.type);
+      const sigmaEntry = histMode
+        ? Math.max(0.03, baseIvPct / 100)
+        : Math.max(0.03, (q.iv > 0 ? q.iv : 14) / 100 - ivShock / 100);
+      const sigmaNow = histMode
+        ? Math.max(0.03, (baseIvPct + ivShock) / 100)
+        : Math.max(0.03, (q.iv > 0 ? q.iv : 14) / 100);
       const qty = (l.side === "BUY" ? 1 : -1) * Math.max(1, Number(l.lots || 1)) * lotSize;
 
       // Morning BS premium at missed entry
@@ -475,9 +565,25 @@
 
   // ---------- Wire Events ----------
   $("wiDate").value = todayIstIso();
-  $("wiSymbol").addEventListener("change", () => { $("wiExpiry").innerHTML = ""; loadChainAndCandles(true); });
+  $("wiSymbol").addEventListener("change", () => { $("wiExpiry").innerHTML = ""; $("wiHistExpiry").value = ""; wiManualBaseIv = false; loadChainAndCandles(true); });
   $("wiExpiry").addEventListener("change", () => loadChainAndCandles(false));
-  $("wiDate").addEventListener("change", () => loadChainAndCandles(false));
+  $("wiHistExpiry")?.addEventListener("change", recompute);
+  $("wiDate").addEventListener("change", () => {
+    wiManualBaseIv = false;
+    const d = $("wiDate").value || todayIstIso();
+    if (d < todayIstIso()) {
+      $("wiHistExpiry").value = nextExpiryForDate($("wiSymbol").value, d);
+      if (!$("wiExitTime").value) $("wiExitTime").value = "15:25";
+    }
+    loadChainAndCandles(true);
+  });
+  $("wiBaseIv")?.addEventListener("input", () => { wiManualBaseIv = true; recompute(); });
+  $("wiAutoIvBtn")?.addEventListener("click", () => {
+    wiManualBaseIv = false;
+    const est = estimateRealizedIv(candles, $("wiDate").value);
+    if ($("wiBaseIv")) $("wiBaseIv").value = est.toFixed(1);
+    recompute();
+  });
   $("wiTime").addEventListener("change", () => {
     const t = ($("wiTime").value || "").slice(0, 5);
     document.querySelectorAll(".wi-slot").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
@@ -642,5 +748,7 @@
   if (qp.get("exit")) $("wiExitTime").value = qp.get("exit").slice(0, 5);
 
   loadChainAndCandles(true);
-  setInterval(() => loadChainAndCandles(false), 15000);
+  setInterval(() => {
+    if (!isHistoricalMode()) loadChainAndCandles(false);
+  }, 15000);
 })();
