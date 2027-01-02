@@ -13,7 +13,7 @@
   const state = {
     symbol: "SENSEX",
     tf: "5m",
-    range: "Max",
+    range: "1M",
     endDate: "",
     chartType: "candles",
     autoScale: true,
