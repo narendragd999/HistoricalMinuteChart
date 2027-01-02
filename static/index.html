@@ -107,7 +107,12 @@
       <button class="tb-btn action-btn" id="saveDrawingsBtn" title="Save drawings (Ctrl+S)">Save</button>
       <button class="tb-btn action-btn danger" id="clearDrawingsBtn" title="Delete all drawings">Del</button>
       <button class="tb-btn active-soft" id="autoScaleBtn" title="Toggle Auto Y-Scale">Auto</button>
-      <button class="tb-btn action-btn" id="plotOiBtn" style="white-space:nowrap;flex-shrink:0;" title="Plot live OI Support/Resistance, Broken Walls, Max Pain, Strategy Level &amp; ±0.12% Safety Exit (SL)">📍 Plot OI</button>
+      <button class="tb-btn action-btn" id="plotOiBtn" style="white-space:nowrap;flex-shrink:0;" title="Plot live OI Support/Resistance, Broken Walls, Max Pain, Strategy Level &amp; configurable Safety Exit (SL)">📍 Plot OI</button>
+      <label class="sl-pct-wrap" title="Configurable Strategy Level Safety Exit SL % (e.g. 0.12 for NIFTY, 0.18 for SENSEX — saved automatically)" style="display:inline-flex;align-items:center;gap:2px;font-size:11px;color:#fca5a5;background:rgba(220,38,38,0.12);border:1px solid rgba(248,113,113,0.4);border-radius:6px;padding:1px 5px;flex-shrink:0;white-space:nowrap;">
+        <span>SL±</span>
+        <input type="number" id="slPctInput" value="0.12" min="0.02" max="2.00" step="0.01" style="width:46px;background:transparent;border:none;color:#fecaca;font-size:11px;font-weight:700;text-align:center;outline:none;padding:2px 0;" />
+        <span>%</span>
+      </label>
       <button class="tb-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (P)">Psych Levels: OFF</button>
 
       <div class="toolbar-divider"></div>
@@ -538,7 +543,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=61"></script>
+  <script src="app.js?v=62"></script>
   <script src="pro_features.js?v=12"></script>
 </body>
 </html>

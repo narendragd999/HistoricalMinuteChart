@@ -94,7 +94,12 @@
         </div>
 
         <span class="ref-status" id="refStatus" style="white-space:nowrap;"></span>
-        <button class="g-btn" id="gridPlotOiBtn" style="white-space:nowrap;flex-shrink:0;" title="Plot live OI S/R, Broken Walls, Max Pain, Strategy Level &amp; red ±0.12% SL on all charts (also enables Psych Levels)">📍 Plot OI</button>
+        <button class="g-btn" id="gridPlotOiBtn" style="white-space:nowrap;flex-shrink:0;" title="Plot live OI S/R, Broken Walls, Max Pain, Strategy Level &amp; configurable red SL on all charts (also enables Psych Levels)">📍 Plot OI</button>
+        <label title="Configurable Strategy Level Safety Exit SL % (shared with Single Chart — saved automatically)" style="display:inline-flex;align-items:center;gap:2px;font-size:11px;color:#fca5a5;background:rgba(220,38,38,0.12);border:1px solid rgba(248,113,113,0.4);border-radius:6px;padding:1px 5px;flex-shrink:0;white-space:nowrap;">
+          <span>SL±</span>
+          <input type="number" id="gridSlPctInput" value="0.12" min="0.02" max="2.00" step="0.01" style="width:44px;background:transparent;border:none;color:#fecaca;font-size:11px;font-weight:700;text-align:center;outline:none;padding:2px 0;" />
+          <span>%</span>
+        </label>
         <button class="g-btn psych-btn" id="psychBtn" title="Toggle round-number psychological levels (500/1000 for SENSEX &amp; BANKNIFTY, 100/500 for NIFTY 50)">Psych Levels: OFF</button>
         <div class="g-dd-wrap" id="gridMenuWrap">
           <button class="g-btn" id="gridMenuBtn" title="Open Menu">☰ Menu ▾</button>
@@ -167,6 +172,6 @@
     </div>
   </div>
 
-  <script src="grid.js?v=31"></script>
+  <script src="grid.js?v=32"></script>
 </body>
 </html>

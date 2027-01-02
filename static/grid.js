@@ -1797,6 +1797,28 @@
     return out;
   }
 
+  const SL_PCT_KEY = "hnse_sl_pct";
+  function getGridSlPct() {
+    try {
+      const v = Number(localStorage.getItem(SL_PCT_KEY));
+      if (isFinite(v) && v >= 0.02 && v <= 2.0) return v;
+    } catch {}
+    const inp = document.getElementById("gridSlPctInput");
+    const iv = Number(inp?.value);
+    return isFinite(iv) && iv >= 0.02 && iv <= 2.0 ? iv : 0.12;
+  }
+  const gridSlInputEl = document.getElementById("gridSlPctInput");
+  if (gridSlInputEl) {
+    gridSlInputEl.value = getGridSlPct().toFixed(2);
+    gridSlInputEl.addEventListener("change", () => {
+      const raw = Number(gridSlInputEl.value);
+      const clamped = isFinite(raw) ? Math.min(2.0, Math.max(0.02, raw)) : 0.12;
+      gridSlInputEl.value = clamped.toFixed(2);
+      try { localStorage.setItem(SL_PCT_KEY, String(clamped)); } catch {}
+      document.getElementById("gridPlotOiBtn")?.click();
+    });
+  }
+
   document.getElementById("gridPlotOiBtn")?.addEventListener("click", async () => {
     const btn = document.getElementById("gridPlotOiBtn");
     const orig = btn ? btn.textContent : "📍 Plot OI";
@@ -1875,9 +1897,11 @@
         }
 
         if (p925 > 0) {
+          const slPct = getGridSlPct();
+          const slLbl = slPct.toFixed(2);
           oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 1.9 });
-          oiPlot.push({ label: "SL +0.12% (Bear)", price: +(p925 * 1.0012).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
-          oiPlot.push({ label: "SL -0.12% (Bull)", price: +(p925 * 0.9988).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
+          oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
+          oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
         }
         p.oiPlotLevels = oiPlot.length ? oiPlot : null;
       }));
