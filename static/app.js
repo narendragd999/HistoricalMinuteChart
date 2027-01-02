@@ -3436,6 +3436,52 @@
     });
   }
 
+  // Bottom ◀ / ▶ single-candle step buttons (tap = ±1 bar, hold = smooth repeat)
+  function stepSingleCandle(dir) {
+    if (!Array.isArray(state.candles) || !state.candles.length) return;
+    if (state.replayActive) {
+      const btnId = dir > 0 ? "rpStepBtn" : "rpBackBtn";
+      document.getElementById(btnId)?.click();
+      return;
+    }
+    const span = state.viewEnd - state.viewStart;
+    const n = state.candles.length;
+    const minS = -span * 0.25;
+    const maxE = n + span * 0.25;
+    let nextS = state.viewStart + dir;
+    let nextE = state.viewEnd + dir;
+    if (nextS < minS) { nextS = minS; nextE = nextS + span; }
+    if (nextE > maxE) { nextE = maxE; nextS = nextE - span; }
+    state.viewStart = nextS;
+    state.viewEnd = nextE;
+    render();
+  }
+  function bindCandleHold(el, dir) {
+    if (!el) return;
+    let holdTimer = null;
+    let repTimer = null;
+    const stop = () => {
+      clearTimeout(holdTimer);
+      clearInterval(repTimer);
+      holdTimer = null;
+      repTimer = null;
+    };
+    const start = (e) => {
+      if (e.cancelable) e.preventDefault();
+      stop();
+      stepSingleCandle(dir);
+      holdTimer = setTimeout(() => {
+        repTimer = setInterval(() => stepSingleCandle(dir), 90);
+      }, 300);
+    };
+    el.addEventListener("pointerdown", start);
+    el.addEventListener("pointerup", stop);
+    el.addEventListener("pointerleave", stop);
+    el.addEventListener("pointercancel", stop);
+  }
+  bindCandleHold(document.getElementById("candlePrevBtn"), -1);
+  bindCandleHold(document.getElementById("candleNextBtn"), +1);
+
   const toolbarFoldBtn = document.getElementById("toolbarFoldBtn");
   const syncFoldUi = () => {
     const hidden = document.body.classList.contains("draw-tools-hidden");

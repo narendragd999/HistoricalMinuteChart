@@ -1944,6 +1944,51 @@ body.chart-zen .chart-zen-btn {
   height: 28px;
   font-size: 10px;
 }
+/* Bottom 1-candle step buttons (tap = ±1 bar, hold = smooth repeat) */
+.candle-step-btn {
+  position: absolute;
+  bottom: 26px;
+  z-index: 14;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.62);
+  color: #e2e8f0;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.65;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.candle-step-btn.prev { left: 8px; }
+.candle-step-btn.next { right: 68px; }
+.candle-step-btn:hover,
+.candle-step-btn:active {
+  opacity: 1;
+  background: rgba(37, 99, 235, 0.85);
+  border-color: #60a5fa;
+  color: #fff;
+}
+[data-theme="light"] .candle-step-btn {
+  background: rgba(255, 255, 255, 0.82);
+  color: #0f172a;
+  border-color: rgba(100, 116, 139, 0.38);
+}
+[data-theme="light"] .candle-step-btn:hover,
+[data-theme="light"] .candle-step-btn:active {
+  background: #2563eb;
+  color: #fff;
+}
 body.draw-tools-hidden .draw-toolbar {
   display: none !important;
 }

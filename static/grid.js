@@ -194,7 +194,7 @@
             <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.9" fill="none"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
           </button>
         </div>
-        <div class="canvas-wrap"><canvas></canvas></div>
+        <div class="canvas-wrap"><canvas></canvas><button type="button" class="g-step-btn prev" data-step="-1" title="Step 1 candle back (hold to repeat)">◀</button><button type="button" class="g-step-btn next" data-step="1" title="Step 1 candle forward (hold to repeat)">▶</button></div>
       </div>
     `;
     gridEl.appendChild(card);
@@ -1185,6 +1185,33 @@
     p.card.querySelector('[data-act="reset"]').addEventListener("click", () => {
       resetPanelView(p);
       drawPanel(p);
+    });
+    const stepPanelCandle = (dir) => {
+      if (!Array.isArray(p.candles) || !p.candles.length) return;
+      const span = p.viewEnd - p.viewStart;
+      const n = p.candles.length;
+      const minS = -span * 0.25;
+      const maxE = n + span * 0.25;
+      let nextS = p.viewStart + dir;
+      let nextE = p.viewEnd + dir;
+      if (nextS < minS) { nextS = minS; nextE = nextS + span; }
+      if (nextE > maxE) { nextE = maxE; nextS = nextE - span; }
+      p.viewStart = nextS;
+      p.viewEnd = nextE;
+      drawPanel(p);
+    };
+    p.card.querySelectorAll(".g-step-btn").forEach((btn) => {
+      const dir = Number(btn.dataset.step || 1);
+      let holdT = null, repT = null;
+      const stop = () => { clearTimeout(holdT); clearInterval(repT); holdT = null; repT = null; };
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        stop();
+        stepPanelCandle(dir);
+        holdT = setTimeout(() => { repT = setInterval(() => stepPanelCandle(dir), 90); }, 300);
+      });
+      ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => btn.addEventListener(ev, stop));
     });
     p.card.querySelector('[data-act="fold"]')?.addEventListener("click", (e) => {
       const folded = p.card.classList.toggle("card-folded");
