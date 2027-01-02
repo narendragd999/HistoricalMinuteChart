@@ -156,7 +156,7 @@
   async function loadState() {
     let loaded = null;
     try {
-      const r = await fetch("/api/draft/state");
+      const r = await fetch("/api/draft/state", { cache: "no-store" });
       if (r.ok) {
         const j = await r.json();
         if (j.ok && j.state && Array.isArray(j.state.strategies) && j.state.strategies.length) loaded = j.state;
@@ -1230,7 +1230,11 @@
   // ---------- Bind ALL Events IMMEDIATELY (never blocked by fetch!) ----------
   function bindEvents() {
     $("pollSelect").addEventListener("change", startPolling);
-    $("refreshNowBtn").addEventListener("click", () => refreshVisibleChains(true));
+    $("refreshNowBtn").addEventListener("click", async () => {
+      await loadState();
+      renderAll();
+      await refreshVisibleChains(true);
+    });
     $("themeBtn").addEventListener("click", () => {
       const isL = document.documentElement.dataset.theme === "light";
       document.documentElement.dataset.theme = isL ? "" : "light";
