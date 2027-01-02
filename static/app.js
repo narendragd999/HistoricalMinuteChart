@@ -2507,9 +2507,15 @@
     }
 
     if (state.dragging) {
+      if (state.dragMode === "inspect") {
+        // Glide crosshair freely across candles without panning the chart
+        render();
+        return;
+      }
       if (state.dragMode === "pan") {
         const dx = x - state.dragStartX;
         const dy = y - state.dragStartY;
+        if (Math.hypot(dx, dy) > 8) clearLongPress();
         const span = state.dragOrigEnd - state.dragOrigStart;
         const dIdx = -(dx / plotW) * span;
         state.viewStart = state.dragOrigStart + dIdx;
@@ -2729,9 +2735,14 @@
     return { x: touch.clientX - rect.left, y: touch.clientY - rect.top, rect };
   }
 
+  let longPressTimer = null;
+  let inspectToastShown = false;
+  const clearLongPress = () => { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } };
+
   canvas.addEventListener("touchstart", (e) => {
     if (!e.touches.length) return;
     e.preventDefault();
+    clearLongPress();
 
     if (e.touches.length === 2) {
       // Cancel any active 1-finger pan/draw and start 2-finger pinch-zoom
@@ -2779,6 +2790,21 @@
         state.dragOrigYZoom = state.yZoom;
         render();
         return;
+      }
+      // Start TradingView-style long-press timer to glide crosshair freely without panning
+      if (state.tool === "crosshair") {
+        longPressTimer = setTimeout(() => {
+          longPressTimer = null;
+          if (state.dragging && state.dragMode === "pan") {
+            state.dragMode = "inspect";
+            try { navigator.vibrate?.(15); } catch {}
+            if (!inspectToastShown) {
+              inspectToastShown = true;
+              showToast("Crosshair active — slide freely across candles", 2200);
+            }
+            render();
+          }
+        }, 260);
       }
 
       if (state.tool === "crosshair" || state.compareMode) {
@@ -2876,9 +2902,15 @@
       const idxF = xToIdx(x, plotW);
       state.hoverIdx = Math.max(0, Math.min(state.candles.length - 1, Math.round(idxF)));
 
+      if (state.dragMode === "inspect") {
+        // Glide crosshair freely across candles without panning the chart
+        render();
+        return;
+      }
       if (state.dragMode === "pan") {
         const dx = x - state.dragStartX;
         const dy = y - state.dragStartY;
+        if (Math.hypot(dx, dy) > 8) clearLongPress();
         const span = state.dragOrigEnd - state.dragOrigStart;
         const dIdx = -(dx / plotW) * span;
         state.viewStart = state.dragOrigStart + dIdx;
@@ -2913,6 +2945,7 @@
   }, { passive: false });
 
   canvas.addEventListener("touchend", (e) => {
+    clearLongPress();
     if (e.touches.length === 0) {
       if (state.dragging && state.dragMode === "draw" && state.activeDrawing) {
         getDrawings().push(state.activeDrawing);
