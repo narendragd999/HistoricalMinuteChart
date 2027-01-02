@@ -145,6 +145,18 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
+def _rewrite_iframe_cookie(c: str) -> str:
+    """Allow session cookies inside HF's cross-site preview iframe (HTTPS only)."""
+    low = c.lower()
+    if "samesite=lax" in low:
+        c = c.replace("SameSite=Lax", "SameSite=None").replace("samesite=lax", "SameSite=None")
+    elif "samesite=" not in low:
+        c = f"{c}; SameSite=None"
+    if "secure" not in low:
+        c = f"{c}; Secure"
+    return c
+
+
 @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
 async def proxy_all(full_path: str, request: Request) -> Response:
     qs = request.url.query
@@ -175,7 +187,7 @@ async def proxy_all(full_path: str, request: Request) -> Response:
                 out_headers[k] = v
             r = Response(content=raw, status_code=resp.status, headers=out_headers)
             for c in cookies:
-                r.headers.append("set-cookie", c)
+                r.headers.append("set-cookie", _rewrite_iframe_cookie(c))
             return r
     except urllib.error.HTTPError as e:
         raw = e.read()
@@ -188,7 +200,7 @@ async def proxy_all(full_path: str, request: Request) -> Response:
                 out_headers[k] = v
         r = Response(content=raw, status_code=e.code, headers=out_headers)
         for c in cookies:
-            r.headers.append("set-cookie", c)
+            r.headers.append("set-cookie", _rewrite_iframe_cookie(c))
         return r
     except Exception as exc:
         return Response(content=f"MarketDesk backend starting: {exc}", status_code=503, media_type="text/plain")
