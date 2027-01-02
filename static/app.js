@@ -3172,25 +3172,38 @@
 
       // For a past End Date: compute exact 09:25 Close straight from loaded candles (don't overlay today's live OI walls!)
       if (isPastDate) {
-        const targetD = selDate || (state.candles?.length ? state.candles[state.candles.length - 1].date : "");
+        const barTime = (c) => {
+          const raw = String(c?.time || "").trim();
+          if (/^\d{2}:\d{2}/.test(raw)) return raw.slice(0, 5);
+          const m = String(c?.ts || "").match(/\b(\d{2}:\d{2})/);
+          return m ? m[1] : "";
+        };
+        let targetD = selDate || (state.candles?.length ? state.candles[state.candles.length - 1].date : "");
         let dayBars = pdSrc.filter((c) => c.date === targetD);
         if (!dayBars.length && Array.isArray(state.candles)) {
           dayBars = state.candles.filter((c) => c.date === targetD);
         }
+        if (!dayBars.length && Array.isArray(state.candles) && state.candles.length) {
+          targetD = state.candles[state.candles.length - 1].date;
+          dayBars = state.candles.filter((c) => c.date === targetD);
+        }
         const bar925 =
-          dayBars.find((c) => String(c.time || "").slice(0, 5) === "09:25") ||
-          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:25" && t <= "09:29"; }) ||
-          dayBars.find((c) => { const t = String(c.time || "").slice(0, 5); return t >= "09:20" && t <= "09:35"; });
+          dayBars.find((c) => barTime(c) === "09:25") ||
+          dayBars.find((c) => { const t = barTime(c); return t >= "09:25" && t <= "09:29"; }) ||
+          dayBars.find((c) => { const t = barTime(c); return t >= "09:20" && t <= "09:35"; }) ||
+          (dayBars.length ? dayBars[0] : null);
         if (bar925) p925 = Number(bar925.close || 0);
         if (p925 > 0) {
           const slPct = getStrategySlPct();
           const slLbl = slPct.toFixed(2);
-          oiPlot.push({ label: `Strategy Level (${targetD})`, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
+          const bTime = barTime(bar925);
+          const stratTag = bTime === "09:25" ? `Strategy Level (${targetD})` : `Strategy Level (${bTime || targetD})`;
+          oiPlot.push({ label: stratTag, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
           oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           state.oiPlotLevels = oiPlot;
           render();
-          if (!silent) showToast(`Plotted Strategy Level, ±${slLbl}% SL & PDH/PDL/PDC for ${targetD}`);
+          if (!silent) showToast(`Plotted ${stratTag}, ±${slLbl}% SL & PDH/PDL/PDC`);
         } else if (oiPlot.length) {
           state.oiPlotLevels = oiPlot;
           render();

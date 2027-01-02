@@ -1843,8 +1843,22 @@
         let p925 = 0;
 
         if (isPast) {
-          const dayBars = (p.candles || []).filter((c) => c.date === selDate);
-          const b925 = dayBars.find((c) => c.time === "09:25") || dayBars.find((c) => c.time >= "09:25" && c.time <= "09:29");
+          const barTime = (c) => {
+            const raw = String(c?.time || "").trim();
+            if (/^\d{2}:\d{2}/.test(raw)) return raw.slice(0, 5);
+            const m = String(c?.ts || "").match(/\b(\d{2}:\d{2})/);
+            return m ? m[1] : "";
+          };
+          let dayBars = (p.candles || []).filter((c) => c.date === selDate);
+          if (!dayBars.length && p.candles?.length) {
+            const lastD = p.candles[p.candles.length - 1].date;
+            dayBars = p.candles.filter((c) => c.date === lastD);
+          }
+          const b925 =
+            dayBars.find((c) => barTime(c) === "09:25") ||
+            dayBars.find((c) => { const t = barTime(c); return t >= "09:25" && t <= "09:29"; }) ||
+            dayBars.find((c) => { const t = barTime(c); return t >= "09:20" && t <= "09:35"; }) ||
+            (dayBars.length ? dayBars[0] : null);
           if (b925) p925 = Number(b925.close || 0);
         } else {
           const [chRes, refRes] = await Promise.all([
