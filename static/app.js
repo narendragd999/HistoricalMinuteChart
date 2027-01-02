@@ -3207,14 +3207,15 @@
         if (p925 > 0) {
           const slPct = getStrategySlPct();
           const slLbl = slPct.toFixed(2);
+          const slPts = +(p925 * (slPct / 100)).toFixed(1);
           const bTime = barTime(bar925);
           const stratTag = bTime === "09:25" ? `Strategy Level (${targetD})` : `Strategy Level (${bTime || targetD})`;
           oiPlot.push({ label: stratTag, price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
-          oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
-          oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+          oiPlot.push({ label: `SL +${slLbl}% (+${slPts} pts)`, price: +(p925 + slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+          oiPlot.push({ label: `SL -${slLbl}% (-${slPts} pts)`, price: +(p925 - slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
           state.oiPlotLevels = oiPlot;
           render();
-          if (!silent) showToast(`Plotted ${stratTag}, ±${slLbl}% SL & PDH/PDL/PDC`);
+          if (!silent) showToast(`Plotted ${stratTag} • SL ±${slLbl}% (±${slPts} pts, ${(slPts * 2).toFixed(1)} pts band) & PDH/PDL/PDC`);
         } else if (oiPlot.length) {
           state.oiPlotLevels = oiPlot;
           render();
@@ -3279,9 +3280,10 @@
       if (p925 > 0) {
         const slPct = getStrategySlPct();
         const slLbl = slPct.toFixed(2);
+        const slPts = +(p925 * (slPct / 100)).toFixed(1);
         oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
-        oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
-        oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+        oiPlot.push({ label: `SL +${slLbl}% (+${slPts} pts)`, price: +(p925 + slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+        oiPlot.push({ label: `SL -${slLbl}% (-${slPts} pts)`, price: +(p925 - slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
       }
       if (oiPlot.length) {
         state.oiPlotLevels = oiPlot;
@@ -4208,9 +4210,10 @@
     if (p925 > 0) {
       const slPct = getStrategySlPct();
       const slLbl = slPct.toFixed(2);
+      const slPts = +(p925 * (slPct / 100)).toFixed(1);
       oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 2.0 });
-      oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
-      oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+      oiPlot.push({ label: `SL +${slLbl}% (+${slPts} pts)`, price: +(p925 + slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
+      oiPlot.push({ label: `SL -${slLbl}% (-${slPts} pts)`, price: +(p925 - slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [4, 4], width: 1.5 });
     }
     if (oiPlot.length) state.oiPlotLevels = oiPlot;
     await loadDrawings(state.symbol);

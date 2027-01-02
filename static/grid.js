@@ -1913,9 +1913,10 @@
         if (p925 > 0) {
           const slPct = getGridSlPct();
           const slLbl = slPct.toFixed(2);
+          const slPts = +(p925 * (slPct / 100)).toFixed(1);
           oiPlot.push({ label: "Strategy Level", price: p925, color: "#38bdf8", bg: "#0284c7", dash: [], width: 1.9 });
-          oiPlot.push({ label: `SL +${slLbl}% (Bear)`, price: +(p925 * (1 + slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
-          oiPlot.push({ label: `SL -${slLbl}% (Bull)`, price: +(p925 * (1 - slPct / 100)).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
+          oiPlot.push({ label: `SL +${slLbl}% (+${slPts} pts)`, price: +(p925 + slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
+          oiPlot.push({ label: `SL -${slLbl}% (-${slPts} pts)`, price: +(p925 - slPts).toFixed(1), color: "rgba(248,113,113,0.95)", bg: "#dc2626", dash: [3, 3], width: 1.5 });
         }
         p.oiPlotLevels = oiPlot.length ? oiPlot : null;
       }));
