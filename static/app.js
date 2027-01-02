@@ -2669,6 +2669,8 @@
     state.dragMode = null;
   });
 
+  let wheelLockMode = null; // "pan" | "zoom" | null (prevents trackpad wobble zooming during left/right swipe)
+  let wheelLockTimer = null;
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
@@ -2676,15 +2678,37 @@
     const { plotW } = getLayout();
     const ratio = Math.max(0, Math.min(1, (x - MARGIN.left) / plotW));
 
-    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      const delta = e.shiftKey ? e.deltaY : e.deltaX;
+    clearTimeout(wheelLockTimer);
+    wheelLockTimer = setTimeout(() => { wheelLockMode = null; }, 180);
+
+    const ax = Math.abs(e.deltaX);
+    const ay = Math.abs(e.deltaY);
+    if (e.ctrlKey) {
+      wheelLockMode = "zoom"; // Trackpad pinch-to-zoom
+    } else if (e.shiftKey) {
+      wheelLockMode = "pan";
+    } else if (!wheelLockMode) {
+      if (ax > 0 && ax >= ay * 0.7) wheelLockMode = "pan";
+      else if (ay > ax * 1.6) wheelLockMode = "zoom";
+      else wheelLockMode = "pan";
+    }
+
+    if (wheelLockMode === "pan") {
+      const delta = e.shiftKey ? e.deltaY : (e.deltaX || e.deltaY);
       const span = state.viewEnd - state.viewStart;
       const shift = (delta / 600) * span;
-      state.viewStart += shift;
-      state.viewEnd += shift;
+      const n = state.candles.length || 1;
+      const minS = -span * 0.3;
+      const maxE = n + span * 0.3;
+      let nextS = state.viewStart + shift;
+      let nextE = state.viewEnd + shift;
+      if (nextS < minS) { nextS = minS; nextE = nextS + span; }
+      if (nextE > maxE) { nextE = maxE; nextS = nextE - span; }
+      state.viewStart = nextS;
+      state.viewEnd = nextE;
       render();
     } else {
-      zoomBy(e.deltaY > 0 ? 1.15 : 0.87, ratio);
+      zoomBy(e.deltaY > 0 ? 1.12 : 0.89, ratio);
     }
   }, { passive: false });
 
